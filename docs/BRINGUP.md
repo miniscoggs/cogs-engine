@@ -10,4 +10,5 @@ Code and configuration that was written on Windows but only runs on macOS or in 
 
 ## CI
 
-Nothing yet.
+- `CMakePresets.json`: the `windows-msvc-*` presets name only the C++ compiler (`cl`). CMake looks for a C compiler in the order `cc`, `gcc`, `cl`, and GitHub's `windows-latest` image is expected to have a MinGW `gcc` on `PATH`. Once a C dependency is in the build, check that its C files are compiled by `cl` too, and set `CMAKE_C_COMPILER` in the preset if they are not.
+- `tools/verify.py`: on Linux (the `ubuntu-latest` Emscripten job) it runs only the `web-*` presets and imports Emscripten the same way as on macOS. That path has not run, and `EMSDK` must be set.

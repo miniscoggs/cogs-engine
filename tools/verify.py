@@ -122,7 +122,9 @@ def verify_preset(preset):
     environment = preset_environment(preset)
     run(f"{preset} configure", ["cmake", "--preset", preset], environment)
     run(f"{preset} build", ["cmake", "--build", "--preset", preset], environment)
-    run(f"{preset} test", ["ctest", "--preset", preset, "--output-on-failure"], environment)
+    # ctest exits 0 when it finds no tests at all
+    test_command = ["ctest", "--preset", preset, "--output-on-failure", "--no-tests=error"]
+    run(f"{preset} test", test_command, environment)
     run_smoke_checks(preset, environment)
 
 
