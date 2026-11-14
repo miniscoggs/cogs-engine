@@ -12,6 +12,8 @@ python tools/verify.py
 
 This configures, builds and tests the native debug preset and `web-debug`, then runs the playground. It finds Visual Studio and the Emscripten SDK itself, so it works from a plain shell. `--quick` is native only, `--full` adds the release presets, `--preset <name>` runs one preset from [CMakePresets.json](./CMakePresets.json). The tools and versions it expects are listed in [docs/TOOLCHAINS.md](./docs/TOOLCHAINS.md).
 
+Native builds need the pinned Dawn. Until its packages are published, build it once with `python tools/dawn/build.py` (into `.cache/dawn/local`, about 5 minutes on Windows) or point the CMake cache variable `COGS_DAWN_LOCAL_DIR` at a Dawn install; [cmake/cogs_dawn.cmake](./cmake/cogs_dawn.cmake) explains the lookup order. Web builds download Dawn's Emdawnwebgpu package at configure time.
+
 ## Learning guide
 
 [docs/learn/OUTLINE.md](./docs/learn/OUTLINE.md) is the outline of a learning guide written from the decisions made while building Foundation 1.

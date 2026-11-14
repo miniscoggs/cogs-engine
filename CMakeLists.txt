@@ -17,8 +17,10 @@ list(APPEND CMAKE_MODULE_PATH "${CMAKE_CURRENT_SOURCE_DIR}/cmake")
 set(CPM_SOURCE_CACHE "${CMAKE_CURRENT_SOURCE_DIR}/.cache/cpm" CACHE PATH "CPM download cache")
 include(CPM)
 include(cogs_warnings)
+include(cogs_dawn)
 
 add_subdirectory(engine/core)
+add_subdirectory(engine/render)
 
 if(COGS_BUILD_PLAYGROUND)
     add_subdirectory(apps/playground)

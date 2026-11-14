@@ -19,3 +19,5 @@ endif()
 
 # on web the toolchain's CMAKE_CROSSCOMPILING_EMULATOR runs this as `node cogs_tests.js`
 add_test(NAME cogs_tests COMMAND cogs_tests)
+
+add_subdirectory(gpu)
