@@ -6,6 +6,8 @@ include(dawn_version)
 set(COGS_DAWN_CACHE_DIR "${CMAKE_CURRENT_LIST_DIR}/../.cache/dawn")
 cmake_path(NORMAL_PATH COGS_DAWN_CACHE_DIR)
 set(COGS_DAWN_LOCAL_DIR "" CACHE PATH "A Dawn install to use instead of the pinned package")
+# Dawn cannot create a D3D12 device without this, and loads it only from beside webgpu_dawn.dll
+set(COGS_DAWN_FXC_DLL "d3dcompiler_47.dll")
 
 # Downloads url into the Dawn cache, checks its SHA-256 and extracts it to destination once.
 function(_cogs_dawn_fetch url sha256 destination)
@@ -87,11 +89,14 @@ function(_cogs_dawn_native)
     if(WIN32)
         set(library "${dawn_dir}/bin/webgpu_dawn.dll")
         set(import_library "${dawn_dir}/lib/webgpu_dawn.lib")
+        set(shader_compiler "${dawn_dir}/bin/${COGS_DAWN_FXC_DLL}")
     else()
         set(library "${dawn_dir}/lib/libwebgpu_dawn.dylib")
         set(import_library "")
+        set(shader_compiler "")
     endif()
-    foreach(required "${dawn_dir}/include/webgpu/webgpu.h" ${library} ${import_library})
+    foreach(required
+            "${dawn_dir}/include/webgpu/webgpu.h" ${library} ${import_library} ${shader_compiler})
         if(NOT EXISTS "${required}")
             message(FATAL_ERROR "Cogs: ${dawn_dir} is not a Dawn install, ${required} is missing")
         endif()
@@ -112,12 +117,16 @@ else()
     _cogs_dawn_native()
 endif()
 
-# Copies the DLLs an executable links (webgpu_dawn.dll and later SDL3) beside it after each build.
+# Copies the DLLs an executable links (webgpu_dawn.dll and later SDL3) beside it after each build,
+# and with webgpu_dawn.dll the shader compiler it loads at run time.
 function(cogs_copy_runtime_dlls target)
     if(WIN32)
+        set(runtime_dlls "$<TARGET_RUNTIME_DLLS:${target}>")
+        set(links_dawn "$<IN_LIST:$<TARGET_FILE:cogs::webgpu>,${runtime_dlls}>")
+        set(shader_compiler "$<TARGET_FILE_DIR:cogs::webgpu>/${COGS_DAWN_FXC_DLL}")
         add_custom_command(TARGET ${target} POST_BUILD
             COMMAND ${CMAKE_COMMAND} -E copy_if_different -t $<TARGET_FILE_DIR:${target}>
-                $<TARGET_RUNTIME_DLLS:${target}>
+                "${runtime_dlls}" "$<${links_dawn}:${shader_compiler}>"
             COMMAND_EXPAND_LISTS)
     endif()
 endfunction()

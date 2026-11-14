@@ -14,6 +14,7 @@ import hashlib
 import os
 import platform
 import re
+import shutil
 import subprocess
 import sys
 import time
@@ -32,6 +33,7 @@ PACKAGE_DIR = DAWN_CACHE / "packages"
 DEFAULT_PREFIX = DAWN_CACHE / "local"
 DAWN_GIT_URL = "https://github.com/google/dawn.git"
 PACKAGED_DIRS = ("include", "lib", "bin")
+FXC_DLL = "d3dcompiler_47.dll"  # Dawn loads its HLSL compiler by name from beside webgpu_dawn.dll
 IS_MACOS = platform.system() == "Darwin"
 
 
@@ -46,7 +48,12 @@ def host_target():
 
 def expected_install_files():
     if IS_WINDOWS:
-        return ["include/webgpu/webgpu.h", "lib/webgpu_dawn.lib", "bin/webgpu_dawn.dll"]
+        return [
+            "include/webgpu/webgpu.h",
+            "lib/webgpu_dawn.lib",
+            "bin/webgpu_dawn.dll",
+            f"bin/{FXC_DLL}",
+        ]
     return ["include/webgpu/webgpu.h", "lib/libwebgpu_dawn.dylib"]
 
 
@@ -133,6 +140,9 @@ def build_and_install(prefix):
     run("configure", configure_command, environment)
     run("build", ["cmake", "--build", BUILD_DIR], environment)
     run("install", ["cmake", "--install", BUILD_DIR, "--prefix", prefix], environment)
+    if IS_WINDOWS:
+        # Dawn's build copies the Windows SDK's compiler into its build tree but does not install it
+        shutil.copy2(BUILD_DIR / FXC_DLL, prefix / "bin" / FXC_DLL)
 
 
 def check_install(prefix):
