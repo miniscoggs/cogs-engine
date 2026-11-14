@@ -1,0 +1,80 @@
+{
+    "version": 6,
+    "cmakeMinimumRequired": { "major": 3, "minor": 28, "patch": 0 },
+    "configurePresets": [
+        {
+            "name": "base",
+            "hidden": true,
+            "generator": "Ninja",
+            "binaryDir": "${sourceDir}/build/${presetName}"
+        },
+        {
+            "name": "debug",
+            "hidden": true,
+            "cacheVariables": { "CMAKE_BUILD_TYPE": "Debug", "COGS_DEBUG_HOST": "ON" }
+        },
+        {
+            "name": "release",
+            "hidden": true,
+            "cacheVariables": { "CMAKE_BUILD_TYPE": "Release", "COGS_DEBUG_HOST": "OFF" }
+        },
+        {
+            "name": "windows-msvc",
+            "hidden": true,
+            "inherits": "base",
+            "condition": { "type": "equals", "lhs": "${hostSystemName}", "rhs": "Windows" },
+            "cacheVariables": { "CMAKE_CXX_COMPILER": "cl" }
+        },
+        {
+            "name": "macos",
+            "hidden": true,
+            "inherits": "base",
+            "condition": { "type": "equals", "lhs": "${hostSystemName}", "rhs": "Darwin" },
+            "cacheVariables": {
+                "CMAKE_OSX_ARCHITECTURES": "x86_64;arm64",
+                "CMAKE_OSX_DEPLOYMENT_TARGET": "12.0"
+            }
+        },
+        {
+            "name": "web",
+            "hidden": true,
+            "inherits": "base",
+            "toolchainFile": "$env{EMSDK}/upstream/emscripten/cmake/Modules/Platform/Emscripten.cmake"
+        },
+        { "name": "windows-msvc-debug", "inherits": ["windows-msvc", "debug"] },
+        { "name": "windows-msvc-release", "inherits": ["windows-msvc", "release"] },
+        { "name": "macos-debug", "inherits": ["macos", "debug"] },
+        { "name": "macos-release", "inherits": ["macos", "release"] },
+        { "name": "web-debug", "inherits": ["web", "debug"] },
+        { "name": "web-release", "inherits": ["web", "release"] }
+    ],
+    "buildPresets": [
+        { "name": "windows-msvc-debug", "configurePreset": "windows-msvc-debug" },
+        { "name": "windows-msvc-release", "configurePreset": "windows-msvc-release" },
+        { "name": "macos-debug", "configurePreset": "macos-debug" },
+        { "name": "macos-release", "configurePreset": "macos-release" },
+        { "name": "web-debug", "configurePreset": "web-debug" },
+        { "name": "web-release", "configurePreset": "web-release" }
+    ],
+    "testPresets": [
+        {
+            "name": "test-base",
+            "hidden": true,
+            "output": { "outputOnFailure": true }
+        },
+        {
+            "name": "windows-msvc-debug",
+            "inherits": "test-base",
+            "configurePreset": "windows-msvc-debug"
+        },
+        {
+            "name": "windows-msvc-release",
+            "inherits": "test-base",
+            "configurePreset": "windows-msvc-release"
+        },
+        { "name": "macos-debug", "inherits": "test-base", "configurePreset": "macos-debug" },
+        { "name": "macos-release", "inherits": "test-base", "configurePreset": "macos-release" },
+        { "name": "web-debug", "inherits": "test-base", "configurePreset": "web-debug" },
+        { "name": "web-release", "inherits": "test-base", "configurePreset": "web-release" }
+    ]
+}

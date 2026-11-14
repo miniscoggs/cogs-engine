@@ -1,0 +1,30 @@
+cmake_minimum_required(VERSION 3.28)
+
+project(cogs VERSION 0.0.0 LANGUAGES CXX)
+
+set(CMAKE_CXX_STANDARD 20)
+set(CMAKE_CXX_STANDARD_REQUIRED ON)
+set(CMAKE_CXX_EXTENSIONS OFF)
+set(CMAKE_EXPORT_COMPILE_COMMANDS ON)
+
+option(COGS_BUILD_TESTS "Build the Cogs test executables" ON)
+option(COGS_BUILD_PLAYGROUND "Build the playground app" ON)
+option(COGS_DEBUG_HOST "Build the debug overlay module (cogs_debug)" ON)
+
+list(APPEND CMAKE_MODULE_PATH "${CMAKE_CURRENT_SOURCE_DIR}/cmake")
+
+# shared by every build tree, so a dependency is downloaded once
+set(CPM_SOURCE_CACHE "${CMAKE_CURRENT_SOURCE_DIR}/.cache/cpm" CACHE PATH "CPM download cache")
+include(CPM)
+include(cogs_warnings)
+
+add_subdirectory(engine/core)
+
+if(COGS_BUILD_PLAYGROUND)
+    add_subdirectory(apps/playground)
+endif()
+
+if(COGS_BUILD_TESTS)
+    enable_testing()
+    add_subdirectory(tests)
+endif()

@@ -1,0 +1,36 @@
+# Toolchains
+
+Exact versions of the tools Cogs is built with. Update this file whenever a tool or a pinned dependency changes.
+
+## Windows (primary dev machine, Windows 11 Pro)
+
+Recorded 2026-11-14.
+
+| Tool | Version | Installed with | Notes |
+| --- | --- | --- | --- |
+| Visual Studio 2022 Community | 17.14.45 (build 17.14.37906.3) | Visual Studio Installer | "Desktop development with C++" workload; updated from 17.5.1 |
+| MSVC toolset (v143) | 14.44.35207 | Visual Studio Installer | |
+| Windows SDK | 10.0.26100.0 | Visual Studio Installer | |
+| CMake | 4.4.4 | `winget install Kitware.CMake` | The plan needs 3.28 or later. CMake 4 rejects projects that declare `cmake_minimum_required` below 3.5, which can affect old third-party dependencies |
+| Ninja | 1.13.2 | `winget install Ninja-build.Ninja` | |
+| Python | 3.13.17 | `winget install Python.Python.3.13` | Per-user install, first on `PATH` ahead of the Microsoft Store alias |
+| Node | 24.12.0 | Already installed | Runs the web test build (`node cogs_tests.js`) |
+| Emscripten SDK (emsdk) | commit `708dcbc` (2026-11-12) | `git clone` to `C:\emsdk` | `emsdk install latest`, `emsdk activate latest` (not `--permanent`) |
+| Emscripten | 7.0.0 | emsdk | Brings its own Node 24.19.0 and Python 3.13.3, used only inside the emsdk environment |
+| Git | 2.39.2.windows.1 | Already installed | `core.longpaths` is `true` globally |
+| Microsoft Edge | 157.0.4341.46 | Already installed | Used headless to rasterise SVGs for the learning guide |
+
+Machine settings: Windows long paths are enabled (`LongPathsEnabled` = 1).
+
+## macOS and CI
+
+Not set up yet. They are recorded here when Phase 12 of the Foundation 1 plan brings them up.
+
+## Pinned dependencies
+
+Each dependency is added here with its tag when a step pins it.
+
+| Dependency | Version | Pinned in | Notes |
+| --- | --- | --- | --- |
+| CPM.cmake | v0.43.2 | `cmake/CPM.cmake` (the release file, committed) | SHA-256 `49a3bef91ceb65bb66d57255e12d1ffd22abc2f6408fa9fe4534c544a2f232aa` |
+| doctest | v2.5.3 | `tests/CMakeLists.txt` | Fetched by CPM into `.cache/cpm` |
