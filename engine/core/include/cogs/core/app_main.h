@@ -12,7 +12,9 @@
 
 #define COGS_APP_MAIN(AppType)                                                                     \
     SDL_AppResult SDL_AppInit(void **appstate, int argc, char *argv[]) {                           \
-        return cogs::AppHost::init(appstate, std::make_unique<AppType>(), argc, argv);             \
+        return cogs::AppHost::init(                                                                \
+            appstate, []() -> std::unique_ptr<cogs::App> { return std::make_unique<AppType>(); },  \
+            argc, argv);                                                                           \
     }                                                                                              \
     SDL_AppResult SDL_AppEvent(void *appstate, SDL_Event *event) {                                 \
         return cogs::AppHost::event(appstate, event);                                              \

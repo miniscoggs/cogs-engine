@@ -13,6 +13,7 @@ Emscripten environments are found and imported by toolchain_env.py.
 import argparse
 import os
 import platform
+import re
 import struct
 import subprocess
 import sys
@@ -27,6 +28,9 @@ WEB_PRESET_PREFIX = "web"
 PNG_SIGNATURE = b"\x89PNG\r\n\x1a\n"
 SMOKE_TIMEOUT_SECONDS = 120  # a playground that never quits must fail the gate, not hang it
 DEVICE_ERRORS_TEXT = "WebGPU errors"  # in the count the playground prints on quit, if not zero
+# the playground's exit report; SDL allocates as soon as it starts, so a zero core peak means the
+# SDL allocator hook is not counting
+CORE_MEMORY_PATTERN = re.compile(r"playground: memory core +\d+ bytes now, +(\d+) peak")
 SHADER_REBUILD_CHECK = REPO_ROOT / "tools" / "tests" / "check_shader_rebuild.py"
 
 
@@ -83,10 +87,13 @@ def run(label, command, environment, timeout_seconds=None, capture_output=False)
 
 
 def run_playground(label, command, environment):
-    """Runs the playground, which must also quit without having counted a WebGPU error."""
+    """Runs the playground, which must quit with no WebGPU errors and with SDL's memory counted."""
     output = run(label, command, environment, SMOKE_TIMEOUT_SECONDS, capture_output=True)
     if DEVICE_ERRORS_TEXT in output:
         raise VerifyError(f"{label}: the playground reported WebGPU errors")
+    core_memory = CORE_MEMORY_PATTERN.search(output)
+    if core_memory is None or int(core_memory.group(1)) == 0:
+        raise VerifyError(f"{label}: the playground did not report a core memory peak above 0")
 
 
 def check_web_outputs(preset, playground_dir):

@@ -1,4 +1,5 @@
 #include "cogs/core/app_host.h"
+#include "cogs/core/memory.h"
 
 #include <SDL3/SDL_init.h>
 #include <SDL3/SDL_log.h>
@@ -40,8 +41,12 @@ void App::iterate() {
     render(last_step_.alpha);
 }
 
-SDL_AppResult AppHost::init(void **appstate, std::unique_ptr<App> app, int argc, char **argv) {
-    auto *state = new HostState{std::move(app)};
+SDL_AppResult AppHost::init(void **appstate, AppFactory make_app, int argc, char **argv) {
+    if (!memory::install_sdl_allocator()) { // before any SDL call can allocate, eg Clock's
+        SDL_Log("cogs: SDL_SetMemoryFunctions failed: %s", SDL_GetError());
+        return SDL_APP_FAILURE;
+    }
+    auto *state = new HostState{make_app()};
     *appstate = state; // SDL calls quit() even when init fails, which frees it
 
     CommandLine command_line = parse_command_line(argc, argv);

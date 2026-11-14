@@ -1,4 +1,5 @@
 #include "cogs/core/app_main.h"
+#include "cogs/core/memory.h"
 #include "cogs/core/version.h"
 #include "cogs/render/render.h"
 #include "cogs/render/renderer.h"
@@ -24,6 +25,19 @@ cogs::AppConfig playground_config() {
     config.height = 720;
     config.tick_rate = 60;
     return config;
+}
+
+// tools/verify.py checks the core line's peak, which is SDL's own allocations
+void print_memory_report() {
+    cogs::MemoryStats stats = cogs::memory::stats();
+    for (std::size_t index = 0; index < cogs::mem_category_count; ++index) {
+        const cogs::CategoryStats &category = stats.categories[index];
+        std::printf("playground: memory %-7s %10" PRIu64 " bytes now, %10" PRIu64 " peak (%" PRIu64
+                    " allocations now, %" PRIu64 " peak)\n",
+                    cogs::mem_category_name(static_cast<cogs::MemCategory>(index)),
+                    category.current_bytes, category.peak_bytes, category.current_allocations,
+                    category.peak_allocations);
+    }
 }
 
 // A colour that moves round the hue wheel as the simulation ticks, so a frozen loop shows.
@@ -153,6 +167,7 @@ class PlaygroundApp : public cogs::App {
         std::printf("playground: %" PRIu64 " ticks, %" PRIu64 " frames (%" PRIu64
                     " drawn) in %.3f s\n",
                     ticks_, frames_, frames_drawn_, elapsed_seconds);
+        print_memory_report(); // before the host frees the window and SDL quits
     }
 
   private:
