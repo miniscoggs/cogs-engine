@@ -24,7 +24,7 @@ namespace {
 
 using SlotHandle = Handle<AssetSlotTag>;
 
-enum class AssetKind : std::uint8_t { Texture, Font };
+enum class AssetKind : std::uint8_t { Texture, Font, Sound };
 
 // Uploading is also a font's last phase: parsed, waiting for its atlas texture to be Ready
 enum class LoadPhase { Reading, Decoding, Uploading };
@@ -53,6 +53,7 @@ struct Entry {
     DecodedImage decoded; // until uploaded
     Texture texture;
     Font font;
+    Sound sound;
     SlotHandle atlas; // a font's atlas texture entry
     std::string error;
 };
@@ -60,9 +61,11 @@ struct Entry {
 // One file's decode, owned by the main thread except while a worker runs decode().
 struct DecodeJob {
     SlotHandle slot;
-    ReadHandle read; // keeps `file` alive
+    AssetKind kind = AssetKind::Texture; // a texture's or a sound's
+    ReadHandle read;                     // keeps `file` alive
     std::span<const std::uint8_t> file;
     DecodedImage image;
+    Sound sound;
     std::string error;
     bool decoded = false;
 };
@@ -72,7 +75,8 @@ using JobPtr = std::unique_ptr<DecodeJob>;
 std::size_t scope_index(AssetScope scope) { return static_cast<std::size_t>(scope); }
 
 void run_decode(const TextureLoader &loader, DecodeJob &job) {
-    job.decoded = loader.decode(job.file, job.image, job.error);
+    job.decoded = job.kind == AssetKind::Sound ? audio::decode_sound(job.file, job.sound, job.error)
+                                               : loader.decode(job.file, job.image, job.error);
 }
 
 } // namespace
@@ -129,6 +133,7 @@ struct Assets::Impl {
     Texture placeholder;
     bool placeholder_tried = false;
     Font empty_font;
+    Sound empty_sound;
 
     // shared with the workers
     std::mutex mutex;
@@ -164,6 +169,7 @@ void Assets::Impl::fail(Entry &entry, std::string message) {
     entry.read = ReadHandle();
     entry.decoded = DecodedImage();
     entry.font.metrics = render::FontMetrics();
+    entry.sound = Sound();
 }
 
 SlotHandle Assets::Impl::load(AssetId id, AssetKind kind, AssetScope scope,
@@ -220,6 +226,7 @@ void Assets::Impl::start_decode(SlotHandle slot, Entry &entry) {
     entry.phase = LoadPhase::Decoding;
     auto job = std::make_unique<DecodeJob>();
     job->slot = slot;
+    job->kind = entry.kind;
     job->file = entry.read.bytes();
     job->read = std::move(entry.read);
     if (workers.empty()) {
@@ -241,6 +248,11 @@ void Assets::Impl::finish_decode(DecodeJob &job) {
     }
     if (!job.decoded) {
         fail(*entry, std::move(job.error));
+        return;
+    }
+    if (job.kind == AssetKind::Sound) {
+        entry->sound = std::move(job.sound);
+        entry->state = AssetState::Ready;
         return;
     }
     entry->decoded = std::move(job.image);
@@ -308,6 +320,11 @@ template <> AssetHandle<Font> Assets::load<Font>(AssetId id, AssetScope scope) {
     entry.font.atlas = atlas;
     entry.atlas = atlas.slot_;
     return AssetHandle<Font>(slot);
+}
+
+// no extension: the VFS finds the one file of either kind
+template <> AssetHandle<Sound> Assets::load<Sound>(AssetId id, AssetScope scope) {
+    return AssetHandle<Sound>(impl_->load(id, AssetKind::Sound, scope, {}));
 }
 
 void Assets::release_scope(AssetScope scope) {
@@ -385,6 +402,12 @@ const Texture &Assets::get(AssetHandle<Texture> handle) const {
 const Font &Assets::get(AssetHandle<Font> handle) const {
     const Entry *entry = impl_->find(handle.slot_);
     return entry != nullptr && entry->state == AssetState::Ready ? entry->font : impl_->empty_font;
+}
+
+const Sound &Assets::get(AssetHandle<Sound> handle) const {
+    const Entry *entry = impl_->find(handle.slot_);
+    return entry != nullptr && entry->state == AssetState::Ready ? entry->sound
+                                                                 : impl_->empty_sound;
 }
 
 std::string_view Assets::slot_error(SlotHandle slot) const {

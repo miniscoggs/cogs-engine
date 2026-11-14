@@ -26,6 +26,7 @@ add_subdirectory(third_party)
 add_subdirectory(engine/input)
 add_subdirectory(engine/core)
 add_subdirectory(engine/render)
+add_subdirectory(engine/audio)
 add_subdirectory(engine/assets)
 
 if(COGS_BUILD_PLAYGROUND)

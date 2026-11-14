@@ -1,6 +1,7 @@
 #pragma once
 
 #include "cogs/assets/vfs.h"
+#include "cogs/audio/sound.h"
 #include "cogs/core/asset_id.h"
 #include "cogs/core/handle.h"
 #include "cogs/render/resources.h"
@@ -65,6 +66,9 @@ struct Font {
     AssetHandle<Texture> atlas;
 };
 
+// Decoded PCM from the id's .wav or .ogg file (one of them, or the id is ambiguous).
+using Sound = audio::Sound;
+
 // How texture files become textures, so the scope logic can be tested without a GPU.
 class TextureLoader {
   public:
@@ -101,7 +105,8 @@ class Assets {
 
     // Adds one reference in `scope` and returns at once; an asset already loaded or loading is
     // shared, not read again. Textures are read from the id's .png file; fonts from its .json
-    // and .png, and are Ready once both are (the JSON is parsed in pump()).
+    // and .png, and are Ready once both are (the JSON is parsed in pump()); sounds from its .wav
+    // or .ogg, decoded like images and Ready with no upload.
     template <typename T> AssetHandle<T> load(AssetId id, AssetScope scope);
 
     // Drops every reference `scope` holds and unloads the assets no scope holds any more.
@@ -118,6 +123,9 @@ class Assets {
     const Texture &get(AssetHandle<Texture> handle) const;
     // The font when Ready, else one with empty metrics; lasts as long as get() of a texture.
     const Font &get(AssetHandle<Font> handle) const;
+    // The sound when Ready, else an empty one (which plays nothing); lasts as long as get() of a
+    // texture, though a copy keeps the samples.
+    const Sound &get(AssetHandle<Sound> handle) const;
     template <typename T>
     std::string_view error(AssetHandle<T> handle) const { // empty unless Failed
         return slot_error(handle.slot_);
@@ -142,5 +150,6 @@ class Assets {
 
 template <> AssetHandle<Texture> Assets::load<Texture>(AssetId id, AssetScope scope);
 template <> AssetHandle<Font> Assets::load<Font>(AssetId id, AssetScope scope);
+template <> AssetHandle<Sound> Assets::load<Sound>(AssetId id, AssetScope scope);
 
 } // namespace cogs::assets

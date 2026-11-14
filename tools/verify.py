@@ -35,6 +35,7 @@ CORE_MEMORY_PATTERN = re.compile(r"playground: memory core +\d+ bytes now, +(\d+
 # printed on quit once the playground's texture and font assets have loaded and uploaded
 TEXTURE_READY_TEXT = "playground: texture sprites/cog ready"
 FONT_READY_TEXT = "playground: font fonts/inter ready"
+SOUND_READY_TEXT = "playground: sound audio/click ready"
 # the playground's last frame: a background run, one cog run however many layers they use, and
 # one text run for the line and its shadow
 FRAME_STATS_PATTERN = re.compile(r"playground: last frame (\d+) draw calls, (\d+) sprites")
@@ -96,8 +97,8 @@ def run(label, command, environment, timeout_seconds=None, capture_output=False)
 
 
 def run_playground(label, command, environment):
-    """Runs the playground, which must quit with no WebGPU errors, its texture and font loaded,
-    its sprites batched and SDL's memory counted."""
+    """Runs the playground, which must quit with no WebGPU errors, its texture, font and click
+    sound loaded, its sprites batched and SDL's memory counted."""
     output = run(label, command, environment, SMOKE_TIMEOUT_SECONDS, capture_output=True)
     if DEVICE_ERRORS_TEXT in output:
         raise VerifyError(f"{label}: the playground reported WebGPU errors")
@@ -105,6 +106,8 @@ def run_playground(label, command, environment):
         raise VerifyError(f"{label}: the playground did not report its texture ready")
     if FONT_READY_TEXT not in output:
         raise VerifyError(f"{label}: the playground did not report its font ready")
+    if SOUND_READY_TEXT not in output:
+        raise VerifyError(f"{label}: the playground did not report its click sound ready")
     frame_stats = FRAME_STATS_PATTERN.search(output)
     if frame_stats is None or int(frame_stats.group(2)) == 0:
         raise VerifyError(f"{label}: the playground did not report drawing sprites")

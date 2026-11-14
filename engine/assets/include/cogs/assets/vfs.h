@@ -12,9 +12,6 @@
 
 namespace cogs::assets {
 
-// File contents, counted against the assets memory category.
-using Bytes = std::vector<std::uint8_t, StdAllocator<std::uint8_t>>;
-
 enum class ReadStatus {
     Pending, // until a Vfs::pump() after the read finished
     Done,

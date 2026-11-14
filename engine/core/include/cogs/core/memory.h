@@ -6,6 +6,7 @@
 #include <cstdint>
 #include <limits>
 #include <new>
+#include <vector>
 
 namespace cogs {
 
@@ -152,5 +153,9 @@ template <class T> class StdAllocator {
   private:
     Allocator *allocator_;
 };
+
+// Raw bytes, counted against the category of the allocator they are made with, eg file contents
+// (assets) or decoded samples (audio).
+using Bytes = std::vector<std::uint8_t, StdAllocator<std::uint8_t>>;
 
 } // namespace cogs

@@ -18,6 +18,7 @@ using cogs::assets::AssetsOptions;
 using cogs::assets::AssetState;
 using cogs::assets::DecodedImage;
 using cogs::assets::Font;
+using cogs::assets::Sound;
 using cogs::assets::Texture;
 using cogs::assets::Vfs;
 
@@ -336,4 +337,34 @@ TEST_CASE("a font fails when its JSON or its atlas cannot load") {
     CHECK(fixture.assets.state(no_atlas) == AssetState::Failed);
     CHECK(fixture.assets.error(no_atlas).find("atlas") != std::string_view::npos);
     CHECK(fixture.assets.get(no_atlas).metrics.empty());
+}
+
+TEST_CASE("sounds load from a .wav or .ogg and decode on the same path as images") {
+    for (const AssetsOptions &options : worker_setups) {
+        CAPTURE(options.worker_count);
+        Fixture fixture(options);
+        AssetLogCounter logs;
+        AssetHandle<Sound> click =
+            fixture.assets.load<Sound>("audio/click"_asset, AssetScope::Global);
+        AssetHandle<Sound> chime =
+            fixture.assets.load<Sound>("audio/confirmation_001"_asset, AssetScope::Scene);
+        AssetHandle<Sound> broken =
+            fixture.assets.load<Sound>("audio/broken"_asset, AssetScope::Scene);
+        CHECK(fixture.assets.state(click) == AssetState::Loading);
+        CHECK(fixture.assets.get(click).empty());
+        REQUIRE(fixture.pump_until_loaded());
+        REQUIRE(fixture.assets.state(click) == AssetState::Ready);
+        CHECK(fixture.assets.get(click).frame_count() == 2880);
+        REQUIRE(fixture.assets.state(chime) == AssetState::Ready);
+        CHECK(fixture.assets.get(chime).frame_count() == 12782);
+        CHECK(fixture.assets.state(broken) == AssetState::Failed);
+        CHECK(fixture.assets.get(broken).empty());
+        CHECK(logs.count == 1);
+        CHECK(fixture.loader.upload_count == 1); // the placeholder; sounds upload nothing
+
+        Sound kept = fixture.assets.get(chime);
+        fixture.assets.release_scope(AssetScope::Scene);
+        CHECK(fixture.assets.state(chime) == AssetState::Unloaded);
+        CHECK(kept.frame_count() == 12782); // the copy keeps the samples
+    }
 }

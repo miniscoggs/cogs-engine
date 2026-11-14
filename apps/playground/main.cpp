@@ -1,6 +1,7 @@
 #include "cogs/assets/assets.h"
 #include "cogs/assets/renderer_texture_loader.h"
 #include "cogs/assets/vfs.h"
+#include "cogs/audio/audio.h"
 #include "cogs/core/app_main.h"
 #include "cogs/core/memory.h"
 #include "cogs/core/version.h"
@@ -140,8 +141,14 @@ class PlaygroundApp : public cogs::App {
                                                    cogs::assets::AssetScope::Global);
         font_ =
             assets_.load<cogs::assets::Font>("fonts/inter"_asset, cogs::assets::AssetScope::Global);
+        click_ = assets_.load<cogs::assets::Sound>("audio/click"_asset,
+                                                   cogs::assets::AssetScope::Global);
+        chime_ = assets_.load<cogs::assets::Sound>("audio/confirmation_001"_asset,
+                                                   cogs::assets::AssetScope::Global);
+        audio_.init(); // a machine with no playback device runs silent
         quit_action_ = action_map().find("quit");
         confirm_action_ = action_map().find("confirm");
+        cancel_action_ = action_map().find("cancel");
         pause_action_ = action_map().find("pause");
         return cogs::AppResult::Continue;
     }
@@ -159,7 +166,13 @@ class PlaygroundApp : public cogs::App {
         if (frame.pressed(quit_action_)) {
             request_quit();
         }
-        confirms_ += frame.pressed(confirm_action_) ? 1 : 0;
+        if (frame.pressed(confirm_action_)) {
+            ++confirms_;
+            play(click_);
+        }
+        if (frame.pressed(cancel_action_)) {
+            play(chime_);
+        }
         paused_ = paused_ != frame.pressed(pause_action_);
         ++ticks_;
         for (OrbitingCog &cog : cogs_) {
@@ -176,6 +189,7 @@ class PlaygroundApp : public cogs::App {
     void render(double alpha) override {
         ++frames_;
         assets_.pump();
+        audio_.pump();
         renderer_.set_clear_color(cycling_color(static_cast<double>(ticks_) * tick_seconds()));
         if (renderer_.begin_frame()) {
             if (!scene_created_) { // begin_frame() is true only once the renderer is Ready
@@ -212,6 +226,12 @@ class PlaygroundApp : public cogs::App {
         std::printf("playground: font fonts/inter %s, %zu glyphs\n",
                     asset_state_name(assets_.state(font_)),
                     assets_.get(font_).metrics.glyph_count());
+        // tools/verify.py expects "sound audio/click ready"
+        print_sound("audio/click", click_);
+        print_sound("audio/confirmation_001", chime_);
+        std::printf("playground: audio %s, %" PRIu64 " sounds played\n",
+                    audio_.is_open() ? audio_.driver_name() : "off", sounds_played_);
+        audio_.shutdown();
         assets_.release_scope(cogs::assets::AssetScope::Global);
         renderer_.shutdown(); // before the host destroys the window
         double elapsed_seconds =
@@ -223,6 +243,17 @@ class PlaygroundApp : public cogs::App {
     }
 
   private:
+    void play(cogs::assets::AssetHandle<cogs::assets::Sound> sound) {
+        sounds_played_ += audio_.play(assets_.get(sound)).is_null() ? 0 : 1;
+    }
+
+    void print_sound(const char *name, cogs::assets::AssetHandle<cogs::assets::Sound> handle) {
+        const cogs::assets::Sound &sound = assets_.get(handle);
+        std::printf("playground: sound %s %s, %" PRIu64 " frames at %u Hz, %u channels\n", name,
+                    asset_state_name(assets_.state(handle)), sound.frame_count(), sound.sample_rate,
+                    sound.channels);
+    }
+
     // puts the cog nearest the pointer under it, on the orbit through that point
     void move_nearest_cog(cogs::input::PointerPosition position) {
         cogs::render::Vec2 world = scene_camera(renderer_.width(), renderer_.height())
@@ -287,14 +318,19 @@ class PlaygroundApp : public cogs::App {
     cogs::assets::AssetHandle<cogs::assets::Texture> background_;
     cogs::assets::AssetHandle<cogs::assets::Texture> cog_;
     cogs::assets::AssetHandle<cogs::assets::Font> font_;
+    cogs::assets::AssetHandle<cogs::assets::Sound> click_;
+    cogs::assets::AssetHandle<cogs::assets::Sound> chime_;
+    cogs::audio::Audio audio_;
     cogs::render::SpriteBatch sprites_{frame_arena()};
     cogs::render::TextBatch text_{sprites_};
     std::array<OrbitingCog, cog_count> cogs_ = make_cogs();
     cogs::input::ActionId quit_action_ = cogs::input::no_action;
     cogs::input::ActionId confirm_action_ = cogs::input::no_action;
+    cogs::input::ActionId cancel_action_ = cogs::input::no_action;
     cogs::input::ActionId pause_action_ = cogs::input::no_action;
     bool paused_ = false;
     std::uint64_t confirms_ = 0;
+    std::uint64_t sounds_played_ = 0;
     bool scene_created_ = false;
     std::uint64_t ticks_ = 0;
     std::uint64_t frames_ = 0;
