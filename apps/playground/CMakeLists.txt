@@ -2,3 +2,10 @@ add_executable(playground main.cpp)
 target_link_libraries(playground PRIVATE cogs_core cogs_render)
 cogs_target_warnings(playground)
 cogs_copy_runtime_dlls(playground)
+
+if(EMSCRIPTEN)
+    # emits playground.html beside playground.js and playground.wasm
+    set_target_properties(playground PROPERTIES SUFFIX ".html")
+    target_link_options(playground PRIVATE "--shell-file=${CMAKE_CURRENT_SOURCE_DIR}/shell.html")
+    set_property(TARGET playground APPEND PROPERTY LINK_DEPENDS "${CMAKE_CURRENT_SOURCE_DIR}/shell.html")
+endif()

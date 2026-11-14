@@ -18,6 +18,7 @@ set(CPM_SOURCE_CACHE "${CMAKE_CURRENT_SOURCE_DIR}/.cache/cpm" CACHE PATH "CPM do
 include(CPM)
 include(cogs_warnings)
 include(cogs_dawn)
+include(cogs_sdl)
 
 add_subdirectory(engine/core)
 add_subdirectory(engine/render)

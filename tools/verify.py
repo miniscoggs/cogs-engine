@@ -51,14 +51,23 @@ def run(label, command, environment):
     print(f"== {label}: ok in {time.monotonic() - started:.1f}s", flush=True)
 
 
+def check_web_outputs(preset, playground_dir):
+    # the web playground needs a browser canvas, so Node cannot run it
+    names = ["playground.html", "playground.js", "playground.wasm"]
+    missing = [name for name in names if not (playground_dir / name).is_file()]
+    if missing:
+        raise VerifyError(f"{preset} smoke: missing {', '.join(missing)} in {playground_dir}")
+    print(f"\n== {preset} smoke: found {', '.join(names)}", flush=True)
+
+
 def run_smoke_checks(preset, environment):
-    """Runs the built playground; every later smoke check is added here."""
+    """Runs the built playground for a few frames; every later smoke check is added here."""
     playground_dir = REPO_ROOT / "build" / preset / "apps" / "playground"
     if is_web(preset):
-        command = ["node", str(playground_dir / "playground.js")]
-    else:
-        command = [str(playground_dir / ("playground.exe" if IS_WINDOWS else "playground"))]
-    run(f"{preset} smoke", command, environment)
+        check_web_outputs(preset, playground_dir)
+        return
+    executable = playground_dir / ("playground.exe" if IS_WINDOWS else "playground")
+    run(f"{preset} smoke", [str(executable), "--frames", "5", "--exit"], environment)
 
 
 def verify_preset(preset):

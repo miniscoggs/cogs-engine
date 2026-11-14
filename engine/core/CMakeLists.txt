@@ -1,3 +1,5 @@
-add_library(cogs_core STATIC src/version.cpp)
+add_library(cogs_core STATIC src/app.cpp src/command_line.cpp src/version.cpp)
 target_include_directories(cogs_core PUBLIC include)
+# public because app_main.h, included by every executable, includes SDL's headers
+target_link_libraries(cogs_core PUBLIC SDL3::SDL3)
 cogs_target_warnings(cogs_core)
