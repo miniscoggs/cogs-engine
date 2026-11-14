@@ -17,6 +17,7 @@ using cogs::assets::AssetScope;
 using cogs::assets::AssetsOptions;
 using cogs::assets::AssetState;
 using cogs::assets::DecodedImage;
+using cogs::assets::Font;
 using cogs::assets::Texture;
 using cogs::assets::Vfs;
 
@@ -288,4 +289,51 @@ TEST_CASE("decode_png gives top-row-first RGBA8") {
     CHECK(texel(63, 0) == std::vector<std::uint8_t>{0, 255, 0, 255});
     CHECK(texel(0, 63) == std::vector<std::uint8_t>{0, 0, 255, 255});
     CHECK(texel(63, 63) == std::vector<std::uint8_t>{255, 255, 255, 255});
+}
+
+TEST_CASE("a font loads its metrics and its atlas, which its scope holds too") {
+    for (const AssetsOptions &options : worker_setups) {
+        CAPTURE(options.worker_count);
+        Fixture fixture(options);
+        AssetHandle<Font> font = fixture.assets.load<Font>("fonts/inter"_asset, AssetScope::Scene);
+        CHECK(fixture.assets.state(font) == AssetState::Loading);
+        CHECK(fixture.assets.get(font).metrics.empty());
+        REQUIRE(fixture.pump_until_loaded());
+        REQUIRE(fixture.assets.state(font) == AssetState::Ready);
+        const Font &loaded = fixture.assets.get(font);
+        CHECK(loaded.metrics.glyph_count() == 96);
+        CHECK(fixture.assets.state(loaded.atlas) == AssetState::Ready);
+        CHECK(fixture.assets.get(loaded.atlas).width == loaded.metrics.atlas_width());
+        CHECK(fixture.assets.get(loaded.atlas).height == loaded.metrics.atlas_height());
+        CHECK(fixture.assets.reference_count(loaded.atlas, AssetScope::Scene) == 1);
+        CHECK(fixture.assets.loaded_count() == 2);
+
+        // a second load shares both; a texture of the same id is the atlas, not a new asset
+        AssetHandle<Font> again =
+            fixture.assets.load<Font>("fonts/inter"_asset, AssetScope::Global);
+        CHECK(again == font);
+        AssetHandle<Texture> atlas =
+            fixture.assets.load<Texture>("fonts/inter"_asset, AssetScope::Global);
+        CHECK(atlas == fixture.assets.get(font).atlas);
+        CHECK(fixture.assets.loaded_count() == 2);
+
+        fixture.assets.release_scope(AssetScope::Scene);
+        CHECK(fixture.assets.state(font) == AssetState::Ready);
+        fixture.assets.release_scope(AssetScope::Global);
+        CHECK(fixture.assets.state(font) == AssetState::Unloaded);
+        CHECK(fixture.assets.state(atlas) == AssetState::Unloaded);
+        CHECK(fixture.assets.loaded_count() == 0);
+    }
+}
+
+TEST_CASE("a font fails when its JSON or its atlas cannot load") {
+    Fixture fixture;
+    AssetHandle<Font> missing = fixture.assets.load<Font>("fonts/missing"_asset, AssetScope::Scene);
+    AssetHandle<Font> no_atlas =
+        fixture.assets.load<Font>("fonts/no_atlas"_asset, AssetScope::Scene);
+    REQUIRE(fixture.pump_until_loaded());
+    CHECK(fixture.assets.state(missing) == AssetState::Failed);
+    CHECK(fixture.assets.state(no_atlas) == AssetState::Failed);
+    CHECK(fixture.assets.error(no_atlas).find("atlas") != std::string_view::npos);
+    CHECK(fixture.assets.get(no_atlas).metrics.empty());
 }

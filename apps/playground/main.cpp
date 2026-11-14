@@ -7,6 +7,7 @@
 #include "cogs/render/render.h"
 #include "cogs/render/renderer.h"
 #include "cogs/render/sprite_batch.h"
+#include "cogs/render/text.h"
 
 #include <algorithm>
 #include <array>
@@ -55,7 +56,12 @@ cogs::render::Color cycling_color(double seconds) {
 constexpr float scene_width = 1280.0f; // world units the camera fits to the window
 constexpr float scene_height = 720.0f;
 constexpr std::size_t cog_count = 50;
-constexpr std::int32_t cog_layers = 3; // above the background's layer 0
+constexpr std::int32_t cog_layers = 3;              // above the background's layer 0
+constexpr std::int32_t text_layer = cog_layers + 2; // its shadow one below, over every cog
+constexpr float text_size = 40.0f;                  // world units per em
+constexpr cogs::render::Vec2 text_position = {-scene_width * 0.5f + 24.0f,
+                                              -scene_height * 0.5f + 16.0f};
+constexpr float text_shadow_offset = 2.0f;
 
 // One cog on a circular orbit; ticks advance the angle, frames draw between the last two ticks.
 struct OrbitingCog {
@@ -129,6 +135,8 @@ class PlaygroundApp : public cogs::App {
                                                           cogs::assets::AssetScope::Global);
         cog_ = assets_.load<cogs::assets::Texture>("sprites/cog"_asset,
                                                    cogs::assets::AssetScope::Global);
+        font_ =
+            assets_.load<cogs::assets::Font>("fonts/inter"_asset, cogs::assets::AssetScope::Global);
         return cogs::AppResult::Continue;
     }
 
@@ -182,6 +190,10 @@ class PlaygroundApp : public cogs::App {
         cogs::assets::AssetState cog_state = assets_.state(cog_);
         std::printf("playground: texture sprites/cog %s %ux%u\n", asset_state_name(cog_state),
                     assets_.get(cog_).width, assets_.get(cog_).height);
+        // tools/verify.py expects "font fonts/inter ready"
+        std::printf("playground: font fonts/inter %s, %zu glyphs\n",
+                    asset_state_name(assets_.state(font_)),
+                    assets_.get(font_).metrics.glyph_count());
         assets_.release_scope(cogs::assets::AssetScope::Global);
         renderer_.shutdown(); // before the host destroys the window
         double elapsed_seconds =
@@ -212,6 +224,22 @@ class PlaygroundApp : public cogs::App {
             sprite.texture = cog_texture;
             sprites_.draw(sprite);
         }
+        draw_text();
+    }
+
+    // "Cogs . tick N" with a middle dot over a drop shadow, which batches into the same draw
+    void draw_text() {
+        if (assets_.state(font_) != cogs::assets::AssetState::Ready) {
+            return;
+        }
+        const cogs::assets::Font &font = assets_.get(font_);
+        text_.set_font(font.metrics, assets_.get(font.atlas).gpu);
+        char line[64];
+        std::snprintf(line, sizeof(line), "Cogs \xC2\xB7 tick %" PRIu64, ticks_);
+        text_.draw(line,
+                   {text_position.x + text_shadow_offset, text_position.y + text_shadow_offset},
+                   text_size, {0.0, 0.0, 0.0, 0.6}, text_layer - 1);
+        text_.draw(line, text_position, text_size, {1.0, 1.0, 1.0, 1.0}, text_layer);
     }
 
     cogs::render::Renderer renderer_;
@@ -220,7 +248,9 @@ class PlaygroundApp : public cogs::App {
     cogs::assets::Assets assets_{vfs_, texture_loader_};
     cogs::assets::AssetHandle<cogs::assets::Texture> background_;
     cogs::assets::AssetHandle<cogs::assets::Texture> cog_;
+    cogs::assets::AssetHandle<cogs::assets::Font> font_;
     cogs::render::SpriteBatch sprites_{frame_arena()};
+    cogs::render::TextBatch text_{sprites_};
     std::array<OrbitingCog, cog_count> cogs_ = make_cogs();
     bool scene_created_ = false;
     std::uint64_t ticks_ = 0;

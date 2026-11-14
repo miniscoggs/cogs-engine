@@ -113,6 +113,24 @@ TEST_CASE("sprites without a texture form their own runs") {
     CHECK(list.runs()[0].count == 2);
 }
 
+TEST_CASE("one texture through two shadings makes a run per shading, grouped like textures") {
+    FrameArena arena(arena_bytes);
+    SpriteList list(arena);
+    Texture atlas;
+    Sprite glyph = sprite_on(0, &atlas);
+    glyph.shading = cogs::render::SpriteShading::Msdf;
+    list.add(glyph);                // 0
+    list.add(sprite_on(0, &atlas)); // 1
+    list.add(glyph);                // 2
+    list.sort();
+    CHECK(draw_order(list) == std::vector<std::uint32_t>{0, 2, 1});
+    REQUIRE(list.runs().size() == 2);
+    CHECK(list.runs()[0].shading == cogs::render::SpriteShading::Msdf);
+    CHECK(list.runs()[0].count == 2);
+    CHECK(list.runs()[1].shading == cogs::render::SpriteShading::Image);
+    CHECK(list.runs()[1].texture == &atlas);
+}
+
 TEST_CASE("a sprite list keeps its sprites and empties when its arena resets") {
     FrameArena arena(256); // small, so the list grows into the arena's fallback
     SpriteList list(arena);

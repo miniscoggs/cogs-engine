@@ -24,16 +24,36 @@ namespace {
 
 using SlotHandle = Handle<AssetSlotTag>;
 
+enum class AssetKind : std::uint8_t { Texture, Font };
+
+// Uploading is also a font's last phase: parsed, waiting for its atlas texture to be Ready
 enum class LoadPhase { Reading, Decoding, Uploading };
+
+// a .png and a .json of one name share an id, so the kind is part of an asset's identity
+struct AssetKey {
+    AssetId id;
+    AssetKind kind;
+
+    bool operator==(const AssetKey &) const = default;
+};
+
+struct AssetKeyHash {
+    std::size_t operator()(const AssetKey &key) const {
+        return std::hash<AssetId>()(key.id) ^ static_cast<std::size_t>(key.kind);
+    }
+};
 
 struct Entry {
     AssetId id;
+    AssetKind kind = AssetKind::Texture;
     AssetState state = AssetState::Loading;
     LoadPhase phase = LoadPhase::Reading;
     std::array<std::uint32_t, asset_scope_count> references{};
     ReadHandle read;      // until decoded
     DecodedImage decoded; // until uploaded
     Texture texture;
+    Font font;
+    SlotHandle atlas; // a font's atlas texture entry
     std::string error;
 };
 
@@ -103,11 +123,12 @@ struct Assets::Impl {
     Vfs &vfs;
     TextureLoader &textures;
     SlotMap<Entry, AssetSlotTag> entries{memory::allocator(MemCategory::assets)};
-    std::unordered_map<AssetId, SlotHandle, std::hash<AssetId>, std::equal_to<AssetId>,
-                       StdAllocator<std::pair<const AssetId, SlotHandle>>>
-        by_id{StdAllocator<std::pair<const AssetId, SlotHandle>>(MemCategory::assets)};
+    std::unordered_map<AssetKey, SlotHandle, AssetKeyHash, std::equal_to<AssetKey>,
+                       StdAllocator<std::pair<const AssetKey, SlotHandle>>>
+        by_key{StdAllocator<std::pair<const AssetKey, SlotHandle>>(MemCategory::assets)};
     Texture placeholder;
     bool placeholder_tried = false;
+    Font empty_font;
 
     // shared with the workers
     std::mutex mutex;
@@ -124,7 +145,10 @@ struct Assets::Impl {
         return entries.contains(slot) ? entries.get(slot) : nullptr;
     }
 
+    SlotHandle load(AssetId id, AssetKind kind, AssetScope scope, std::string_view extension);
     void fail(Entry &entry, std::string message);
+    void parse_font(Entry &entry);
+    void finish_font(Entry &entry);
     void ensure_placeholder();
     void start_decode(SlotHandle slot, Entry &entry);
     void finish_decode(DecodeJob &job);
@@ -139,6 +163,46 @@ void Assets::Impl::fail(Entry &entry, std::string message) {
     entry.error = std::move(message);
     entry.read = ReadHandle();
     entry.decoded = DecodedImage();
+    entry.font.metrics = render::FontMetrics();
+}
+
+SlotHandle Assets::Impl::load(AssetId id, AssetKind kind, AssetScope scope,
+                              std::string_view extension) {
+    auto found = by_key.find({id, kind});
+    if (found != by_key.end()) {
+        ++entries.get(found->second)->references[scope_index(scope)];
+        return found->second;
+    }
+    SlotHandle slot = entries.emplace();
+    Entry &entry = *entries.get(slot);
+    entry.id = id;
+    entry.kind = kind;
+    entry.references[scope_index(scope)] = 1;
+    entry.read = vfs.read_async(id, extension);
+    by_key.emplace(AssetKey{id, kind}, slot);
+    return slot;
+}
+
+// small enough to parse on the main thread, unlike an image's decode
+void Assets::Impl::parse_font(Entry &entry) {
+    std::string error;
+    if (!entry.font.metrics.parse(entry.read.bytes(), error)) {
+        fail(entry, std::move(error));
+        return;
+    }
+    entry.read = ReadHandle();
+    entry.phase = LoadPhase::Uploading;
+}
+
+void Assets::Impl::finish_font(Entry &entry) {
+    const Entry *atlas = find(entry.atlas);
+    if (atlas == nullptr) {
+        fail(entry, "its atlas texture was unloaded");
+    } else if (atlas->state == AssetState::Failed) {
+        fail(entry, "its atlas texture failed: " + atlas->error);
+    } else if (atlas->state == AssetState::Ready) {
+        entry.state = AssetState::Ready;
+    }
 }
 
 void Assets::Impl::ensure_placeholder() {
@@ -234,18 +298,16 @@ Assets::~Assets() {
 }
 
 template <> AssetHandle<Texture> Assets::load<Texture>(AssetId id, AssetScope scope) {
-    auto found = impl_->by_id.find(id);
-    if (found != impl_->by_id.end()) {
-        ++impl_->entries.get(found->second)->references[scope_index(scope)];
-        return AssetHandle<Texture>(found->second);
-    }
-    SlotHandle slot = impl_->entries.emplace();
+    return AssetHandle<Texture>(impl_->load(id, AssetKind::Texture, scope, "png"));
+}
+
+template <> AssetHandle<Font> Assets::load<Font>(AssetId id, AssetScope scope) {
+    AssetHandle<Texture> atlas = load<Texture>(id, scope); // one more reference in `scope`
+    SlotHandle slot = impl_->load(id, AssetKind::Font, scope, "json");
     Entry &entry = *impl_->entries.get(slot);
-    entry.id = id;
-    entry.references[scope_index(scope)] = 1;
-    entry.read = impl_->vfs.read_async(id, "png");
-    impl_->by_id.emplace(id, slot);
-    return AssetHandle<Texture>(slot);
+    entry.font.atlas = atlas;
+    entry.atlas = atlas.slot_;
+    return AssetHandle<Font>(slot);
 }
 
 void Assets::release_scope(AssetScope scope) {
@@ -262,7 +324,8 @@ void Assets::release_scope(AssetScope scope) {
         }
     }
     for (SlotHandle slot : unloaded) {
-        impl_->by_id.erase(impl_->entries.get(slot)->id);
+        const Entry &entry = *impl_->entries.get(slot);
+        impl_->by_key.erase({entry.id, entry.kind});
         impl_->entries.erase(slot);
     }
 }
@@ -276,7 +339,9 @@ void Assets::pump() {
             continue;
         }
         ReadStatus status = entry.read.poll();
-        if (status == ReadStatus::Done) {
+        if (status == ReadStatus::Done && entry.kind == AssetKind::Font) {
+            impl_->parse_font(entry);
+        } else if (status == ReadStatus::Done) {
             impl_->start_decode(impl_->entries.handle_at(index), entry);
         } else if (status == ReadStatus::Failed) {
             impl_->fail(entry, std::string(entry.read.error()));
@@ -290,18 +355,24 @@ void Assets::pump() {
     for (JobPtr &job : decoded) {
         impl_->finish_decode(*job);
     }
-    if (!impl_->textures.can_upload()) {
-        return;
-    }
+    const bool can_upload = impl_->textures.can_upload();
     for (Entry &entry : impl_->entries) {
-        if (entry.state == AssetState::Loading && entry.phase == LoadPhase::Uploading) {
+        if (entry.kind == AssetKind::Texture && can_upload && entry.state == AssetState::Loading &&
+            entry.phase == LoadPhase::Uploading) {
             impl_->upload(entry);
+        }
+    }
+    // after the uploads, so a font is Ready in the same pump as its atlas
+    for (Entry &entry : impl_->entries) {
+        if (entry.kind == AssetKind::Font && entry.state == AssetState::Loading &&
+            entry.phase == LoadPhase::Uploading) {
+            impl_->finish_font(entry);
         }
     }
 }
 
-AssetState Assets::state(AssetHandle<Texture> handle) const {
-    const Entry *entry = impl_->find(handle.slot_);
+AssetState Assets::slot_state(SlotHandle slot) const {
+    const Entry *entry = impl_->find(slot);
     return entry != nullptr ? entry->state : AssetState::Unloaded;
 }
 
@@ -311,13 +382,18 @@ const Texture &Assets::get(AssetHandle<Texture> handle) const {
                                                                  : impl_->placeholder;
 }
 
-std::string_view Assets::error(AssetHandle<Texture> handle) const {
+const Font &Assets::get(AssetHandle<Font> handle) const {
     const Entry *entry = impl_->find(handle.slot_);
+    return entry != nullptr && entry->state == AssetState::Ready ? entry->font : impl_->empty_font;
+}
+
+std::string_view Assets::slot_error(SlotHandle slot) const {
+    const Entry *entry = impl_->find(slot);
     return entry != nullptr ? std::string_view(entry->error) : std::string_view();
 }
 
-std::uint32_t Assets::reference_count(AssetHandle<Texture> handle, AssetScope scope) const {
-    const Entry *entry = impl_->find(handle.slot_);
+std::uint32_t Assets::slot_reference_count(SlotHandle slot, AssetScope scope) const {
+    const Entry *entry = impl_->find(slot);
     return entry != nullptr ? entry->references[scope_index(scope)] : 0;
 }
 

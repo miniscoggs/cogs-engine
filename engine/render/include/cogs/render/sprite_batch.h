@@ -9,6 +9,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <span>
+#include <string_view>
 #include <vector>
 
 namespace cogs::render {
@@ -41,6 +42,12 @@ struct UvRect {
     float v1 = 1.0f;
 };
 
+// How a sprite's texels become colour.
+enum class SpriteShading : std::uint8_t {
+    Image, // the texel, tinted
+    Msdf,  // a multi-channel signed distance field, eg a glyph from a font atlas, tinted
+};
+
 struct Sprite {
     Vec2 position; // of the centre, in world units
     Vec2 size;
@@ -49,11 +56,15 @@ struct Sprite {
     Color color{1.0, 1.0, 1.0, 1.0};  // multiplies the texture; straight alpha
     std::int32_t layer = 0;           // higher layers draw over lower ones
     const Texture *texture = nullptr; // must live until the flush; null draws `color` alone
+    SpriteShading shading = SpriteShading::Image;
+    float distance_range = 0.0f; // Msdf only: the field's range in texels, from the atlas
 };
 
-// Consecutive sprites in draw order that share a texture, so one instanced draw covers them.
+// Consecutive sprites in draw order that share a texture and shading, so one instanced draw
+// covers them.
 struct SpriteRun {
     const Texture *texture = nullptr;
+    SpriteShading shading = SpriteShading::Image;
     std::uint32_t first = 0; // position in SpriteList::order()
     std::uint32_t count = 0;
 };
@@ -73,8 +84,8 @@ class SpriteList {
     std::size_t size() const;
     std::span<const Sprite> sprites() const; // in submission order
 
-    // Sorts by layer, then by texture in the order each texture was first added, then by
-    // submission, and groups the result into runs. Adding afterwards needs another sort().
+    // Sorts by layer, then by texture and shading in the order each pair was first added, then
+    // by submission, and groups the result into runs. Adding afterwards needs another sort().
     void sort();
     std::span<const std::uint32_t> order() const; // indices into sprites(), in draw order
     std::span<const SpriteRun> runs() const;
@@ -97,9 +108,9 @@ class SpriteList {
     std::size_t run_count_ = 0;
 };
 
-// Draws a frame's sprites in as few instanced draws as their layers and textures allow, through
-// shaders/sprite.wgsl with premultiplied-alpha blending. Collect with draw(), then flush() once
-// per frame inside the renderer's frame.
+// Draws a frame's sprites in as few instanced draws as their layers, textures and shading allow,
+// through shaders/sprite.wgsl (Image) or shaders/text.wgsl (Msdf) with premultiplied-alpha
+// blending. Collect with draw(), then flush() once per frame inside the renderer's frame.
 class SpriteBatch {
   public:
     explicit SpriteBatch(FrameArena &arena) : list_(arena) {}
@@ -119,19 +130,30 @@ class SpriteBatch {
   private:
     struct CachedBindGroup {
         std::uint64_t texture_serial = 0;
+        SpriteShading shading = SpriteShading::Image;
         BindGroup bind_group;
         std::uint64_t used_frame = 0;
     };
 
-    const BindGroup *texture_bind_group(const Texture &texture, std::uint64_t frame);
+    // a pipeline per SpriteShading, each with its own camera bind group
+    struct ShadingPipeline {
+        Shader shader;
+        Pipeline pipeline;
+        BindGroup camera_group;
+    };
+
+    bool create_pipeline(SpriteShading shading, std::string_view wgsl, std::string_view label);
+    ShadingPipeline &pipeline(SpriteShading shading) {
+        return pipelines_[static_cast<std::size_t>(shading)];
+    }
+    const BindGroup *texture_bind_group(const Texture &texture, SpriteShading shading,
+                                        std::uint64_t frame);
     bool reserve_instances(std::size_t count);
 
     SpriteList list_;
     const Renderer *renderer_ = nullptr;
-    Shader shader_;
-    Pipeline pipeline_;
+    std::array<ShadingPipeline, 2> pipelines_;
     Buffer camera_;
-    BindGroup camera_group_;
     Sampler sampler_;
     Texture white_; // what a sprite without a texture samples
     Buffer instances_;

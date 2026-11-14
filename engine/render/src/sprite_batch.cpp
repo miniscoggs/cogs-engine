@@ -21,8 +21,9 @@ struct SpriteInstance {
     float rotation[2]; // cosine, sine
     float uv_rect[4];
     std::uint8_t color[4]; // premultiplied, Unorm8x4
+    float distance_range;  // texels; text.wgsl only
 };
-static_assert(sizeof(SpriteInstance) == 44, "the vertex layout below assumes no padding");
+static_assert(sizeof(SpriteInstance) == 48, "the vertex layout below assumes no padding");
 
 constexpr std::uint64_t min_instance_capacity = 64;
 
@@ -37,7 +38,8 @@ SpriteInstance to_instance(const Sprite &sprite) {
             {std::cos(sprite.rotation), std::sin(sprite.rotation)},
             {sprite.uv.u0, sprite.uv.v0, sprite.uv.u1, sprite.uv.v1},
             {unorm8(color.r * color.a), unorm8(color.g * color.a), unorm8(color.b * color.a),
-             unorm8(color.a)}};
+             unorm8(color.a)},
+            sprite.distance_range};
 }
 
 VertexBufferLayout instance_layout() {
@@ -48,26 +50,37 @@ VertexBufferLayout instance_layout() {
                          {VertexFormat::Float32x2, offsetof(SpriteInstance, size), 1},
                          {VertexFormat::Float32x2, offsetof(SpriteInstance, rotation), 2},
                          {VertexFormat::Float32x4, offsetof(SpriteInstance, uv_rect), 3},
-                         {VertexFormat::Unorm8x4, offsetof(SpriteInstance, color), 4}};
+                         {VertexFormat::Unorm8x4, offsetof(SpriteInstance, color), 4},
+                         {VertexFormat::Float32, offsetof(SpriteInstance, distance_range), 5}};
     return layout;
 }
 
 } // namespace
 
-bool SpriteBatch::create(const Renderer &renderer) {
-    renderer_ = nullptr;
-    shader_ = Shader::create(renderer, cogs::shaders::sprite, "sprite");
+bool SpriteBatch::create_pipeline(SpriteShading shading, std::string_view wgsl,
+                                  std::string_view label) {
+    ShadingPipeline &shading_pipeline = pipeline(shading);
+    shading_pipeline.shader = Shader::create(*renderer_, wgsl, label);
     PipelineDesc desc;
-    desc.shader = &shader_;
+    desc.shader = &shading_pipeline.shader;
     desc.vertex_buffers = {instance_layout()};
     desc.bind_groups = {{{0, BindingType::UniformBuffer, Visibility::Vertex}},
                         {{0, BindingType::Texture, Visibility::Fragment},
                          {1, BindingType::Sampler, Visibility::Fragment}}};
     desc.blend = BlendMode::Premultiplied;
-    desc.label = "sprite";
-    pipeline_ = Pipeline::create(renderer, desc);
+    desc.label = label;
+    shading_pipeline.pipeline = Pipeline::create(*renderer_, desc);
+    shading_pipeline.camera_group =
+        BindGroup::create(*renderer_, shading_pipeline.pipeline, 0, {{0, camera_}});
+    return shading_pipeline.camera_group.valid();
+}
+
+bool SpriteBatch::create(const Renderer &renderer) {
+    renderer_ = &renderer; // for create_pipeline; cleared again on failure
     camera_ = Buffer::create(renderer, BufferUsage::Uniform, sizeof(Matrix4), "sprite camera");
-    camera_group_ = BindGroup::create(renderer, pipeline_, 0, {{0, camera_}});
+    const bool pipelines_made =
+        create_pipeline(SpriteShading::Image, cogs::shaders::sprite, "sprite") &&
+        create_pipeline(SpriteShading::Msdf, cogs::shaders::text, "text");
     sampler_ = Sampler::create(renderer, Filter::Linear);
     white_ = Texture::create(renderer, 1, 1, TextureFormat::Rgba8Unorm, "sprite white");
     const std::uint8_t white_texel[4] = {255, 255, 255, 255};
@@ -75,11 +88,11 @@ bool SpriteBatch::create(const Renderer &renderer) {
     instances_ = Buffer();
     bind_groups_.clear();
     flushed_frame_ = 0;
-    if (!camera_group_.valid() || !sampler_.valid() || !white_.valid()) {
+    if (!pipelines_made || !sampler_.valid() || !white_.valid()) {
         SDL_Log("cogs: sprites: could not create the sprite batch");
+        renderer_ = nullptr;
         return false;
     }
-    renderer_ = &renderer;
     return true;
 }
 
@@ -97,18 +110,20 @@ bool SpriteBatch::reserve_instances(std::size_t count) {
     return instances_.valid();
 }
 
-const BindGroup *SpriteBatch::texture_bind_group(const Texture &texture, std::uint64_t frame) {
+const BindGroup *SpriteBatch::texture_bind_group(const Texture &texture, SpriteShading shading,
+                                                 std::uint64_t frame) {
     const std::uint64_t serial = NativeAccess::impl(texture)->serial;
     auto cached = std::find_if(
-        bind_groups_.begin(), bind_groups_.end(),
-        [serial](const CachedBindGroup &entry) { return entry.texture_serial == serial; });
+        bind_groups_.begin(), bind_groups_.end(), [serial, shading](const CachedBindGroup &entry) {
+            return entry.texture_serial == serial && entry.shading == shading;
+        });
     if (cached == bind_groups_.end()) {
-        BindGroup bind_group =
-            BindGroup::create(*renderer_, pipeline_, 1, {{0, texture}, {1, sampler_}});
+        BindGroup bind_group = BindGroup::create(*renderer_, pipeline(shading).pipeline, 1,
+                                                 {{0, texture}, {1, sampler_}});
         if (!bind_group.valid()) {
             return nullptr;
         }
-        bind_groups_.push_back({serial, std::move(bind_group), frame});
+        bind_groups_.push_back({serial, shading, std::move(bind_group), frame});
         return &bind_groups_.back().bind_group;
     }
     cached->used_frame = frame;
@@ -144,16 +159,20 @@ void SpriteBatch::flush(RenderPass &pass, const Camera2D &camera) {
         const Matrix4 view_projection = camera.view_projection();
         camera_.write(view_projection.data(), sizeof(view_projection));
         instances_.write(instances, order.size() * sizeof(SpriteInstance));
-        pass.set_pipeline(pipeline_);
-        pass.set_bind_group(0, camera_group_);
         pass.set_vertex_buffer(0, instances_);
     }
+    const ShadingPipeline *bound = nullptr;
     for (const SpriteRun &run : list_.runs()) {
         const bool textured = run.texture != nullptr && run.texture->valid();
         const BindGroup *bind_group =
-            texture_bind_group(textured ? *run.texture : white_, flushed_frame_);
+            texture_bind_group(textured ? *run.texture : white_, run.shading, flushed_frame_);
         if (bind_group == nullptr) {
             continue;
+        }
+        if (bound != &pipeline(run.shading)) {
+            bound = &pipeline(run.shading);
+            pass.set_pipeline(bound->pipeline);
+            pass.set_bind_group(0, bound->camera_group);
         }
         pass.set_bind_group(1, *bind_group);
         pass.draw(6, run.count, 0, run.first); // first_instance indexes the instance buffer

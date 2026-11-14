@@ -13,6 +13,16 @@ namespace {
 
 constexpr std::size_t min_capacity = 64;
 
+// what a run shares: one texture through one shading
+struct RunKey {
+    const Texture *texture;
+    SpriteShading shading;
+
+    bool operator==(const RunKey &) const = default;
+};
+
+RunKey run_key(const Sprite &sprite) { return {sprite.texture, sprite.shading}; }
+
 // pixels per world unit over half the viewport, or 0 for an empty viewport
 float half_view_scale(float zoom, float viewport_extent) {
     return viewport_extent > 0.0f ? 2.0f * zoom / viewport_extent : 0.0f;
@@ -56,15 +66,15 @@ Vec2 Camera2D::screen_to_world(Vec2 screen) const {
 
 struct SpriteList::SortKey {
     std::int32_t layer;
-    std::uint32_t texture_order; // when the sprite's texture was first added this frame
+    std::uint32_t run_key_order; // when the sprite's texture and shading were first added
     std::uint32_t index;         // submission order, which makes the key unique
 
     bool operator<(const SortKey &other) const {
         if (layer != other.layer) {
             return layer < other.layer;
         }
-        if (texture_order != other.texture_order) {
-            return texture_order < other.texture_order;
+        if (run_key_order != other.run_key_order) {
+            return run_key_order < other.run_key_order;
         }
         return index < other.index;
     }
@@ -128,25 +138,25 @@ void SpriteList::sort() {
         return;
     }
     auto *keys = arena_->allocate_array<SortKey>(sprite_count_);
-    auto *textures = arena_->allocate_array<const Texture *>(sprite_count_); // first-added order
+    auto *run_keys = arena_->allocate_array<RunKey>(sprite_count_); // first-added order
     order_ = arena_->allocate_array<std::uint32_t>(sprite_count_);
     runs_ = arena_->allocate_array<SpriteRun>(sprite_count_);
-    if (keys == nullptr || textures == nullptr || order_ == nullptr || runs_ == nullptr) {
+    if (keys == nullptr || run_keys == nullptr || order_ == nullptr || runs_ == nullptr) {
         SDL_Log("cogs: sprites: out of memory, drew nothing this frame");
         return;
     }
 
-    std::uint32_t texture_count = 0;
+    std::uint32_t run_key_count = 0;
     std::uint32_t last_order = 0; // consecutive sprites mostly share a texture
     for (std::uint32_t index = 0; index < sprite_count_; ++index) {
-        const Texture *texture = sprites_[index].texture;
-        if (texture_count == 0 || textures[last_order] != texture) {
+        const RunKey key = run_key(sprites_[index]);
+        if (run_key_count == 0 || !(run_keys[last_order] == key)) {
             last_order = 0;
-            while (last_order < texture_count && textures[last_order] != texture) {
+            while (last_order < run_key_count && !(run_keys[last_order] == key)) {
                 ++last_order;
             }
-            if (last_order == texture_count) {
-                textures[texture_count++] = texture;
+            if (last_order == run_key_count) {
+                run_keys[run_key_count++] = key;
             }
         }
         keys[index] = {sprites_[index].layer, last_order, index};
@@ -155,9 +165,10 @@ void SpriteList::sort() {
 
     for (std::uint32_t position = 0; position < sprite_count_; ++position) {
         order_[position] = keys[position].index;
-        const Texture *texture = sprites_[keys[position].index].texture;
-        if (run_count_ == 0 || runs_[run_count_ - 1].texture != texture) {
-            runs_[run_count_++] = {texture, position, 0};
+        const RunKey key = run_key(sprites_[keys[position].index]);
+        if (run_count_ == 0 || runs_[run_count_ - 1].texture != key.texture ||
+            runs_[run_count_ - 1].shading != key.shading) {
+            runs_[run_count_++] = {key.texture, key.shading, position, 0};
         }
         ++runs_[run_count_ - 1].count;
     }

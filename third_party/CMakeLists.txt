@@ -7,3 +7,7 @@ target_compile_definitions(cogs_stb PUBLIC STBI_ONLY_PNG STBI_NO_STDIO)
 if(MSVC)
     target_compile_definitions(cogs_stb PRIVATE _CRT_SECURE_NO_WARNINGS) # stb uses fopen
 endif()
+
+# sheredom/json.h: a header-only JSON reader, used for font atlas metrics
+add_library(cogs_json INTERFACE)
+target_include_directories(cogs_json SYSTEM INTERFACE json)

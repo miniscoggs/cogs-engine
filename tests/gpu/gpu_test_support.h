@@ -16,12 +16,15 @@ constexpr int channel_tolerance = 2;
 
 inline int to_byte(double channel) { return static_cast<int>(channel * 255.0 + 0.5); }
 
-// An offscreen target_size square on the software adapter, Ready or the test stops.
-inline void init_software_renderer(render::Renderer &renderer, const render::Color &clear_color) {
+// An offscreen target (a target_size square unless given) on the software adapter, Ready or the
+// test stops.
+inline void init_software_renderer(render::Renderer &renderer, const render::Color &clear_color,
+                                   std::uint32_t width = target_size,
+                                   std::uint32_t height = target_size) {
     render::RenderOptions options;
     options.software = true;
     options.clear_color = clear_color;
-    REQUIRE(renderer.init_offscreen(target_size, target_size, options));
+    REQUIRE(renderer.init_offscreen(width, height, options));
     REQUIRE(renderer.state() == render::RendererState::Ready);
 }
 

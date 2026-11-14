@@ -4,6 +4,7 @@
 #include "cogs/core/asset_id.h"
 #include "cogs/core/handle.h"
 #include "cogs/render/resources.h"
+#include "cogs/render/text.h"
 
 #include <cstddef>
 #include <cstdint>
@@ -57,6 +58,13 @@ struct Texture {
     std::uint32_t height = 0;
 };
 
+// An MSDF font: the layout metrics from the id's .json and the atlas texture from its .png. The
+// atlas is a texture asset in its own right, held in the same scopes as the font.
+struct Font {
+    render::FontMetrics metrics; // empty unless the font is Ready
+    AssetHandle<Texture> atlas;
+};
+
 // How texture files become textures, so the scope logic can be tested without a GPU.
 class TextureLoader {
   public:
@@ -92,7 +100,8 @@ class Assets {
     Assets &operator=(const Assets &) = delete;
 
     // Adds one reference in `scope` and returns at once; an asset already loaded or loading is
-    // shared, not read again. Textures are read from the id's .png file.
+    // shared, not read again. Textures are read from the id's .png file; fonts from its .json
+    // and .png, and are Ready once both are (the JSON is parsed in pump()).
     template <typename T> AssetHandle<T> load(AssetId id, AssetScope scope);
 
     // Drops every reference `scope` holds and unloads the assets no scope holds any more.
@@ -101,21 +110,37 @@ class Assets {
     // Pumps the Vfs, then moves loads on: read files go to decoding, decoded images upload.
     void pump();
 
-    AssetState state(AssetHandle<Texture> handle) const;
+    template <typename T> AssetState state(AssetHandle<T> handle) const {
+        return slot_state(handle.slot_);
+    }
     // The texture when Ready, else the placeholder (whose `gpu` is empty until the loader could
     // first upload). The reference lasts until the next load, pump or release_scope.
     const Texture &get(AssetHandle<Texture> handle) const;
-    std::string_view error(AssetHandle<Texture> handle) const; // empty unless Failed
-    std::uint32_t reference_count(AssetHandle<Texture> handle, AssetScope scope) const;
+    // The font when Ready, else one with empty metrics; lasts as long as get() of a texture.
+    const Font &get(AssetHandle<Font> handle) const;
+    template <typename T>
+    std::string_view error(AssetHandle<T> handle) const { // empty unless Failed
+        return slot_error(handle.slot_);
+    }
+    template <typename T>
+    std::uint32_t reference_count(AssetHandle<T> handle, AssetScope scope) const {
+        return slot_reference_count(handle.slot_, scope);
+    }
 
     std::size_t loaded_count() const;  // assets held by any scope, in any state but Unloaded
     std::size_t loading_count() const; // of those, the ones still Loading
 
   private:
     struct Impl;
+
+    AssetState slot_state(Handle<AssetSlotTag> slot) const;
+    std::string_view slot_error(Handle<AssetSlotTag> slot) const;
+    std::uint32_t slot_reference_count(Handle<AssetSlotTag> slot, AssetScope scope) const;
+
     std::unique_ptr<Impl> impl_;
 };
 
 template <> AssetHandle<Texture> Assets::load<Texture>(AssetId id, AssetScope scope);
+template <> AssetHandle<Font> Assets::load<Font>(AssetId id, AssetScope scope);
 
 } // namespace cogs::assets
