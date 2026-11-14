@@ -26,6 +26,7 @@ NATIVE_PRESET_PREFIXES = {"Windows": "windows-msvc", "Darwin": "macos"}
 WEB_PRESET_PREFIX = "web"
 PNG_SIGNATURE = b"\x89PNG\r\n\x1a\n"
 SMOKE_TIMEOUT_SECONDS = 120  # a playground that never quits must fail the gate, not hang it
+DEVICE_ERRORS_TEXT = "WebGPU errors"  # in the count the playground prints on quit, if not zero
 SHADER_REBUILD_CHECK = REPO_ROOT / "tools" / "tests" / "check_shader_rebuild.py"
 
 
@@ -45,21 +46,47 @@ def preset_environment(preset):
     return dict(os.environ)
 
 
-def run(label, command, environment, timeout_seconds=None):
+def echo(captured):
+    """Passes a command's captured output on to the console and returns it as text."""
+    captured = captured or b""
+    sys.stdout.flush()
+    sys.stdout.buffer.write(captured)
+    sys.stdout.buffer.flush()
+    return captured.decode("utf-8", errors="replace")
+
+
+def run(label, command, environment, timeout_seconds=None, capture_output=False):
+    """Runs command, which must exit 0 in time; returns its output when that is captured."""
     print(f"\n== {label}: {' '.join(str(part) for part in command)}", flush=True)
     started = time.monotonic()
     # shell on Windows so PATH lookups honour the imported environment and .bat launchers;
     # not with a timeout, which would stop the shell and leave the program itself running
     use_shell = IS_WINDOWS and timeout_seconds is None
+    pipes = {"stdout": subprocess.PIPE, "stderr": subprocess.STDOUT} if capture_output else {}
     try:
         completed = subprocess.run(
-            command, cwd=REPO_ROOT, env=environment, shell=use_shell, timeout=timeout_seconds
+            command,
+            cwd=REPO_ROOT,
+            env=environment,
+            shell=use_shell,
+            timeout=timeout_seconds,
+            **pipes,
         )
-    except subprocess.TimeoutExpired:
+    except subprocess.TimeoutExpired as expired:
+        echo(expired.stdout)
         raise VerifyError(f"{label} had not exited after {timeout_seconds} s and was stopped")
+    output = echo(completed.stdout) if capture_output else ""
     if completed.returncode != 0:
         raise VerifyError(f"{label} failed with exit code {completed.returncode}")
     print(f"== {label}: ok in {time.monotonic() - started:.1f}s", flush=True)
+    return output
+
+
+def run_playground(label, command, environment):
+    """Runs the playground, which must also quit without having counted a WebGPU error."""
+    output = run(label, command, environment, SMOKE_TIMEOUT_SECONDS, capture_output=True)
+    if DEVICE_ERRORS_TEXT in output:
+        raise VerifyError(f"{label}: the playground reported WebGPU errors")
 
 
 def check_web_outputs(preset, playground_dir):
@@ -88,7 +115,7 @@ def run_capture_smoke(preset, executable, environment):
     capture.parent.mkdir(parents=True, exist_ok=True)
     capture.unlink(missing_ok=True)
     command = [str(executable), "--frames", "30", "--exit", "--software", "--capture", str(capture)]
-    run(f"{preset} capture smoke", command, environment, SMOKE_TIMEOUT_SECONDS)
+    run_playground(f"{preset} capture smoke", command, environment)
     check_png(preset, capture)
 
 
@@ -100,7 +127,7 @@ def run_smoke_checks(preset, environment):
         return
     executable = playground_dir / ("playground.exe" if IS_WINDOWS else "playground")
     command = [str(executable), "--frames", "120", "--exit"]
-    run(f"{preset} smoke", command, environment, SMOKE_TIMEOUT_SECONDS)
+    run_playground(f"{preset} smoke", command, environment)
     run_capture_smoke(preset, executable, environment)
 
 

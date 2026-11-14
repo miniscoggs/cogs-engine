@@ -144,6 +144,7 @@ class PlaygroundApp : public cogs::App {
             std::printf("playground: wrote %s\n", capture_path.c_str());
         }
         if (renderer_.error_count() != 0) {
+            // tools/verify.py fails a smoke run that prints "WebGPU errors"
             std::printf("playground: %" PRIu64 " WebGPU errors\n", renderer_.error_count());
         }
         renderer_.shutdown(); // before the host destroys the window
