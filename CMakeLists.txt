@@ -19,6 +19,7 @@ include(CPM)
 include(cogs_warnings)
 include(cogs_dawn)
 include(cogs_sdl)
+include(cogs_shaders)
 
 add_subdirectory(third_party)
 add_subdirectory(engine/core)

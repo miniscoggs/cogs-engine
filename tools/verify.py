@@ -3,7 +3,7 @@
 
     python tools/verify.py                 host native debug preset and web-debug
     python tools/verify.py --quick         host native debug preset only
-    python tools/verify.py --full          also the release presets
+    python tools/verify.py --full          also the release presets and the shader rebuild check
     python tools/verify.py --preset NAME   one preset
 
 Exits non-zero on the first failure. Works from a plain shell: the MSVC and
@@ -26,6 +26,7 @@ NATIVE_PRESET_PREFIXES = {"Windows": "windows-msvc", "Darwin": "macos"}
 WEB_PRESET_PREFIX = "web"
 PNG_SIGNATURE = b"\x89PNG\r\n\x1a\n"
 SMOKE_TIMEOUT_SECONDS = 120  # a playground that never quits must fail the gate, not hang it
+SHADER_REBUILD_CHECK = REPO_ROOT / "tools" / "tests" / "check_shader_rebuild.py"
 
 
 class VerifyError(ToolError):
@@ -83,7 +84,7 @@ def check_png(preset, path):
 
 def run_capture_smoke(preset, executable, environment):
     # the software adapter and capture path, as unattended runs and the learning guide use them
-    capture = REPO_ROOT / "build" / preset / "smoke" / "clear.png"
+    capture = REPO_ROOT / "build" / preset / "smoke" / "frame.png"
     capture.parent.mkdir(parents=True, exist_ok=True)
     capture.unlink(missing_ok=True)
     command = [str(executable), "--frames", "30", "--exit", "--software", "--capture", str(capture)]
@@ -113,6 +114,13 @@ def verify_preset(preset):
     run_smoke_checks(preset, environment)
 
 
+def run_full_checks(presets):
+    """Checks that only --full runs, once every preset has passed."""
+    # the first preset is the native debug one when there is a native one
+    command = [sys.executable, str(SHADER_REBUILD_CHECK), "--preset", presets[0]]
+    run("shader rebuild check", command, dict(os.environ))
+
+
 def presets_to_verify(arguments):
     if arguments.preset:
         return [arguments.preset]
@@ -134,11 +142,14 @@ def parse_arguments():
 
 
 def main():
-    presets = presets_to_verify(parse_arguments())
+    arguments = parse_arguments()
+    presets = presets_to_verify(arguments)
     started = time.monotonic()
     try:
         for preset in presets:
             verify_preset(preset)
+        if arguments.full:
+            run_full_checks(presets)
     except ToolError as error:
         print(f"\nverify: FAILED: {error}", file=sys.stderr)
         return 1

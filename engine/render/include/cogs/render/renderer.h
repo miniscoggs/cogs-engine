@@ -1,6 +1,7 @@
 #pragma once
 
 #include "cogs/render/capture.h"
+#include "cogs/render/render_pass.h"
 
 #include <cstdint>
 #include <memory>
@@ -30,8 +31,9 @@ enum class RendererState {
 };
 
 // Owns the WebGPU device and the frame target: a window's surface, or an offscreen texture.
-// Each frame is begin_frame(), drawing, end_frame(). Call shutdown() before the window is
-// destroyed, eg from App::quit().
+// Each frame is begin_frame(), drawing through pass(), end_frame(). Resources (resources.h) are
+// created from a Ready renderer. Call shutdown() before the window is destroyed, eg from
+// App::quit(); resources still alive then stop working but are safe to destroy later.
 class Renderer {
   public:
     Renderer();
@@ -51,14 +53,22 @@ class Renderer {
     // reconfigured); skip end_frame() then
     bool begin_frame();
     void end_frame();
+    RenderPass &pass(); // records the current frame's draws
+
     void resize(std::uint32_t width, std::uint32_t height); // in pixels
+    std::uint32_t width() const;
+    std::uint32_t height() const;
     void set_clear_color(const Color &color);
 
     // The last frame end_frame() submitted; empty when capture is off or nothing was drawn.
     // Native only: on web the readback cannot complete without returning to the browser.
     Image capture();
 
+    // WebGPU validation, out-of-memory and internal errors since init, each logged as it came
+    std::uint64_t error_count() const;
+
   private:
+    friend struct NativeAccess;
     struct Impl;
     std::unique_ptr<Impl> impl_;
 };

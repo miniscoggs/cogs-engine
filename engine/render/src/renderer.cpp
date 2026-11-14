@@ -1,5 +1,6 @@
 #include "cogs/render/renderer.h"
 
+#include "native.h"
 #include "surface_sdl.h"
 #if defined(_WIN32)
 #include "software_adapter.h"
@@ -7,7 +8,6 @@
 
 #include <SDL3/SDL_log.h>
 #include <SDL3/SDL_video.h>
-#include <webgpu/webgpu.h>
 
 #include <chrono>
 #include <cstring>
@@ -123,6 +123,9 @@ struct Renderer::Impl {
     WGPUTextureView surface_view = nullptr;
     WGPUCommandEncoder encoder = nullptr;
     WGPURenderPassEncoder pass = nullptr;
+    RenderPass frame_pass = NativeAccess::make<RenderPass>();
+
+    std::uint64_t error_count = 0;
 
     bool uses_frame_target() const { return offscreen || capture_enabled; }
 
@@ -235,6 +238,7 @@ struct Renderer::Impl {
         descriptor.deviceLostCallbackInfo.callback = on_device_lost;
         descriptor.deviceLostCallbackInfo.userdata1 = this;
         descriptor.uncapturedErrorCallbackInfo.callback = on_uncaptured_error;
+        descriptor.uncapturedErrorCallbackInfo.userdata1 = this;
         WGPURequestDeviceCallbackInfo callback = WGPU_REQUEST_DEVICE_CALLBACK_INFO_INIT;
         callback.mode = WGPUCallbackMode_AllowProcessEvents;
         callback.callback = on_device;
@@ -349,6 +353,7 @@ struct Renderer::Impl {
     }
 
     void end_frame() {
+        NativeAccess::impl(frame_pass)->encoder = nullptr;
         wgpuRenderPassEncoderEnd(pass);
         release(pass, wgpuRenderPassEncoderRelease);
         WGPUExtent3D size = {width, height, 1};
@@ -427,6 +432,7 @@ struct Renderer::Impl {
     }
 
     void release_all() {
+        NativeAccess::impl(frame_pass)->encoder = nullptr;
         release(pass, wgpuRenderPassEncoderRelease);
         release(encoder, wgpuCommandEncoderRelease);
         release(surface_view, wgpuTextureViewRelease);
@@ -437,6 +443,12 @@ struct Renderer::Impl {
         }
         destroy_window_surface(window_surface);
         release(queue, wgpuQueueRelease);
+        if (device != nullptr) {
+            // resources the app still holds keep the device alive; destroyed, it reports nothing
+            // more to this Impl, and the events flush its lost callback while this still exists
+            wgpuDeviceDestroy(device);
+            wgpuInstanceProcessEvents(instance);
+        }
         release(device, wgpuDeviceRelease);
         release(adapter, wgpuAdapterRelease);
         release(instance, wgpuInstanceRelease); // runs any callback still pending, as cancelled
@@ -469,7 +481,8 @@ struct Renderer::Impl {
     }
 
     static void on_uncaptured_error(const WGPUDevice *, WGPUErrorType type, WGPUStringView message,
-                                    void *, void *) {
+                                    void *renderer, void *) {
+        ++static_cast<Impl *>(renderer)->error_count;
         const char *kind = type == WGPUErrorType_Validation    ? "validation"
                            : type == WGPUErrorType_OutOfMemory ? "out-of-memory"
                                                                : "internal";
@@ -540,6 +553,7 @@ bool Renderer::begin_frame() {
     pass.colorAttachmentCount = 1;
     pass.colorAttachments = &color;
     impl.pass = wgpuCommandEncoderBeginRenderPass(impl.encoder, &pass);
+    NativeAccess::impl(impl.frame_pass)->encoder = impl.pass;
     return true;
 }
 
@@ -548,6 +562,8 @@ void Renderer::end_frame() {
         impl_->end_frame();
     }
 }
+
+RenderPass &Renderer::pass() { return impl_->frame_pass; }
 
 void Renderer::resize(std::uint32_t width, std::uint32_t height) {
     Impl &impl = *impl_;
@@ -561,6 +577,10 @@ void Renderer::resize(std::uint32_t width, std::uint32_t height) {
     }
 }
 
+std::uint32_t Renderer::width() const { return impl_->width; }
+
+std::uint32_t Renderer::height() const { return impl_->height; }
+
 void Renderer::set_clear_color(const Color &color) { impl_->options.clear_color = color; }
 
 Image Renderer::capture() {
@@ -570,6 +590,17 @@ Image Renderer::capture() {
 #else
     return impl_->readback_holds_frame ? impl_->read_back() : Image{};
 #endif
+}
+
+std::uint64_t Renderer::error_count() const { return impl_->error_count; }
+
+DeviceContext device_context(const Renderer &renderer, const char *creating) {
+    const auto &impl = *NativeAccess::impl(renderer);
+    if (impl.state != RendererState::Ready) {
+        SDL_Log("cogs: renderer: cannot create %s before the renderer is ready", creating);
+        return {};
+    }
+    return {impl.device, impl.queue, impl.format};
 }
 
 } // namespace cogs::render

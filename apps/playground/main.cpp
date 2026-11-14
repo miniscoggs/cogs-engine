@@ -2,7 +2,10 @@
 #include "cogs/core/version.h"
 #include "cogs/render/render.h"
 #include "cogs/render/renderer.h"
+#include "cogs/render/resources.h"
+#include "shaders.h"
 
+#include <array>
 #include <cinttypes>
 #include <cmath>
 #include <cstdint>
@@ -29,6 +32,70 @@ cogs::render::Color cycling_color(double seconds) {
     auto channel = [phase](double offset) { return 0.5 + 0.4 * std::sin(phase + offset); };
     return {channel(0.0), channel(two_pi / 3.0), channel(2.0 * two_pi / 3.0), 1.0};
 }
+
+struct TriangleVertex {
+    float x;
+    float y;
+    float r;
+    float g;
+    float b;
+    float a;
+};
+
+// One coloured triangle through shaders/triangle.wgsl, its camera keeping it the same shape at
+// any window size.
+class Triangle {
+  public:
+    // needs a Ready renderer, which on web takes a few frames; a failure has been logged
+    void create(const cogs::render::Renderer &renderer) {
+        using namespace cogs::render;
+        shader_ = Shader::create(renderer, cogs::shaders::triangle, "triangle");
+        PipelineDesc desc;
+        desc.shader = &shader_;
+        VertexBufferLayout layout;
+        layout.stride = sizeof(TriangleVertex);
+        layout.attributes = {{VertexFormat::Float32x2, 0, 0},
+                             {VertexFormat::Float32x4, color_offset, 1}};
+        desc.vertex_buffers = {layout};
+        desc.bind_groups = {{{0, BindingType::UniformBuffer, Visibility::Vertex}}};
+        desc.label = "triangle";
+        pipeline_ = Pipeline::create(renderer, desc);
+
+        const std::array<TriangleVertex, 3> vertices = {{
+            {-0.6f, -0.5f, 1.0f, 0.2f, 0.2f, 1.0f},
+            {0.6f, -0.5f, 0.2f, 1.0f, 0.2f, 1.0f},
+            {0.0f, 0.6f, 0.2f, 0.4f, 1.0f, 1.0f},
+        }};
+        vertices_ = Buffer::create(renderer, BufferUsage::Vertex, sizeof(vertices), "triangle");
+        vertices_.write(vertices.data(), sizeof(vertices));
+        camera_ = Buffer::create(renderer, BufferUsage::Uniform, sizeof(Matrix), "camera");
+        camera_group_ = BindGroup::create(renderer, pipeline_, 0, {{0, camera_}});
+    }
+
+    void draw(cogs::render::RenderPass &pass, std::uint32_t width, std::uint32_t height) {
+        if (!camera_group_.valid()) {
+            return;
+        }
+        // squeeze x by the aspect ratio, column-major as WGSL's mat4x4f expects
+        float x_scale = static_cast<float>(height) / static_cast<float>(width);
+        const Matrix view_projection = {x_scale, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1};
+        camera_.write(view_projection.data(), sizeof(view_projection));
+        pass.set_pipeline(pipeline_);
+        pass.set_bind_group(0, camera_group_);
+        pass.set_vertex_buffer(0, vertices_);
+        pass.draw(3);
+    }
+
+  private:
+    using Matrix = std::array<float, 16>;
+    static constexpr std::uint32_t color_offset = 2 * sizeof(float);
+
+    cogs::render::Shader shader_;
+    cogs::render::Pipeline pipeline_;
+    cogs::render::Buffer vertices_;
+    cogs::render::Buffer camera_;
+    cogs::render::BindGroup camera_group_;
+};
 
 class PlaygroundApp : public cogs::App {
   public:
@@ -59,6 +126,12 @@ class PlaygroundApp : public cogs::App {
         ++frames_;
         renderer_.set_clear_color(cycling_color(static_cast<double>(ticks_) * tick_seconds()));
         if (renderer_.begin_frame()) {
+            if (!triangle_created_) {
+                triangle_.create(
+                    renderer_); // begin_frame() is true only once the renderer is Ready
+                triangle_created_ = true;
+            }
+            triangle_.draw(renderer_.pass(), renderer_.width(), renderer_.height());
             renderer_.end_frame();
             ++frames_drawn_;
         }
@@ -70,6 +143,9 @@ class PlaygroundApp : public cogs::App {
             cogs::render::write_png(renderer_.capture(), capture_path.c_str())) {
             std::printf("playground: wrote %s\n", capture_path.c_str());
         }
+        if (renderer_.error_count() != 0) {
+            std::printf("playground: %" PRIu64 " WebGPU errors\n", renderer_.error_count());
+        }
         renderer_.shutdown(); // before the host destroys the window
         double elapsed_seconds =
             static_cast<double>(clock().elapsed_ns()) / cogs::nanoseconds_per_second;
@@ -80,6 +156,8 @@ class PlaygroundApp : public cogs::App {
 
   private:
     cogs::render::Renderer renderer_;
+    Triangle triangle_;
+    bool triangle_created_ = false;
     std::uint64_t ticks_ = 0;
     std::uint64_t frames_ = 0;
     std::uint64_t frames_drawn_ = 0;
