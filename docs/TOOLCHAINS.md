@@ -15,8 +15,8 @@ Recorded 2026-11-14.
 | Ninja | 1.13.2 | `winget install Ninja-build.Ninja` | |
 | Python | 3.13.17 | `winget install Python.Python.3.13` | Per-user install, first on `PATH` ahead of the Microsoft Store alias |
 | Node | 24.12.0 | Already installed | Runs the web test build (`node cogs_tests.js`) |
-| Emscripten SDK (emsdk) | commit `708dcbc` (2026-11-12) | `git clone` to `C:\emsdk` | `emsdk install latest`, `emsdk activate latest` (not `--permanent`) |
-| Emscripten | 7.0.0 | emsdk | Brings its own Node 24.19.0 and Python 3.13.3, used only inside the emsdk environment |
+| Emscripten SDK (emsdk) | commit `708dcbc` (2026-11-12) | `git clone` to `C:\emsdk` | `emsdk install 5.0.6`, `emsdk activate 5.0.6` (not `--permanent`) |
+| Emscripten | 5.0.6 | emsdk | Pinned to the release Dawn's emdawnwebgpu package is tested against (`COGS_EMSCRIPTEN_VERSION` in `cmake/dawn_version.cmake`). 7.0.0 was installed first and replaced on 2026-11-14; emsdk keeps one `upstream/` directory, so installing a version replaces the previous one. Brings its own Node 24.19.0 and Python 3.13.3, used only inside the emsdk environment |
 | Git | 2.39.2.windows.1 | Already installed | `core.longpaths` is `true` globally |
 | Microsoft Edge | 157.0.4341.46 | Already installed | Used headless to rasterise SVGs for the learning guide |
 
@@ -34,3 +34,4 @@ Each dependency is added here with its tag when a step pins it.
 | --- | --- | --- | --- |
 | CPM.cmake | v0.43.2 | `cmake/CPM.cmake` (the release file, committed) | SHA-256 `49a3bef91ceb65bb66d57255e12d1ffd22abc2f6408fa9fe4534c544a2f232aa` |
 | doctest | v2.5.3 | `tests/CMakeLists.txt` | Fetched by CPM into `.cache/cpm` |
+| Dawn | branch `chromium/8158`, commit `e327e2a60b08179ee8a04056f58dad8ca4b69b5f` | `cmake/dawn_version.cmake` | Built from source by `tools/dawn/build.py` into `.cache/dawn/local`. The same revision as google/dawn's GitHub release `v20261111.144539`, whose `emdawnwebgpu_pkg` the web build uses |
