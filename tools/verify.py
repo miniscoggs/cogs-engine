@@ -23,6 +23,7 @@ from toolchain_env import IS_WINDOWS, ToolError, emscripten_environment, msvc_en
 REPO_ROOT = Path(__file__).resolve().parent.parent
 NATIVE_PRESET_PREFIXES = {"Windows": "windows-msvc", "Darwin": "macos"}
 WEB_PRESET_PREFIX = "web"
+SMOKE_TIMEOUT_SECONDS = 120  # a playground that never quits must fail the gate, not hang it
 
 
 class VerifyError(ToolError):
@@ -41,11 +42,18 @@ def preset_environment(preset):
     return dict(os.environ)
 
 
-def run(label, command, environment):
+def run(label, command, environment, timeout_seconds=None):
     print(f"\n== {label}: {' '.join(str(part) for part in command)}", flush=True)
     started = time.monotonic()
-    # shell on Windows so PATH lookups honour the imported environment and .bat launchers
-    completed = subprocess.run(command, cwd=REPO_ROOT, env=environment, shell=IS_WINDOWS)
+    # shell on Windows so PATH lookups honour the imported environment and .bat launchers;
+    # not with a timeout, which would stop the shell and leave the program itself running
+    use_shell = IS_WINDOWS and timeout_seconds is None
+    try:
+        completed = subprocess.run(
+            command, cwd=REPO_ROOT, env=environment, shell=use_shell, timeout=timeout_seconds
+        )
+    except subprocess.TimeoutExpired:
+        raise VerifyError(f"{label} had not exited after {timeout_seconds} s and was stopped")
     if completed.returncode != 0:
         raise VerifyError(f"{label} failed with exit code {completed.returncode}")
     print(f"== {label}: ok in {time.monotonic() - started:.1f}s", flush=True)
@@ -67,7 +75,8 @@ def run_smoke_checks(preset, environment):
         check_web_outputs(preset, playground_dir)
         return
     executable = playground_dir / ("playground.exe" if IS_WINDOWS else "playground")
-    run(f"{preset} smoke", [str(executable), "--frames", "120", "--exit"], environment)
+    command = [str(executable), "--frames", "120", "--exit"]
+    run(f"{preset} smoke", command, environment, SMOKE_TIMEOUT_SECONDS)
 
 
 def verify_preset(preset):
