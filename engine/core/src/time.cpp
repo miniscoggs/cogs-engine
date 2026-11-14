@@ -30,6 +30,11 @@ StepResult FixedStepper::advance(std::uint64_t frame_delta_ns) {
     result.ticks = static_cast<std::uint32_t>(
         ticks_due < max_ticks_per_frame_ ? ticks_due : max_ticks_per_frame_);
     result.dropped_ticks = ticks_due - result.ticks;
+    // whole seconds apart, as above
+    result.dropped_ns =
+        result.dropped_ticks / ticks_per_second_ * nanoseconds_per_second +
+        result.dropped_ticks % ticks_per_second_ * nanoseconds_per_second / ticks_per_second_;
+    result.frame_ns = frame_delta_ns;
     result.alpha = static_cast<double>(accumulator_) / nanoseconds_per_second;
     return result;
 }

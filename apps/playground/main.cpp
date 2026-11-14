@@ -5,6 +5,7 @@
 #include "cogs/core/app_main.h"
 #include "cogs/core/memory.h"
 #include "cogs/core/version.h"
+#include "cogs/debug/debug_host.h"
 #include "cogs/input/input.h"
 #include "cogs/render/render.h"
 #include "cogs/render/renderer.h"
@@ -131,6 +132,7 @@ class PlaygroundApp : public cogs::App {
         options.software = command_line.software;
         options.capture = !command_line.capture_path.empty();
         options.clear_color = cycling_color(0.0);
+        debug_.set_visible(command_line.overlay); // F1 toggles it
         if (!renderer_.init(window(), options) || !vfs_.mount(COGS_PLAYGROUND_ASSETS_DIR)) {
             return cogs::AppResult::Failure;
         }
@@ -157,6 +159,9 @@ class PlaygroundApp : public cogs::App {
         if (event.type == SDL_EVENT_WINDOW_PIXEL_SIZE_CHANGED) {
             renderer_.resize(static_cast<std::uint32_t>(event.window.data1),
                              static_cast<std::uint32_t>(event.window.data2));
+        }
+        if (debug_.process_event(event)) {
+            return cogs::AppResult::Continue;
         }
         return App::event(event);
     }
@@ -194,10 +199,16 @@ class PlaygroundApp : public cogs::App {
         if (renderer_.begin_frame()) {
             if (!scene_created_) { // begin_frame() is true only once the renderer is Ready
                 sprites_.create(renderer_);
+                debug_.init(window(), renderer_); // without it the playground runs on, no overlay
                 scene_created_ = true;
             }
             draw_scene(alpha);
             sprites_.flush(renderer_.pass(), scene_camera(renderer_.width(), renderer_.height()));
+            debug_.begin_frame(last_step());
+            debug_.end_frame(renderer_.pass()); // last, over the scene
+            if (debug_.panel_rect().width > 0.0f) {
+                ++overlay_frames_;
+            }
             renderer_.end_frame();
             ++frames_drawn_;
         }
@@ -214,6 +225,11 @@ class PlaygroundApp : public cogs::App {
         std::printf("playground: last frame %u draw calls, %u sprites\n", stats.draw_calls,
                     stats.sprites);
         std::printf("playground: confirm pressed %" PRIu64 " times\n", confirms_);
+        // tools/verify.py expects "overlay drawn" with a panel on its --overlay run
+        const cogs::debug::PanelRect panel = debug_.panel_rect();
+        std::printf("playground: overlay drawn %" PRIu64 " frames, panel %.0fx%.0f\n",
+                    overlay_frames_, static_cast<double>(panel.width),
+                    static_cast<double>(panel.height));
         if (renderer_.error_count() != 0) {
             // tools/verify.py fails a smoke run that prints "WebGPU errors"
             std::printf("playground: %" PRIu64 " WebGPU errors\n", renderer_.error_count());
@@ -233,6 +249,7 @@ class PlaygroundApp : public cogs::App {
                     audio_.is_open() ? audio_.driver_name() : "off", sounds_played_);
         audio_.shutdown();
         assets_.release_scope(cogs::assets::AssetScope::Global);
+        debug_.shutdown();
         renderer_.shutdown(); // before the host destroys the window
         double elapsed_seconds =
             static_cast<double>(clock().elapsed_ns()) / cogs::nanoseconds_per_second;
@@ -312,6 +329,7 @@ class PlaygroundApp : public cogs::App {
     }
 
     cogs::render::Renderer renderer_;
+    cogs::debug::DebugHost debug_; // after renderer_, so it is destroyed first
     cogs::assets::Vfs vfs_;
     cogs::assets::RendererTextureLoader texture_loader_{renderer_};
     cogs::assets::Assets assets_{vfs_, texture_loader_};
@@ -335,6 +353,7 @@ class PlaygroundApp : public cogs::App {
     std::uint64_t ticks_ = 0;
     std::uint64_t frames_ = 0;
     std::uint64_t frames_drawn_ = 0;
+    std::uint64_t overlay_frames_ = 0;
 };
 
 } // namespace

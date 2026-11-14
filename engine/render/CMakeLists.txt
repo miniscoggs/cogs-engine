@@ -10,3 +10,5 @@ endif()
 cogs_target_warnings(cogs_render)
 # the engine's WGSL, as cogs::shaders in the generated "shaders.h"
 cogs_add_shaders(cogs_render DIR "${PROJECT_SOURCE_DIR}/shaders")
+# 1 or 0: guards the debug-only native accessors, and picks engine/debug's real or no-op DebugHost
+target_compile_definitions(cogs_render PUBLIC COGS_DEBUG_HOST=$<BOOL:${COGS_DEBUG_HOST}>)

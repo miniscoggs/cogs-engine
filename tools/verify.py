@@ -3,8 +3,9 @@
 
     python tools/verify.py                 host native debug preset and web-debug
     python tools/verify.py --quick         host native debug preset only
-    python tools/verify.py --full          also the release presets, the shader rebuild check
-                                           and the generated assets check
+    python tools/verify.py --full          also the release presets, the shader rebuild check,
+                                           the generated assets check and that no ImGui is in
+                                           a release playground
     python tools/verify.py --preset NAME   one preset
 
 Exits non-zero on the first failure. Works from a plain shell: the MSVC and
@@ -40,6 +41,10 @@ SOUND_READY_TEXT = "playground: sound audio/click ready"
 # one text run for the line and its shadow
 FRAME_STATS_PATTERN = re.compile(r"playground: last frame (\d+) draw calls, (\d+) sprites")
 MAX_PLAYGROUND_DRAW_CALLS = 3
+# printed on quit; an --overlay run of a debug build must have drawn the panel
+OVERLAY_PATTERN = re.compile(r"playground: overlay drawn (\d+) frames, panel (\d+)x(\d+)")
+# any Dear ImGui code leaves this in a binary (eg "imgui_impl_sdl3"); release builds must have none
+IMGUI_MARKER = b"imgui"
 SHADER_REBUILD_CHECK = REPO_ROOT / "tools" / "tests" / "check_shader_rebuild.py"
 GENERATED_ASSETS_CHECK = REPO_ROOT / "tools" / "assets" / "gen_test_assets.py"
 
@@ -117,6 +122,7 @@ def run_playground(label, command, environment):
     core_memory = CORE_MEMORY_PATTERN.search(output)
     if core_memory is None or int(core_memory.group(1)) == 0:
         raise VerifyError(f"{label}: the playground did not report a core memory peak above 0")
+    return output
 
 
 def check_web_outputs(preset, playground_dir):
@@ -150,6 +156,15 @@ def run_capture_smoke(preset, executable, environment):
     check_png(preset, capture)
 
 
+def run_overlay_smoke(preset, executable, environment):
+    # debug presets build the overlay (COGS_DEBUG_HOST=ON); --overlay starts it shown
+    command = [str(executable), "--frames", "30", "--exit", "--overlay"]
+    output = run_playground(f"{preset} overlay smoke", command, environment)
+    overlay = OVERLAY_PATTERN.search(output)
+    if overlay is None or int(overlay.group(1)) == 0 or int(overlay.group(2)) == 0:
+        raise VerifyError(f"{preset} overlay smoke: the playground did not draw the overlay")
+
+
 def run_smoke_checks(preset, environment):
     """Runs the built playground for a few frames; every later smoke check is added here."""
     playground_dir = REPO_ROOT / "build" / preset / "apps" / "playground"
@@ -160,6 +175,8 @@ def run_smoke_checks(preset, environment):
     command = [str(executable), "--frames", "120", "--exit"]
     run_playground(f"{preset} smoke", command, environment)
     run_capture_smoke(preset, executable, environment)
+    if preset.endswith("-debug"):
+        run_overlay_smoke(preset, executable, environment)
 
 
 def verify_preset(preset):
@@ -172,8 +189,28 @@ def verify_preset(preset):
     run_smoke_checks(preset, environment)
 
 
+def playground_binary(preset):
+    playground_dir = REPO_ROOT / "build" / preset / "apps" / "playground"
+    if is_web(preset):
+        return playground_dir / "playground.wasm"
+    return playground_dir / ("playground.exe" if IS_WINDOWS else "playground")
+
+
+def check_no_imgui_in_release(presets):
+    """A release playground (COGS_DEBUG_HOST=OFF) must carry no Dear ImGui code; its debug twin,
+    which must, proves the search finds it."""
+    for preset in [name for name in presets if name.endswith("-release")]:
+        debug_binary = playground_binary(preset.removesuffix("-release") + "-debug")
+        if debug_binary.is_file() and IMGUI_MARKER not in debug_binary.read_bytes().lower():
+            raise VerifyError(f"release ImGui check: {debug_binary} has no ImGui to find")
+        if IMGUI_MARKER in playground_binary(preset).read_bytes().lower():
+            raise VerifyError(f"release ImGui check: {preset}'s playground contains ImGui code")
+        print(f"\n== {preset} release ImGui check: no ImGui in the playground", flush=True)
+
+
 def run_full_checks(presets):
     """Checks that only --full runs, once every preset has passed."""
+    check_no_imgui_in_release(presets)
     # the first preset is the native debug one when there is a native one
     command = [sys.executable, str(SHADER_REBUILD_CHECK), "--preset", presets[0]]
     run("shader rebuild check", command, dict(os.environ))

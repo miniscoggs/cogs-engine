@@ -63,16 +63,25 @@ TEST_CASE("catch-up is capped and the dropped ticks are reported") {
     cogs::StepResult stalled = stepper.advance(105 * milliseconds); // 10.5 ticks due
     CHECK(stalled.ticks == 4);
     CHECK(stalled.dropped_ticks == 6);
+    CHECK(stalled.dropped_ns == 60 * milliseconds);
+    CHECK(stalled.frame_ns == 105 * milliseconds);
     CHECK(stalled.alpha == doctest::Approx(0.5)); // the partial tick is kept, not dropped
 
     cogs::StepResult next = stepper.advance(15 * milliseconds); // nothing owed from the stall
     CHECK(next.ticks == 2);
     CHECK(next.dropped_ticks == 0);
+    CHECK(next.dropped_ns == 0);
     CHECK(next.alpha == doctest::Approx(0.0));
 
     cogs::StepResult asleep = stepper.advance(3600 * cogs::nanoseconds_per_second); // an hour
     CHECK(asleep.ticks == 4);
     CHECK(asleep.dropped_ticks == 3600 * 100 - 4);
+    CHECK(asleep.dropped_ns == 3600 * cogs::nanoseconds_per_second - 40 * milliseconds);
+
+    // 60 does not divide a second in nanoseconds; a dropped tick is its share rounded down
+    cogs::FixedStepper sixty(60, 1);
+    CHECK(sixty.advance(2 * cogs::nanoseconds_per_second).dropped_ns ==
+          (2 * 60 - 1) * cogs::nanoseconds_per_second / 60);
 }
 
 TEST_CASE("no drift over 10,000 uneven frames") {

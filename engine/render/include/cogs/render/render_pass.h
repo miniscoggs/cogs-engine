@@ -22,6 +22,11 @@ class RenderPass {
                       std::uint32_t first_index = 0, std::int32_t base_vertex = 0,
                       std::uint32_t first_instance = 0);
 
+#if COGS_DEBUG_HOST
+    void *native_encoder() const; // debug-only (see Renderer::native_device): the frame's
+                                  // WGPURenderPassEncoder, null outside a frame
+#endif
+
   private:
     friend struct NativeAccess;
     struct Impl;

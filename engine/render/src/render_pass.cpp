@@ -73,4 +73,8 @@ void RenderPass::draw_indexed(std::uint32_t index_count, std::uint32_t instance_
     }
 }
 
+#if COGS_DEBUG_HOST
+void *RenderPass::native_encoder() const { return impl_->encoder; }
+#endif
+
 } // namespace cogs::render

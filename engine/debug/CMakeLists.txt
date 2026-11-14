@@ -1,0 +1,13 @@
+# With COGS_DEBUG_HOST OFF, cogs_debug is only the header, whose DebugHost does nothing, so call
+# sites stay the same and no ImGui is built or linked.
+if(COGS_DEBUG_HOST)
+    add_library(cogs_debug STATIC src/debug_host.cpp)
+    target_include_directories(cogs_debug PUBLIC include)
+    # the recorded exception to the render rule: ImGui's WebGPU backend needs webgpu.h here
+    target_link_libraries(cogs_debug PUBLIC cogs_core cogs_render PRIVATE cogs_imgui cogs::webgpu)
+    cogs_target_warnings(cogs_debug)
+else()
+    add_library(cogs_debug INTERFACE)
+    target_include_directories(cogs_debug INTERFACE include)
+    target_link_libraries(cogs_debug INTERFACE cogs_core cogs_render)
+endif()

@@ -5,6 +5,7 @@
 
 #include <cstdint>
 #include <memory>
+#include <string>
 
 struct SDL_Window;
 
@@ -75,6 +76,20 @@ class Renderer {
 
     // the last frame end_frame() submitted; zero before the first
     const FrameStats &frame_stats() const;
+
+    // eg "NVIDIA GeForce RTX 3070 (D3D12)"; empty until the adapter has been found
+    const std::string &adapter_name() const;
+
+#if COGS_DEBUG_HOST
+    // Debug-only, for engine/debug's ImGui backend (the one module besides this one allowed
+    // webgpu.h): the WGPUDevice and the frame's WGPUTextureFormat, typed loosely so webgpu.h stays
+    // out of this header. Null and 0 unless Ready.
+    struct NativeDevice {
+        void *device = nullptr;
+        std::uint32_t target_format = 0;
+    };
+    NativeDevice native_device() const;
+#endif
 
   private:
     friend struct NativeAccess;

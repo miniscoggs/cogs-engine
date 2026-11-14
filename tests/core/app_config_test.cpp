@@ -71,6 +71,11 @@ TEST_CASE("--software and --capture FILE are parsed for the renderer") {
     CHECK(defaults.capture_path.empty());
 }
 
+TEST_CASE("--overlay starts the debug overlay shown") {
+    CHECK(parse({"--overlay", "--frames", "5", "--exit"}).overlay);
+    CHECK_FALSE(parse({}).overlay);
+}
+
 TEST_CASE("--capture needs a file name") {
     CHECK_FALSE(parse({"--capture"}).error.empty());
     CHECK_FALSE(parse({"--capture", ""}).error.empty());

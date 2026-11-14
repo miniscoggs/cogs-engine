@@ -6,6 +6,10 @@ if(WIN32)
         doctest::doctest dxgi)
     target_compile_definitions(cogs_gpu_tests PRIVATE
         COGS_PROJECT_ASSETS_DIR="${PROJECT_SOURCE_DIR}/assets")
+    if(COGS_DEBUG_HOST) # Release builds have only the no-op DebugHost
+        target_sources(cogs_gpu_tests PRIVATE overlay_test.cpp)
+        target_link_libraries(cogs_gpu_tests PRIVATE cogs_debug)
+    endif()
     cogs_target_warnings(cogs_gpu_tests)
     cogs_copy_runtime_dlls(cogs_gpu_tests)
     add_test(NAME cogs_gpu_tests COMMAND cogs_gpu_tests)

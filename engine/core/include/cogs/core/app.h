@@ -21,6 +21,7 @@ struct CommandLine {
     bool exit = false;                // --exit: quit with code 0 once `frames` iterations have run
     bool software = false;            // --software: render on a CPU adapter, eg WARP
     std::string capture_path;         // --capture FILE: write the last frame there as PNG
+    bool overlay = false;             // --overlay: start with the debug overlay shown
     std::vector<std::string> ignored; // arguments Cogs does not know, eg a platform's own
     std::string error;                // empty when the arguments parsed
 

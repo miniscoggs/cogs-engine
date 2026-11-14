@@ -23,6 +23,8 @@ class Clock {
 struct StepResult {
     std::uint32_t ticks = 0;         // fixed ticks to run this frame, at most max_ticks_per_frame
     std::uint64_t dropped_ticks = 0; // ticks that were due but skipped by the catch-up cap
+    std::uint64_t dropped_ns = 0;    // the real time those ticks stood for
+    std::uint64_t frame_ns = 0;      // the real time this frame advanced by
     double alpha = 0.0; // in [0, 1): how far real time is between the last tick and the next
 };
 

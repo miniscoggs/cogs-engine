@@ -30,6 +30,8 @@ CommandLine parse_command_line(int argc, const char *const *argv) {
             command_line.exit = true;
         } else if (argument == "--software") {
             command_line.software = true;
+        } else if (argument == "--overlay") {
+            command_line.overlay = true;
         } else if (argument == "--capture") {
             std::string_view path = index + 1 < argc ? argv[index + 1] : "";
             if (path.empty() || path.substr(0, 2) == "--") { // eg `--capture --exit`

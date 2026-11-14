@@ -127,6 +127,7 @@ struct Renderer::Impl {
 
     std::uint64_t error_count = 0;
     FrameStats last_frame_stats;
+    std::string adapter_name;
 
     bool uses_frame_target() const { return offscreen || capture_enabled; }
 
@@ -228,6 +229,11 @@ struct Renderer::Impl {
         SDL_Log("cogs: adapter '%s' (%s), %s, %s backend", to_string(info.device).c_str(),
                 to_string(info.description).c_str(), adapter_type_name(info.adapterType),
                 backend_name(info.backendType));
+        adapter_name = to_string(info.device);
+        if (adapter_name.empty()) { // browsers may hide the device name
+            adapter_name = to_string(info.description);
+        }
+        adapter_name.append(" (").append(backend_name(info.backendType)).append(")");
         wgpuAdapterInfoFreeMembers(info);
     }
 
@@ -600,6 +606,17 @@ Image Renderer::capture() {
 std::uint64_t Renderer::error_count() const { return impl_->error_count; }
 
 const FrameStats &Renderer::frame_stats() const { return impl_->last_frame_stats; }
+
+const std::string &Renderer::adapter_name() const { return impl_->adapter_name; }
+
+#if COGS_DEBUG_HOST
+Renderer::NativeDevice Renderer::native_device() const {
+    if (impl_->state != RendererState::Ready) {
+        return {};
+    }
+    return {impl_->device, static_cast<std::uint32_t>(impl_->format)};
+}
+#endif
 
 DeviceContext device_context(const Renderer &renderer, const char *creating) {
     const auto &impl = *NativeAccess::impl(renderer);
