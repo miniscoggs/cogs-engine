@@ -28,6 +28,16 @@ CommandLine parse_command_line(int argc, const char *const *argv) {
         std::string_view argument = argv[index];
         if (argument == "--exit") {
             command_line.exit = true;
+        } else if (argument == "--software") {
+            command_line.software = true;
+        } else if (argument == "--capture") {
+            std::string_view path = index + 1 < argc ? argv[index + 1] : "";
+            if (path.empty() || path.substr(0, 2) == "--") { // eg `--capture --exit`
+                command_line.error = "--capture needs a file name";
+                break;
+            }
+            command_line.capture_path = path;
+            ++index;
         } else if (argument == "--frames") {
             if (index + 1 >= argc) {
                 command_line.error = "--frames needs a count";

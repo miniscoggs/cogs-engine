@@ -13,6 +13,8 @@ Code and configuration that was written on Windows but only runs on macOS or in 
 
 - `cmake/cogs_sdl.cmake`: SDL3 `release-3.4.20` has only been built for Windows and Emscripten. On macOS it should build Cocoa video and Core Audio, keep `SDL_METAL` on (Dawn's Metal surface needs an `SDL_MetalView` in Phase 4), and build universal at deployment target 12.0. Check it compiles with Apple Clang 14 and that the static library links the frameworks it needs (Cocoa, Metal, QuartzCore, CoreAudio, AudioToolbox) without help.
 - `engine/core` (`app_main.h`): on macOS `SDL_MAIN_USE_CALLBACKS` makes SDL run the callbacks from its own `NSApplication` loop. The playground has not been launched there; check `--frames 5 --exit` exits 0, closing the window quits, and a Finder launch's extra arguments (eg `-psn_...`) are only logged as ignored.
+- `engine/render/src/surface_sdl.cpp` (macOS branch): the surface comes from `SDL_Metal_CreateView` and `SDL_Metal_GetLayer` passed to Dawn as `WGPUSurfaceSourceMetalLayer`, and `destroy_window_surface` calls `SDL_Metal_DestroyView` after releasing the surface. Never compiled. Check the playground clears its window, and that it still does after the window is resized or moved to a display with another scale factor.
+- `engine/render/src/renderer.cpp` on Metal: `--software` sets `forceFallbackAdapter`, and the Metal-only Dawn probably has no fallback adapter, so expect `--software` to fail on the Mac (GPU tests are Windows-only for F1). Windowed `--capture` needs the surface to allow `CopyDst` and use `BGRA8Unorm` or `RGBA8Unorm`; if not, the renderer logs that capture is unsupported.
 
 ## CI
 

@@ -13,6 +13,7 @@ Emscripten environments are found and imported by toolchain_env.py.
 import argparse
 import os
 import platform
+import struct
 import subprocess
 import sys
 import time
@@ -23,6 +24,7 @@ from toolchain_env import IS_WINDOWS, ToolError, emscripten_environment, msvc_en
 REPO_ROOT = Path(__file__).resolve().parent.parent
 NATIVE_PRESET_PREFIXES = {"Windows": "windows-msvc", "Darwin": "macos"}
 WEB_PRESET_PREFIX = "web"
+PNG_SIGNATURE = b"\x89PNG\r\n\x1a\n"
 SMOKE_TIMEOUT_SECONDS = 120  # a playground that never quits must fail the gate, not hang it
 
 
@@ -68,6 +70,27 @@ def check_web_outputs(preset, playground_dir):
     print(f"\n== {preset} smoke: found {', '.join(names)}", flush=True)
 
 
+def check_png(preset, path):
+    try:
+        header = path.read_bytes()[:24]
+    except OSError:
+        raise VerifyError(f"{preset} capture smoke: {path} was not written")
+    width, height = struct.unpack(">II", header[16:24]) if len(header) == 24 else (0, 0)
+    if not header.startswith(PNG_SIGNATURE) or width == 0 or height == 0:
+        raise VerifyError(f"{preset} capture smoke: {path} is not a PNG with a size")
+    print(f"\n== {preset} capture smoke: {path.name} is a {width}x{height} PNG", flush=True)
+
+
+def run_capture_smoke(preset, executable, environment):
+    # the software adapter and capture path, as unattended runs and the learning guide use them
+    capture = REPO_ROOT / "build" / preset / "smoke" / "clear.png"
+    capture.parent.mkdir(parents=True, exist_ok=True)
+    capture.unlink(missing_ok=True)
+    command = [str(executable), "--frames", "30", "--exit", "--software", "--capture", str(capture)]
+    run(f"{preset} capture smoke", command, environment, SMOKE_TIMEOUT_SECONDS)
+    check_png(preset, capture)
+
+
 def run_smoke_checks(preset, environment):
     """Runs the built playground for a few frames; every later smoke check is added here."""
     playground_dir = REPO_ROOT / "build" / preset / "apps" / "playground"
@@ -77,6 +100,7 @@ def run_smoke_checks(preset, environment):
     executable = playground_dir / ("playground.exe" if IS_WINDOWS else "playground")
     command = [str(executable), "--frames", "120", "--exit"]
     run(f"{preset} smoke", command, environment, SMOKE_TIMEOUT_SECONDS)
+    run_capture_smoke(preset, executable, environment)
 
 
 def verify_preset(preset):

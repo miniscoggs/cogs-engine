@@ -1,5 +1,9 @@
-add_library(cogs_render STATIC src/render.cpp)
+add_library(cogs_render STATIC src/capture.cpp src/render.cpp src/renderer.cpp src/surface_sdl.cpp)
 target_include_directories(cogs_render PUBLIC include)
 # private so that webgpu.h stays inside engine/render
-target_link_libraries(cogs_render PUBLIC cogs_core PRIVATE cogs::webgpu)
+target_link_libraries(cogs_render PUBLIC cogs_core PRIVATE cogs::webgpu cogs_stb)
+if(WIN32)
+    target_sources(cogs_render PRIVATE src/software_adapter_win32.cpp)
+    target_link_libraries(cogs_render PRIVATE dxgi)
+endif()
 cogs_target_warnings(cogs_render)

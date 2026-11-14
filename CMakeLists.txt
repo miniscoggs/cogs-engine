@@ -20,6 +20,7 @@ include(cogs_warnings)
 include(cogs_dawn)
 include(cogs_sdl)
 
+add_subdirectory(third_party)
 add_subdirectory(engine/core)
 add_subdirectory(engine/render)
 

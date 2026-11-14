@@ -1,0 +1,66 @@
+#pragma once
+
+#include "cogs/render/capture.h"
+
+#include <cstdint>
+#include <memory>
+
+struct SDL_Window;
+
+namespace cogs::render {
+
+struct Color {
+    double r = 0.0;
+    double g = 0.0;
+    double b = 0.0;
+    double a = 1.0;
+};
+
+struct RenderOptions {
+    bool software = false; // a CPU adapter (WARP on D3D12) instead of the GPU
+    bool capture = false;  // keep window frames readable by capture(); offscreen always is
+    Color clear_color;
+};
+
+enum class RendererState {
+    Uninitialised,
+    Pending, // the adapter or device request has not completed yet (web, across frames)
+    Ready,
+    Failed,
+};
+
+// Owns the WebGPU device and the frame target: a window's surface, or an offscreen texture.
+// Each frame is begin_frame(), drawing, end_frame(). Call shutdown() before the window is
+// destroyed, eg from App::quit().
+class Renderer {
+  public:
+    Renderer();
+    ~Renderer();
+    Renderer(const Renderer &) = delete;
+    Renderer &operator=(const Renderer &) = delete;
+
+    // Both return false only on an immediate failure. Native completes the adapter and device
+    // requests before returning; on web they complete over later begin_frame() calls.
+    bool init(SDL_Window *window, const RenderOptions &options);
+    bool init_offscreen(std::uint32_t width, std::uint32_t height, const RenderOptions &options);
+    void shutdown();
+
+    RendererState state() const;
+
+    // false when no frame can be drawn this iteration (device pending, zero size, surface being
+    // reconfigured); skip end_frame() then
+    bool begin_frame();
+    void end_frame();
+    void resize(std::uint32_t width, std::uint32_t height); // in pixels
+    void set_clear_color(const Color &color);
+
+    // The last frame end_frame() submitted; empty when capture is off or nothing was drawn.
+    // Native only: on web the readback cannot complete without returning to the browser.
+    Image capture();
+
+  private:
+    struct Impl;
+    std::unique_ptr<Impl> impl_;
+};
+
+} // namespace cogs::render

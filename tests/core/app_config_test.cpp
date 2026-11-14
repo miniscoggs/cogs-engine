@@ -58,6 +58,25 @@ TEST_CASE("a frame count is required and must be a positive whole number") {
     CHECK_FALSE(parse({"--frames", "--exit"}).error.empty());
 }
 
+TEST_CASE("--software and --capture FILE are parsed for the renderer") {
+    cogs::CommandLine command_line =
+        parse({"--frames", "30", "--exit", "--software", "--capture", "build/clear.png"});
+    CHECK(command_line.error.empty());
+    CHECK(command_line.software);
+    CHECK(doctest::String(command_line.capture_path.c_str()) == "build/clear.png");
+    CHECK(command_line.exit_after_frames() == 30);
+
+    cogs::CommandLine defaults = parse({});
+    CHECK_FALSE(defaults.software);
+    CHECK(defaults.capture_path.empty());
+}
+
+TEST_CASE("--capture needs a file name") {
+    CHECK_FALSE(parse({"--capture"}).error.empty());
+    CHECK_FALSE(parse({"--capture", ""}).error.empty());
+    CHECK_FALSE(parse({"--capture", "--exit"}).error.empty());
+}
+
 TEST_CASE("unknown arguments are kept aside, not rejected") {
     cogs::CommandLine command_line = parse({"-psn_0_12345", "--frames", "2", "--verbose"});
     CHECK(command_line.error.empty());

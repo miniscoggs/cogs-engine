@@ -16,6 +16,8 @@ namespace cogs {
 struct CommandLine {
     std::uint64_t frames = 0;         // --frames N; 0 when absent
     bool exit = false;                // --exit: quit with code 0 once `frames` iterations have run
+    bool software = false;            // --software: render on a CPU adapter, eg WARP
+    std::string capture_path;         // --capture FILE: write the last frame there as PNG
     std::vector<std::string> ignored; // arguments Cogs does not know, eg a platform's own
     std::string error;                // empty when the arguments parsed
 
