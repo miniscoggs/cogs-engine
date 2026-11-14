@@ -32,6 +32,14 @@ AppResult App::event(const SDL_Event &event) {
     return event.type == SDL_EVENT_QUIT ? AppResult::Success : AppResult::Continue;
 }
 
+void App::iterate() {
+    last_step_ = stepper_.advance(clock_.lap_ns());
+    for (std::uint32_t tick_index = 0; tick_index < last_step_.ticks; ++tick_index) {
+        tick();
+    }
+    render(last_step_.alpha);
+}
+
 SDL_AppResult AppHost::init(void **appstate, std::unique_ptr<App> app, int argc, char **argv) {
     auto *state = new HostState{std::move(app)};
     *appstate = state; // SDL calls quit() even when init fails, which frees it
@@ -46,6 +54,10 @@ SDL_AppResult AppHost::init(void **appstate, std::unique_ptr<App> app, int argc,
     }
     App &hosted_app = *state->app;
     hosted_app.config_.command_line = std::move(command_line);
+    if (hosted_app.config_.tick_rate == 0 || hosted_app.config_.max_ticks_per_frame == 0) {
+        SDL_Log("cogs: tick_rate and max_ticks_per_frame must be at least 1");
+        return SDL_APP_FAILURE;
+    }
 
     if (!SDL_Init(SDL_INIT_VIDEO)) {
         SDL_Log("cogs: SDL_Init failed: %s", SDL_GetError());
@@ -60,7 +72,9 @@ SDL_AppResult AppHost::init(void **appstate, std::unique_ptr<App> app, int argc,
     }
 
     state->app_init_called = true;
-    return to_sdl(hosted_app.init());
+    AppResult result = hosted_app.init();
+    hosted_app.clock_.reset(); // so the first frame's delta does not include start-up
+    return to_sdl(result);
 }
 
 SDL_AppResult AppHost::event(void *appstate, SDL_Event *event) {
@@ -69,13 +83,10 @@ SDL_AppResult AppHost::event(void *appstate, SDL_Event *event) {
 
 SDL_AppResult AppHost::iterate(void *appstate) {
     HostState &state = *static_cast<HostState *>(appstate);
-    AppResult result = state.app->iterate();
+    state.app->iterate();
     ++state.frames_run;
     std::uint64_t exit_after = state.app->config_.command_line.exit_after_frames();
-    if (result == AppResult::Continue && exit_after > 0 && state.frames_run >= exit_after) {
-        return SDL_APP_SUCCESS;
-    }
-    return to_sdl(result);
+    return exit_after > 0 && state.frames_run >= exit_after ? SDL_APP_SUCCESS : SDL_APP_CONTINUE;
 }
 
 void AppHost::quit(void *appstate, SDL_AppResult /*result*/) {

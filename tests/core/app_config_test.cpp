@@ -72,5 +72,6 @@ TEST_CASE("AppConfig defaults to a 1280x720 window at 60 ticks per second") {
     CHECK(config.width == 1280);
     CHECK(config.height == 720);
     CHECK(config.tick_rate == 60);
+    CHECK(config.max_ticks_per_frame == 8);
     CHECK(config.command_line.exit_after_frames() == 0);
 }

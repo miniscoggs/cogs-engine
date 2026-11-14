@@ -67,7 +67,7 @@ def run_smoke_checks(preset, environment):
         check_web_outputs(preset, playground_dir)
         return
     executable = playground_dir / ("playground.exe" if IS_WINDOWS else "playground")
-    run(f"{preset} smoke", [str(executable), "--frames", "5", "--exit"], environment)
+    run(f"{preset} smoke", [str(executable), "--frames", "120", "--exit"], environment)
 
 
 def verify_preset(preset):

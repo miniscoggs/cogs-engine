@@ -1,5 +1,7 @@
 #pragma once
 
+#include "cogs/core/time.h"
+
 #include <cstdint>
 #include <string>
 #include <utility>
@@ -28,17 +30,20 @@ struct AppConfig {
     std::string title = "Cogs";
     int width = 1280;
     int height = 720;
-    int tick_rate = 60;       // fixed simulation ticks per second
-    CommandLine command_line; // filled in by the host before init()
+    std::uint32_t tick_rate = 60;          // fixed simulation ticks per second
+    std::uint32_t max_ticks_per_frame = 8; // catch-up cap; a longer stall drops time
+    CommandLine command_line;              // filled in by the host before init()
 };
 
 enum class AppResult { Continue, Success, Failure };
 
 // One per executable, driven by SDL's main callbacks through COGS_APP_MAIN in app_main.h.
 // The host creates the window from config() before init() and destroys it after quit().
+// Each frame runs tick() zero or more times at the fixed rate, then render(alpha) once.
 class App {
   public:
-    explicit App(AppConfig config) : config_(std::move(config)) {}
+    explicit App(AppConfig config)
+        : config_(std::move(config)), stepper_(config_.tick_rate, config_.max_ticks_per_frame) {}
     virtual ~App() = default;
     App(const App &) = delete;
     App &operator=(const App &) = delete;
@@ -46,17 +51,27 @@ class App {
     virtual AppResult init() { return AppResult::Continue; }
     // The default quits when the platform asks to, eg the last window closing.
     virtual AppResult event(const SDL_Event &event);
-    virtual AppResult iterate() { return AppResult::Continue; }
+    virtual void tick() {} // advance the simulation by tick_seconds()
+    // alpha in [0, 1) is how far real time is past the last tick, for interpolating the view
+    virtual void render(double /*alpha*/) {}
     virtual void quit() {}
 
     const AppConfig &config() const { return config_; }
     SDL_Window *window() const { return window_; }
+    double tick_seconds() const { return stepper_.tick_seconds(); }
+    const StepResult &last_step() const { return last_step_; }
+    const Clock &clock() const { return clock_; } // started when init() returns
 
   private:
     friend struct AppHost;
 
+    void iterate();
+
     AppConfig config_;
     SDL_Window *window_ = nullptr;
+    Clock clock_;
+    FixedStepper stepper_;
+    StepResult last_step_;
 };
 
 } // namespace cogs

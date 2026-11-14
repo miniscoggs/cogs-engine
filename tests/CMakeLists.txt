@@ -7,7 +7,8 @@ CPMAddPackage(
     OPTIONS "DOCTEST_WITH_TESTS OFF" "DOCTEST_WITH_MAIN_IN_STATIC_LIB OFF" "DOCTEST_NO_INSTALL ON"
 )
 
-add_executable(cogs_tests main.cpp core/app_config_test.cpp core/version_test.cpp)
+add_executable(cogs_tests main.cpp core/app_config_test.cpp core/time_test.cpp
+    core/version_test.cpp)
 target_link_libraries(cogs_tests PRIVATE cogs_core doctest::doctest)
 cogs_target_warnings(cogs_tests)
 
