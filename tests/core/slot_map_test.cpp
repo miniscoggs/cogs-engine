@@ -1,4 +1,5 @@
 #include "cogs/core/handle.h"
+#include "cogs/core/memory.h"
 #include "cogs/core/slot_map.h"
 
 #include <doctest/doctest.h>
@@ -182,6 +183,39 @@ TEST_CASE("move-only values survive the moves erase makes") {
     boxes.erase(first); // moves the last box into the hole
     REQUIRE(boxes.get(second) != nullptr);
     CHECK(**boxes.get(second) == 2);
+}
+
+TEST_CASE("a slot map's storage comes from the allocator it is given") {
+    cogs::MemoryTracker tracker;
+    cogs::TrackedAllocator audio(cogs::MemCategory::audio, cogs::heap_allocator(), &tracker);
+    constexpr std::uint64_t bytes_per_value = sizeof(int) + 3 * sizeof(std::uint32_t);
+    {
+        Things things(audio);
+        ThingHandle first = things.insert(0);
+        for (int value = 1; value < 100; ++value) {
+            things.insert(value);
+        }
+        std::uint64_t one_pool = tracker.stats(cogs::MemCategory::audio).current_bytes;
+        CHECK(one_pool >= 100 * bytes_per_value);
+
+        Things copy = things; // a copy keeps the allocator, so it counts in the same category
+        CHECK(tracker.stats(cogs::MemCategory::audio).current_bytes >=
+              one_pool + 100 * bytes_per_value);
+        REQUIRE(copy.get(first) != nullptr);
+        CHECK(copy.get(first) != things.get(first));
+    }
+    CHECK(tracker.stats(cogs::MemCategory::audio).current_bytes == 0);
+    CHECK(tracker.stats(cogs::MemCategory::audio).current_allocations == 0);
+}
+
+TEST_CASE("a slot map counts as core memory unless given an allocator") {
+    std::uint64_t before = cogs::memory::stats()[cogs::MemCategory::core].current_bytes;
+    {
+        Things things;
+        things.insert(1);
+        CHECK(cogs::memory::stats()[cogs::MemCategory::core].current_bytes > before);
+    }
+    CHECK(cogs::memory::stats()[cogs::MemCategory::core].current_bytes == before);
 }
 
 TEST_CASE("100,000 rounds of insert/erase churn keep the invariants") {

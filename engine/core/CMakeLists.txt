@@ -4,3 +4,8 @@ target_include_directories(cogs_core PUBLIC include)
 # public because app_main.h, included by every executable, includes SDL's headers
 target_link_libraries(cogs_core PUBLIC SDL3::SDL3)
 cogs_target_warnings(cogs_core)
+
+if(EMSCRIPTEN)
+    # Emscripten's default heap is a fixed 16 MB whose malloc aborts when full; Allocator returns null
+    target_link_options(cogs_core PUBLIC -sALLOW_MEMORY_GROWTH=1)
+endif()

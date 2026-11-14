@@ -1,6 +1,7 @@
 #pragma once
 
 #include "cogs/core/handle.h"
+#include "cogs/core/memory.h"
 
 #include <cstddef>
 #include <cstdint>
@@ -40,9 +41,16 @@ void report_stale_handle(const StaleHandleReport &report);
 // A pool of T addressed by generational handles. Values are stored densely, so iteration is a
 // plain array walk; erase moves the last value into the hole, so order is not kept, and any
 // insert or erase may move values (pointers from get() last until the next insert or erase).
+// A moved-from pool must be assigned to or destroyed, not used.
 template <class T, class Tag> class SlotMap {
   public:
     using HandleType = Handle<Tag>;
+
+    // The pool's storage comes from allocator, so pick the category it should count against.
+    explicit SlotMap(Allocator &allocator = memory::allocator(MemCategory::core))
+        : values_(StdAllocator<T>(allocator)),
+          dense_to_slot_(StdAllocator<std::uint32_t>(allocator)),
+          slots_(StdAllocator<Slot>(allocator)) {}
 
     template <class... Args> HandleType emplace(Args &&...args) {
         values_.emplace_back(std::forward<Args>(args)...);
@@ -146,9 +154,10 @@ template <class T, class Tag> class SlotMap {
         return slots_[handle.index()].dense_or_next_free;
     }
 
-    std::vector<T> values_;
-    std::vector<std::uint32_t> dense_to_slot_; // values_[i] lives in slots_[dense_to_slot_[i]]
-    std::vector<Slot> slots_;
+    std::vector<T, StdAllocator<T>> values_;
+    // values_[i] lives in slots_[dense_to_slot_[i]]
+    std::vector<std::uint32_t, StdAllocator<std::uint32_t>> dense_to_slot_;
+    std::vector<Slot, StdAllocator<Slot>> slots_;
     std::uint32_t free_head_ = no_slot;
 };
 

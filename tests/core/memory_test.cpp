@@ -99,6 +99,19 @@ TEST_CASE("the heap allocator honours alignment") {
     }
 }
 
+TEST_CASE("an allocation the heap cannot hold returns null and is not counted") {
+    cogs::MemoryTracker tracker;
+    cogs::TrackedAllocator allocator(cogs::MemCategory::assets, cogs::heap_allocator(), &tracker);
+    // on web this needs the growable heap cogs_core links with; the default one aborts instead
+    CHECK(allocator.allocate(SIZE_MAX / 2, 8) == nullptr);
+    CHECK(allocator.allocate(SIZE_MAX / 2, 4096) == nullptr); // the over-aligned path
+    CHECK(tracker.stats(cogs::MemCategory::assets).total_allocations == 0);
+
+    cogs::FrameArena arena(64, allocator);
+    CHECK(arena.allocate(SIZE_MAX / 2, 8) == nullptr); // too big for the block and for upstream
+    CHECK(arena.fallback_count() == 0);
+}
+
 #ifndef __EMSCRIPTEN__ // the web build has no threads
 TEST_CASE("tracking is thread-safe") {
     cogs::MemoryTracker tracker;
