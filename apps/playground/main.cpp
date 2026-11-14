@@ -4,6 +4,7 @@
 #include "cogs/core/app_main.h"
 #include "cogs/core/memory.h"
 #include "cogs/core/version.h"
+#include "cogs/input/input.h"
 #include "cogs/render/render.h"
 #include "cogs/render/renderer.h"
 #include "cogs/render/sprite_batch.h"
@@ -30,6 +31,8 @@ cogs::AppConfig playground_config() {
     config.width = 1280;
     config.height = 720;
     config.tick_rate = 60;
+    // the playground's own action, beside the engine's defaults
+    config.actions.bind({"pause", cogs::input::InputSource::Key, SDL_SCANCODE_P});
     return config;
 }
 
@@ -137,6 +140,9 @@ class PlaygroundApp : public cogs::App {
                                                    cogs::assets::AssetScope::Global);
         font_ =
             assets_.load<cogs::assets::Font>("fonts/inter"_asset, cogs::assets::AssetScope::Global);
+        quit_action_ = action_map().find("quit");
+        confirm_action_ = action_map().find("confirm");
+        pause_action_ = action_map().find("pause");
         return cogs::AppResult::Continue;
     }
 
@@ -149,10 +155,21 @@ class PlaygroundApp : public cogs::App {
     }
 
     void tick() override {
+        const cogs::input::InputFrame &frame = input();
+        if (frame.pressed(quit_action_)) {
+            request_quit();
+        }
+        confirms_ += frame.pressed(confirm_action_) ? 1 : 0;
+        paused_ = paused_ != frame.pressed(pause_action_);
         ++ticks_;
         for (OrbitingCog &cog : cogs_) {
             cog.previous_angle = cog.angle;
-            cog.angle += cog.angular_speed * tick_seconds();
+            cog.angle += paused_ ? 0.0 : cog.angular_speed * tick_seconds();
+        }
+        for (const cogs::input::PointerEvent &event : frame.pointer_events()) {
+            if (event.kind == cogs::input::PointerKind::Down) {
+                move_nearest_cog(event.position);
+            }
         }
     }
 
@@ -182,6 +199,7 @@ class PlaygroundApp : public cogs::App {
         const cogs::render::FrameStats &stats = renderer_.frame_stats();
         std::printf("playground: last frame %u draw calls, %u sprites\n", stats.draw_calls,
                     stats.sprites);
+        std::printf("playground: confirm pressed %" PRIu64 " times\n", confirms_);
         if (renderer_.error_count() != 0) {
             // tools/verify.py fails a smoke run that prints "WebGPU errors"
             std::printf("playground: %" PRIu64 " WebGPU errors\n", renderer_.error_count());
@@ -205,6 +223,26 @@ class PlaygroundApp : public cogs::App {
     }
 
   private:
+    // puts the cog nearest the pointer under it, on the orbit through that point
+    void move_nearest_cog(cogs::input::PointerPosition position) {
+        cogs::render::Vec2 world = scene_camera(renderer_.width(), renderer_.height())
+                                       .screen_to_world({position.x, position.y});
+        OrbitingCog *nearest = nullptr;
+        double nearest_distance = 0.0;
+        for (OrbitingCog &cog : cogs_) {
+            double delta_x = world.x - cog.radius * std::cos(cog.angle);
+            double delta_y = world.y - cog.radius * std::sin(cog.angle);
+            double distance = delta_x * delta_x + delta_y * delta_y;
+            if (nearest == nullptr || distance < nearest_distance) {
+                nearest = &cog;
+                nearest_distance = distance;
+            }
+        }
+        nearest->radius = std::hypot(world.x, world.y);
+        nearest->angle = std::atan2(world.y, world.x);
+        nearest->previous_angle = nearest->angle; // a jump, not a sweep across the scene
+    }
+
     void draw_scene(double alpha) {
         cogs::render::Sprite background;
         background.size = {scene_width, scene_height};
@@ -252,6 +290,11 @@ class PlaygroundApp : public cogs::App {
     cogs::render::SpriteBatch sprites_{frame_arena()};
     cogs::render::TextBatch text_{sprites_};
     std::array<OrbitingCog, cog_count> cogs_ = make_cogs();
+    cogs::input::ActionId quit_action_ = cogs::input::no_action;
+    cogs::input::ActionId confirm_action_ = cogs::input::no_action;
+    cogs::input::ActionId pause_action_ = cogs::input::no_action;
+    bool paused_ = false;
+    std::uint64_t confirms_ = 0;
     bool scene_created_ = false;
     std::uint64_t ticks_ = 0;
     std::uint64_t frames_ = 0;

@@ -2,6 +2,7 @@
 
 #include "cogs/core/arena.h"
 #include "cogs/core/time.h"
+#include "cogs/input/input.h"
 
 #include <cstddef>
 #include <cstdint>
@@ -37,7 +38,8 @@ struct AppConfig {
     std::uint32_t tick_rate = 60;                         // fixed simulation ticks per second
     std::uint32_t max_ticks_per_frame = 8;                // catch-up cap; a longer stall drops time
     std::size_t frame_arena_bytes = std::size_t{1} << 20; // more falls back to the heap, counted
-    CommandLine command_line;                             // filled in by the host before init()
+    input::ActionMap actions = input::default_action_map(); // ids via App::action_map()
+    CommandLine command_line;                               // filled in by the host before init()
 };
 
 enum class AppResult { Continue, Success, Failure };
@@ -45,7 +47,7 @@ enum class AppResult { Continue, Success, Failure };
 // One per executable, driven by SDL's main callbacks through COGS_APP_MAIN in app_main.h.
 // The host creates the window from config() before init() and destroys it after quit().
 // Each frame resets frame_arena(), runs tick() zero or more times at the fixed rate, then
-// render(alpha) once.
+// render(alpha) once. Input since the last tick arrives as one batch, input(), seen by one tick.
 class App {
   public:
     explicit App(AppConfig config)
@@ -58,7 +60,7 @@ class App {
     virtual AppResult init() { return AppResult::Continue; }
     // The default quits when the platform asks to, eg the last window closing.
     virtual AppResult event(const SDL_Event &event);
-    virtual void tick() {} // advance the simulation by tick_seconds()
+    virtual void tick() {} // advance the simulation by tick_seconds(), reading input()
     // alpha in [0, 1) is how far real time is past the last tick, for interpolating the view
     virtual void render(double /*alpha*/) {}
     virtual void quit() {}
@@ -69,11 +71,17 @@ class App {
     const StepResult &last_step() const { return last_step_; }
     const Clock &clock() const { return clock_; }      // started when init() returns
     FrameArena &frame_arena() { return frame_arena_; } // memory for this frame only, core category
+    // In tick(): edges and pointer events since the previous tick, which only the first tick of a
+    // frame sees; later ticks and render() see held states only.
+    const input::InputFrame &input() const { return input_frame_; }
+    const input::ActionMap &action_map() const { return input_.action_map(); } // from config()
+    void request_quit() { quit_requested_ = true; } // the host quits with success after this frame
 
   private:
     friend struct AppHost;
 
     void iterate();
+    void update_pointer_space();
 
     AppConfig config_;
     SDL_Window *window_ = nullptr;
@@ -81,6 +89,9 @@ class App {
     FixedStepper stepper_;
     StepResult last_step_;
     FrameArena frame_arena_;
+    input::Input input_{config_.actions};
+    input::InputFrame input_frame_;
+    bool quit_requested_ = false;
 };
 
 } // namespace cogs

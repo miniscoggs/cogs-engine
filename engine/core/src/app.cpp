@@ -35,11 +35,24 @@ AppResult App::event(const SDL_Event &event) {
 
 void App::iterate() {
     frame_arena_.reset();
+    update_pointer_space();
     last_step_ = stepper_.advance(clock_.lap_ns());
+    if (last_step_.ticks > 0) { // a frame with no tick keeps collecting for the next one
+        input_.end_frame(input_frame_);
+    }
     for (std::uint32_t tick_index = 0; tick_index < last_step_.ticks; ++tick_index) {
         tick();
+        input_frame_.clear_edges();
     }
     render(last_step_.alpha);
+}
+
+void App::update_pointer_space() {
+    int width_pixels = 0;
+    int height_pixels = 0;
+    SDL_GetWindowSizeInPixels(window_, &width_pixels, &height_pixels);
+    input_.set_pointer_space(static_cast<float>(width_pixels), static_cast<float>(height_pixels),
+                             SDL_GetWindowPixelDensity(window_));
 }
 
 SDL_AppResult AppHost::init(void **appstate, AppFactory make_app, int argc, char **argv) {
@@ -77,6 +90,7 @@ SDL_AppResult AppHost::init(void **appstate, AppFactory make_app, int argc, char
         return SDL_APP_FAILURE;
     }
 
+    hosted_app.update_pointer_space(); // for events that arrive before the first frame
     state->app_init_called = true;
     AppResult result = hosted_app.init();
     hosted_app.clock_.reset(); // so the first frame's delta does not include start-up
@@ -84,7 +98,9 @@ SDL_AppResult AppHost::init(void **appstate, AppFactory make_app, int argc, char
 }
 
 SDL_AppResult AppHost::event(void *appstate, SDL_Event *event) {
-    return to_sdl(static_cast<HostState *>(appstate)->app->event(*event));
+    App &app = *static_cast<HostState *>(appstate)->app;
+    app.input_.handle_event(*event);
+    return to_sdl(app.event(*event));
 }
 
 SDL_AppResult AppHost::iterate(void *appstate) {
@@ -92,7 +108,8 @@ SDL_AppResult AppHost::iterate(void *appstate) {
     state.app->iterate();
     ++state.frames_run;
     std::uint64_t exit_after = state.app->config_.command_line.exit_after_frames();
-    return exit_after > 0 && state.frames_run >= exit_after ? SDL_APP_SUCCESS : SDL_APP_CONTINUE;
+    bool frames_done = exit_after > 0 && state.frames_run >= exit_after;
+    return state.app->quit_requested_ || frames_done ? SDL_APP_SUCCESS : SDL_APP_CONTINUE;
 }
 
 void AppHost::quit(void *appstate, SDL_AppResult /*result*/) {
