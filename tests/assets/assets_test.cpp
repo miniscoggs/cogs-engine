@@ -1,0 +1,291 @@
+#include "cogs/assets/assets.h"
+
+#include <SDL3/SDL_log.h>
+#include <SDL3/SDL_timer.h>
+
+#include <doctest/doctest.h>
+
+#include <cstdint>
+#include <string>
+#include <string_view>
+#include <vector>
+
+using namespace cogs::literals;
+using cogs::assets::AssetHandle;
+using cogs::assets::Assets;
+using cogs::assets::AssetScope;
+using cogs::assets::AssetsOptions;
+using cogs::assets::AssetState;
+using cogs::assets::DecodedImage;
+using cogs::assets::Texture;
+using cogs::assets::Vfs;
+
+namespace {
+
+// natively the source tree; on web the preloaded copies (tests/CMakeLists.txt)
+const std::string project_assets = COGS_PROJECT_ASSETS_DIR;
+const std::string fixtures = std::string(COGS_TEST_FIXTURES_DIR) + "/assets";
+
+constexpr std::uint64_t pump_timeout_ms = 10000;
+
+// Decodes for real and uploads nowhere, so the scope logic runs without a GPU.
+class CpuTextureLoader final : public cogs::assets::TextureLoader {
+  public:
+    bool decode(std::span<const std::uint8_t> file, DecodedImage &image,
+                std::string &error) const override {
+        return cogs::assets::decode_png(file, image, error);
+    }
+    bool can_upload() const override { return uploads_allowed; }
+    bool upload(const DecodedImage &image, Texture &texture, std::string &) override {
+        ++upload_count;
+        texture.width = image.width;
+        texture.height = image.height;
+        return true;
+    }
+
+    bool uploads_allowed = true;
+    int upload_count = 0; // the placeholder's included
+};
+
+// Counts SDL log lines from the asset loader while it lives.
+class AssetLogCounter {
+  public:
+    AssetLogCounter() {
+        SDL_GetLogOutputFunction(&previous_, &previous_userdata_);
+        SDL_SetLogOutputFunction(&AssetLogCounter::output, this);
+    }
+    ~AssetLogCounter() { SDL_SetLogOutputFunction(previous_, previous_userdata_); }
+    AssetLogCounter(const AssetLogCounter &) = delete;
+    AssetLogCounter &operator=(const AssetLogCounter &) = delete;
+
+    int count = 0;
+
+  private:
+    static void SDLCALL output(void *userdata, int category, SDL_LogPriority priority,
+                               const char *message) {
+        auto &counter = *static_cast<AssetLogCounter *>(userdata);
+        if (std::string_view(message).find("cogs: assets:") != std::string_view::npos) {
+            ++counter.count;
+        }
+        counter.previous_(counter.previous_userdata_, category, priority, message);
+    }
+
+    SDL_LogOutputFunction previous_ = nullptr;
+    void *previous_userdata_ = nullptr;
+};
+
+// A Vfs over the project's assets and the test fixtures, with the CPU loader.
+struct Fixture {
+    Vfs vfs;
+    CpuTextureLoader loader;
+    Assets assets;
+
+    explicit Fixture(const AssetsOptions &options = {}) : assets(vfs, loader, options) {
+        REQUIRE(vfs.mount(project_assets));
+        REQUIRE(vfs.mount(fixtures));
+    }
+
+    // pumps as a frame loop would until nothing is loading; false if that took too long
+    bool pump_until_loaded() {
+        std::uint64_t deadline = SDL_GetTicks() + pump_timeout_ms;
+        assets.pump();
+        while (assets.loading_count() > 0 && SDL_GetTicks() < deadline) {
+            SDL_Delay(1);
+            assets.pump();
+        }
+        return assets.loading_count() == 0;
+    }
+};
+
+// both run, so the threaded path natively and the inline path everywhere
+const std::vector<AssetsOptions> worker_setups = {AssetsOptions{1}, AssetsOptions{0}};
+
+} // namespace
+
+TEST_CASE("a texture loads asynchronously and decodes to its size") {
+    for (const AssetsOptions &options : worker_setups) {
+        CAPTURE(options.worker_count);
+        Fixture fixture(options);
+        AssetHandle<Texture> handle =
+            fixture.assets.load<Texture>("sprites/quadrants"_asset, AssetScope::Global);
+        CHECK(fixture.assets.state(handle) == AssetState::Loading); // even when reads are inline
+        CHECK(&fixture.assets.get(handle) == &fixture.assets.get(AssetHandle<Texture>()));
+        REQUIRE(fixture.pump_until_loaded());
+        REQUIRE(fixture.assets.state(handle) == AssetState::Ready);
+        CHECK(fixture.assets.get(handle).width == 64);
+        CHECK(fixture.assets.get(handle).height == 64);
+        CHECK(fixture.assets.error(handle).empty());
+    }
+}
+
+TEST_CASE("the placeholder is a 2x2 magenta checker, uploaded once uploads can happen") {
+    DecodedImage image = cogs::assets::placeholder_image();
+    REQUIRE(image.width == 2);
+    REQUIRE(image.height == 2);
+    const std::vector<std::uint8_t> expected = {255, 0, 255, 255, 0,   0, 0,   255,
+                                                0,   0, 0,   255, 255, 0, 255, 255};
+    CHECK(std::vector<std::uint8_t>(image.pixels.begin(), image.pixels.end()) == expected);
+
+    Fixture fixture;
+    fixture.loader.uploads_allowed = false; // as on web while the device is still arriving
+    AssetHandle<Texture> handle =
+        fixture.assets.load<Texture>("sprites/cog"_asset, AssetScope::Global);
+    for (int frame = 0; frame < 20; ++frame) {
+        fixture.assets.pump();
+        SDL_Delay(1);
+    }
+    CHECK(fixture.loader.upload_count == 0);
+    CHECK(fixture.assets.state(handle) == AssetState::Loading);
+    CHECK(fixture.assets.get(handle).width == 0); // no placeholder yet either
+
+    fixture.loader.uploads_allowed = true;
+    REQUIRE(fixture.pump_until_loaded());
+    CHECK(fixture.assets.state(handle) == AssetState::Ready);
+    CHECK(fixture.loader.upload_count == 2); // the placeholder, then the cog
+    CHECK(fixture.assets.get(AssetHandle<Texture>()).width == 2);
+}
+
+TEST_CASE("loading an asset again shares it and counts a reference per load") {
+    Fixture fixture;
+    AssetHandle<Texture> first =
+        fixture.assets.load<Texture>("sprites/cog"_asset, AssetScope::Scene);
+    AssetHandle<Texture> second =
+        fixture.assets.load<Texture>("sprites/cog"_asset, AssetScope::Scene);
+    AssetHandle<Texture> global =
+        fixture.assets.load<Texture>("sprites/cog"_asset, AssetScope::Global);
+    CHECK(first == second);
+    CHECK(first == global);
+    CHECK(fixture.assets.loaded_count() == 1);
+    CHECK(fixture.assets.reference_count(first, AssetScope::Scene) == 2);
+    CHECK(fixture.assets.reference_count(first, AssetScope::Global) == 1);
+    REQUIRE(fixture.pump_until_loaded());
+    CHECK(fixture.loader.upload_count == 2); // the placeholder and one cog
+}
+
+TEST_CASE("releasing a scope unloads the assets only it held") {
+    Fixture fixture;
+    AssetHandle<Texture> scene =
+        fixture.assets.load<Texture>("sprites/cog"_asset, AssetScope::Scene);
+    AssetHandle<Texture> global =
+        fixture.assets.load<Texture>("sprites/background"_asset, AssetScope::Global);
+    REQUIRE(fixture.pump_until_loaded());
+    REQUIRE(fixture.assets.state(scene) == AssetState::Ready);
+
+    fixture.assets.release_scope(AssetScope::Scene);
+    CHECK(fixture.assets.state(scene) == AssetState::Unloaded);
+    CHECK(fixture.assets.reference_count(scene, AssetScope::Scene) == 0);
+    CHECK(&fixture.assets.get(scene) == &fixture.assets.get(AssetHandle<Texture>()));
+    CHECK(fixture.assets.state(global) == AssetState::Ready);
+    CHECK(fixture.assets.loaded_count() == 1);
+
+    // loading it again reads it again, under a new handle
+    AssetHandle<Texture> again =
+        fixture.assets.load<Texture>("sprites/cog"_asset, AssetScope::Scene);
+    CHECK(again != scene);
+    REQUIRE(fixture.pump_until_loaded());
+    CHECK(fixture.assets.state(again) == AssetState::Ready);
+    CHECK(fixture.assets.state(scene) == AssetState::Unloaded);
+}
+
+TEST_CASE("an asset shared by two scopes survives releasing one of them") {
+    Fixture fixture;
+    AssetHandle<Texture> handle =
+        fixture.assets.load<Texture>("sprites/cog"_asset, AssetScope::Scene);
+    fixture.assets.load<Texture>("sprites/cog"_asset, AssetScope::Global);
+    REQUIRE(fixture.pump_until_loaded());
+
+    fixture.assets.release_scope(AssetScope::Scene);
+    CHECK(fixture.assets.state(handle) == AssetState::Ready);
+    CHECK(fixture.assets.reference_count(handle, AssetScope::Global) == 1);
+    CHECK(fixture.assets.get(handle).width == 128);
+
+    fixture.assets.release_scope(AssetScope::Global);
+    CHECK(fixture.assets.state(handle) == AssetState::Unloaded);
+    CHECK(fixture.assets.loaded_count() == 0);
+}
+
+TEST_CASE("releasing an asset while it loads drops the load") {
+    for (const AssetsOptions &options : worker_setups) {
+        CAPTURE(options.worker_count);
+        Fixture fixture(options);
+        // while its read is in flight: one pump can finish a whole load on web, so none yet
+        AssetHandle<Texture> reading =
+            fixture.assets.load<Texture>("sprites/background"_asset, AssetScope::Scene);
+        fixture.assets.release_scope(AssetScope::Scene);
+        CHECK(fixture.assets.loaded_count() == 0);
+
+        // once decoded, while it waits to upload
+        fixture.loader.uploads_allowed = false;
+        AssetHandle<Texture> decoded =
+            fixture.assets.load<Texture>("sprites/cog"_asset, AssetScope::Scene);
+        for (int frame = 0; frame < 50; ++frame) {
+            SDL_Delay(1);
+            fixture.assets.pump();
+        }
+        fixture.assets.release_scope(AssetScope::Scene);
+        fixture.loader.uploads_allowed = true;
+        for (int frame = 0; frame < 50; ++frame) { // lets anything still in flight be dropped
+            SDL_Delay(1);
+            fixture.assets.pump();
+        }
+        CHECK(fixture.assets.state(reading) == AssetState::Unloaded);
+        CHECK(fixture.assets.state(decoded) == AssetState::Unloaded);
+        CHECK(fixture.assets.loaded_count() == 0);
+        CHECK(fixture.loader.upload_count == 1); // only the placeholder
+    }
+}
+
+TEST_CASE("a missing file yields the placeholder and one error log") {
+    for (const AssetsOptions &options : worker_setups) {
+        CAPTURE(options.worker_count);
+        Fixture fixture(options);
+        AssetLogCounter logs;
+        AssetHandle<Texture> handle =
+            fixture.assets.load<Texture>("sprites/missing"_asset, AssetScope::Scene);
+        REQUIRE(fixture.pump_until_loaded());
+        CHECK(fixture.assets.state(handle) == AssetState::Failed);
+        CHECK(fixture.assets.error(handle).find("no file") != std::string_view::npos);
+        CHECK(&fixture.assets.get(handle) == &fixture.assets.get(AssetHandle<Texture>()));
+        CHECK(fixture.assets.get(handle).width == 2);
+        for (int frame = 0; frame < 5; ++frame) {
+            fixture.assets.pump(); // a failure is logged once, not every frame
+        }
+        CHECK(logs.count == 1);
+        CHECK(fixture.assets.loaded_count() == 1); // failed assets stay until their scope goes
+    }
+}
+
+TEST_CASE("a file that is not a PNG fails in decoding, with one error log") {
+    for (const AssetsOptions &options : worker_setups) {
+        CAPTURE(options.worker_count);
+        Fixture fixture(options);
+        AssetLogCounter logs;
+        AssetHandle<Texture> handle =
+            fixture.assets.load<Texture>("not_an_image"_asset, AssetScope::Scene);
+        REQUIRE(fixture.pump_until_loaded());
+        CHECK(fixture.assets.state(handle) == AssetState::Failed);
+        CHECK(fixture.assets.error(handle).find("decode") != std::string_view::npos);
+        CHECK(fixture.assets.get(handle).width == 2);
+        CHECK(logs.count == 1);
+    }
+}
+
+TEST_CASE("decode_png gives top-row-first RGBA8") {
+    Vfs vfs(cogs::assets::VfsOptions{0});
+    REQUIRE(vfs.mount(project_assets));
+    cogs::assets::ReadHandle read = vfs.read_async("sprites/quadrants.png");
+    vfs.pump();
+    REQUIRE(read.poll() == cogs::assets::ReadStatus::Done);
+    DecodedImage image;
+    std::string error;
+    REQUIRE(cogs::assets::decode_png(read.bytes(), image, error));
+    REQUIRE(image.pixels.size() == 64 * 64 * 4);
+    auto texel = [&image](std::uint32_t x, std::uint32_t y) {
+        const std::uint8_t *pixel = &image.pixels[(std::size_t{y} * image.width + x) * 4];
+        return std::vector<std::uint8_t>(pixel, pixel + 4);
+    };
+    CHECK(texel(0, 0) == std::vector<std::uint8_t>{255, 0, 0, 255});
+    CHECK(texel(63, 0) == std::vector<std::uint8_t>{0, 255, 0, 255});
+    CHECK(texel(0, 63) == std::vector<std::uint8_t>{0, 0, 255, 255});
+    CHECK(texel(63, 63) == std::vector<std::uint8_t>{255, 255, 255, 255});
+}

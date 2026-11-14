@@ -3,7 +3,8 @@
 
     python tools/verify.py                 host native debug preset and web-debug
     python tools/verify.py --quick         host native debug preset only
-    python tools/verify.py --full          also the release presets and the shader rebuild check
+    python tools/verify.py --full          also the release presets, the shader rebuild check
+                                           and the generated assets check
     python tools/verify.py --preset NAME   one preset
 
 Exits non-zero on the first failure. Works from a plain shell: the MSVC and
@@ -31,7 +32,10 @@ DEVICE_ERRORS_TEXT = "WebGPU errors"  # in the count the playground prints on qu
 # the playground's exit report; SDL allocates as soon as it starts, so a zero core peak means the
 # SDL allocator hook is not counting
 CORE_MEMORY_PATTERN = re.compile(r"playground: memory core +\d+ bytes now, +(\d+) peak")
+# printed on quit once the playground's texture asset has loaded and uploaded
+TEXTURE_READY_TEXT = "playground: texture sprites/cog ready"
 SHADER_REBUILD_CHECK = REPO_ROOT / "tools" / "tests" / "check_shader_rebuild.py"
+GENERATED_ASSETS_CHECK = REPO_ROOT / "tools" / "assets" / "gen_test_assets.py"
 
 
 class VerifyError(ToolError):
@@ -87,10 +91,13 @@ def run(label, command, environment, timeout_seconds=None, capture_output=False)
 
 
 def run_playground(label, command, environment):
-    """Runs the playground, which must quit with no WebGPU errors and with SDL's memory counted."""
+    """Runs the playground, which must quit with no WebGPU errors, its texture loaded and SDL's
+    memory counted."""
     output = run(label, command, environment, SMOKE_TIMEOUT_SECONDS, capture_output=True)
     if DEVICE_ERRORS_TEXT in output:
         raise VerifyError(f"{label}: the playground reported WebGPU errors")
+    if TEXTURE_READY_TEXT not in output:
+        raise VerifyError(f"{label}: the playground did not report its texture ready")
     core_memory = CORE_MEMORY_PATTERN.search(output)
     if core_memory is None or int(core_memory.group(1)) == 0:
         raise VerifyError(f"{label}: the playground did not report a core memory peak above 0")
@@ -154,6 +161,8 @@ def run_full_checks(presets):
     # the first preset is the native debug one when there is a native one
     command = [sys.executable, str(SHADER_REBUILD_CHECK), "--preset", presets[0]]
     run("shader rebuild check", command, dict(os.environ))
+    run("generated assets check", [sys.executable, str(GENERATED_ASSETS_CHECK), "--check"],
+        dict(os.environ))
 
 
 def presets_to_verify(arguments):

@@ -7,20 +7,24 @@ CPMAddPackage(
     OPTIONS "DOCTEST_WITH_TESTS OFF" "DOCTEST_WITH_MAIN_IN_STATIC_LIB OFF" "DOCTEST_NO_INSTALL ON"
 )
 
-add_executable(cogs_tests main.cpp assets/vfs_test.cpp core/app_config_test.cpp
+add_executable(cogs_tests main.cpp assets/assets_test.cpp assets/vfs_test.cpp core/app_config_test.cpp
     core/asset_id_test.cpp core/memory_test.cpp core/slot_map_test.cpp core/time_test.cpp
     core/version_test.cpp)
 target_link_libraries(cogs_tests PRIVATE cogs_core cogs_assets doctest::doctest)
 cogs_target_warnings(cogs_tests)
 
-# files the tests read through the VFS: where they are natively, preloaded on web
+# files the tests read through the VFS, the fixtures and the project's generated assets: where
+# they are natively, preloaded on web
 if(EMSCRIPTEN)
-    target_compile_definitions(cogs_tests PRIVATE COGS_TEST_FIXTURES_DIR="/fixtures")
+    target_compile_definitions(cogs_tests PRIVATE COGS_TEST_FIXTURES_DIR="/fixtures"
+        COGS_PROJECT_ASSETS_DIR="/assets")
 else()
     target_compile_definitions(cogs_tests PRIVATE
-        COGS_TEST_FIXTURES_DIR="${CMAKE_CURRENT_SOURCE_DIR}/fixtures")
+        COGS_TEST_FIXTURES_DIR="${CMAKE_CURRENT_SOURCE_DIR}/fixtures"
+        COGS_PROJECT_ASSETS_DIR="${PROJECT_SOURCE_DIR}/assets")
 endif()
 cogs_preload_directory(cogs_tests "${CMAKE_CURRENT_SOURCE_DIR}/fixtures" /fixtures)
+cogs_preload_directory(cogs_tests "${PROJECT_SOURCE_DIR}/assets" /assets)
 
 if(EMSCRIPTEN)
     # a failed REQUIRE throws, and Emscripten cannot catch exceptions unless asked to

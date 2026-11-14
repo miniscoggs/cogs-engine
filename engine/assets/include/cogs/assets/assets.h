@@ -1,0 +1,121 @@
+#pragma once
+
+#include "cogs/assets/vfs.h"
+#include "cogs/core/asset_id.h"
+#include "cogs/core/handle.h"
+#include "cogs/render/resources.h"
+
+#include <cstddef>
+#include <cstdint>
+#include <memory>
+#include <span>
+#include <string>
+#include <string_view>
+
+namespace cogs::assets {
+
+// Who holds an asset. An asset stays loaded while any scope holds a reference to it.
+enum class AssetScope : std::uint8_t { Global, Scene };
+inline constexpr std::size_t asset_scope_count = 2;
+
+enum class AssetState {
+    Loading, // reading, decoding or waiting to upload; the placeholder stands in
+    Ready,
+    Failed,   // logged once; the placeholder stands in for good
+    Unloaded, // every scope released it, or the handle is null
+};
+
+struct AssetSlotTag;
+
+// A weak, copyable reference to an asset of type T in an Assets. It does not hold the asset
+// loaded; scopes do (Assets::load, Assets::release_scope).
+template <typename T> class AssetHandle {
+  public:
+    AssetHandle() = default; // null: Unloaded
+
+    bool is_null() const { return slot_.is_null(); }
+    friend bool operator==(AssetHandle, AssetHandle) = default;
+
+  private:
+    friend class Assets;
+    explicit AssetHandle(Handle<AssetSlotTag> slot) : slot_(slot) {}
+
+    Handle<AssetSlotTag> slot_;
+};
+
+// RGBA8 pixels, top row first, counted against the assets memory category.
+struct DecodedImage {
+    std::uint32_t width = 0;
+    std::uint32_t height = 0;
+    Bytes pixels{StdAllocator<std::uint8_t>(MemCategory::assets)};
+};
+
+// An image asset.
+struct Texture {
+    render::Texture gpu; // empty when the loader makes no GPU texture, eg in tests
+    std::uint32_t width = 0;
+    std::uint32_t height = 0;
+};
+
+// How texture files become textures, so the scope logic can be tested without a GPU.
+class TextureLoader {
+  public:
+    virtual ~TextureLoader() = default;
+
+    // On a worker thread natively, so it must not touch shared state. False sets `error`.
+    virtual bool decode(std::span<const std::uint8_t> file, DecodedImage &image,
+                        std::string &error) const = 0;
+    // Main thread. False until upload() can work, eg while the renderer is Pending on web.
+    virtual bool can_upload() const { return true; }
+    // Main thread. False sets `error`.
+    virtual bool upload(const DecodedImage &image, Texture &texture, std::string &error) = 0;
+};
+
+// PNG bytes to RGBA8 through stb_image; any thread.
+bool decode_png(std::span<const std::uint8_t> file, DecodedImage &image, std::string &error);
+
+// The 2x2 magenta and black checker drawn in place of a texture that is loading or failed.
+DecodedImage placeholder_image();
+
+struct AssetsOptions {
+    // decoding threads; 0 decodes inside pump(), which web always does (no pthreads)
+    std::uint32_t worker_count = 1;
+};
+
+// Loads assets by id through a Vfs and keeps each one while any scope holds a reference to it.
+// Every result reaches the caller in pump(). All members are main thread only.
+class Assets {
+  public:
+    Assets(Vfs &vfs, TextureLoader &textures, const AssetsOptions &options = {});
+    ~Assets(); // stops the workers and unloads everything
+    Assets(const Assets &) = delete;
+    Assets &operator=(const Assets &) = delete;
+
+    // Adds one reference in `scope` and returns at once; an asset already loaded or loading is
+    // shared, not read again. Textures are read from the id's .png file.
+    template <typename T> AssetHandle<T> load(AssetId id, AssetScope scope);
+
+    // Drops every reference `scope` holds and unloads the assets no scope holds any more.
+    void release_scope(AssetScope scope);
+
+    // Pumps the Vfs, then moves loads on: read files go to decoding, decoded images upload.
+    void pump();
+
+    AssetState state(AssetHandle<Texture> handle) const;
+    // The texture when Ready, else the placeholder (whose `gpu` is empty until the loader could
+    // first upload). The reference lasts until the next load, pump or release_scope.
+    const Texture &get(AssetHandle<Texture> handle) const;
+    std::string_view error(AssetHandle<Texture> handle) const; // empty unless Failed
+    std::uint32_t reference_count(AssetHandle<Texture> handle, AssetScope scope) const;
+
+    std::size_t loaded_count() const;  // assets held by any scope, in any state but Unloaded
+    std::size_t loading_count() const; // of those, the ones still Loading
+
+  private:
+    struct Impl;
+    std::unique_ptr<Impl> impl_;
+};
+
+template <> AssetHandle<Texture> Assets::load<Texture>(AssetId id, AssetScope scope);
+
+} // namespace cogs::assets
