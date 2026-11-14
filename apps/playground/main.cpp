@@ -131,6 +131,7 @@ class PlaygroundApp : public cogs::App {
                 gpu_created_ = true;
             }
             sprites_.flush(renderer_.pass(), scene_->camera(renderer_.width(), renderer_.height()));
+            scene_->encode(renderer_.pass());
             debug_.begin_frame(last_step());
             debug_.end_frame(renderer_.pass()); // last, over the scene
             if (debug_.panel_rect().width > 0.0f) {
@@ -151,11 +152,13 @@ class PlaygroundApp : public cogs::App {
         summary_.last_frame = renderer_.frame_stats();
         std::printf("playground: last frame %u draw calls, %u sprites\n",
                     summary_.last_frame.draw_calls, summary_.last_frame.sprites);
-        // tools/verify.py expects "overlay drawn" with a panel on its --overlay run
+        // tools/verify.py expects "overlay drawn" with a panel on its --overlay run;
+        // tools/learn/capture_images.py crops to the panel
         const cogs::debug::PanelRect panel = debug_.panel_rect();
-        std::printf("playground: overlay drawn %" PRIu64 " frames, panel %.0fx%.0f\n",
+        std::printf("playground: overlay drawn %" PRIu64 " frames, panel %.0fx%.0f at %.0f,%.0f\n",
                     overlay_frames_, static_cast<double>(panel.width),
-                    static_cast<double>(panel.height));
+                    static_cast<double>(panel.height), static_cast<double>(panel.x),
+                    static_cast<double>(panel.y));
         summary_.gpu_errors = renderer_.error_count();
         if (summary_.gpu_errors != 0) {
             // tools/verify.py fails a smoke run that prints "WebGPU errors"

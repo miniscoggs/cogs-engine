@@ -1,5 +1,5 @@
 # the playground's scenes, a library so cogs_gpu_tests can draw them too
-add_library(playground_scenes STATIC scene.cpp scenes/f1_smoke.cpp)
+add_library(playground_scenes STATIC scene.cpp scenes/f1_smoke.cpp scenes/guide_shots.cpp)
 target_include_directories(playground_scenes PUBLIC ${CMAKE_CURRENT_SOURCE_DIR})
 target_link_libraries(playground_scenes PUBLIC cogs_core cogs_input cogs_render cogs_audio
     cogs_assets)

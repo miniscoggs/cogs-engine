@@ -16,8 +16,8 @@ namespace playground {
 
 class F1SmokeScene final : public Scene {
   public:
-    static constexpr float scene_width = 1280.0f; // world units the camera fits to the target
-    static constexpr float scene_height = 720.0f;
+    static constexpr float scene_width = scene_size.x; // world units the camera fits to the target
+    static constexpr float scene_height = scene_size.y;
 
     struct TextBox {
         cogs::render::Vec2 position; // top left, world units

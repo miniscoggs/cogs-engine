@@ -24,7 +24,7 @@ After a verify run the playground is at `build\windows-msvc-debug\apps\playgroun
 | `--software` | renders on WARP (the CPU) instead of the GPU |
 | `--capture <file.png>` | writes the last frame as a PNG on quit |
 | `--overlay` | starts with the debug overlay shown (debug builds) |
-| `--scene f1_smoke` | picks a scene; `f1_smoke` is the default and the only one |
+| `--scene f1_smoke` | picks a scene; `f1_smoke` is the default, and `clear`, `triangle`, `placeholder` and `text_sizes` are small scenes for the learning guide's screenshots |
 | `--simulate <file>` | plays an input script, eg `tests\fixtures\f1_smoke.sim` |
 
 Example: `build\windows-msvc-debug\apps\playground\playground.exe --overlay --capture build\mine.png`.

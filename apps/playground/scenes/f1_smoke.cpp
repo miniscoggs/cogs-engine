@@ -1,6 +1,5 @@
 #include "f1_smoke.h"
 
-#include <algorithm>
 #include <cinttypes>
 #include <cmath>
 #include <cstdio>
@@ -102,12 +101,8 @@ bool F1SmokeScene::tick(const cogs::input::InputFrame &input, double tick_second
     return !input.pressed(quit_action_);
 }
 
-// fits the scene to the target, letterboxed, with world 0,0 at the centre
 cogs::render::Camera2D F1SmokeScene::camera(std::uint32_t width, std::uint32_t height) const {
-    cogs::render::Camera2D camera;
-    camera.viewport = {static_cast<float>(width), static_cast<float>(height)};
-    camera.zoom = std::min(camera.viewport.x / scene_width, camera.viewport.y / scene_height);
-    return camera;
+    return letterbox_camera(width, height);
 }
 
 void F1SmokeScene::draw(double alpha) {
