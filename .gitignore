@@ -1,0 +1,31 @@
+# Build output
+/build/
+/out/
+CMakeUserPresets.json
+
+# Dependency and tool caches (CPM sources, local Dawn build)
+.cache/
+
+# Emscripten output outside the build tree
+*.wasm
+*.wasm.map
+*.js.map
+*.data
+
+# Plan runner state
+.plan-runs/
+
+# Editor and IDE files
+*.user
+.vs/
+.idea/
+*.swp
+
+# Python
+__pycache__/
+*.pyc
+
+# OS files
+.DS_Store
+Thumbs.db
+desktop.ini
