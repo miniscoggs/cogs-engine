@@ -97,8 +97,9 @@ def run_playground(label, command, environment):
 
 
 def check_web_outputs(preset, playground_dir):
-    # the web playground needs a browser canvas, so Node cannot run it
-    names = ["playground.html", "playground.js", "playground.wasm"]
+    # the web playground needs a browser canvas, so Node cannot run it; .data is the preloaded
+    # assets folder
+    names = ["playground.html", "playground.js", "playground.wasm", "playground.data"]
     missing = [name for name in names if not (playground_dir / name).is_file()]
     if missing:
         raise VerifyError(f"{preset} smoke: missing {', '.join(missing)} in {playground_dir}")

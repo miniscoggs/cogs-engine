@@ -1,7 +1,8 @@
 add_executable(playground main.cpp)
-target_link_libraries(playground PRIVATE cogs_core cogs_render)
+target_link_libraries(playground PRIVATE cogs_core cogs_render cogs_assets)
 cogs_target_warnings(playground)
 cogs_copy_runtime_dlls(playground)
+cogs_preload_directory(playground "${PROJECT_SOURCE_DIR}/assets" /assets)
 
 if(EMSCRIPTEN)
     # emits playground.html beside playground.js and playground.wasm

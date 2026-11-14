@@ -20,10 +20,12 @@ include(cogs_warnings)
 include(cogs_dawn)
 include(cogs_sdl)
 include(cogs_shaders)
+include(cogs_preload)
 
 add_subdirectory(third_party)
 add_subdirectory(engine/core)
 add_subdirectory(engine/render)
+add_subdirectory(engine/assets)
 
 if(COGS_BUILD_PLAYGROUND)
     add_subdirectory(apps/playground)
