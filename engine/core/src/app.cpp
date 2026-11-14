@@ -1,9 +1,14 @@
 #include "cogs/core/app_host.h"
+#include "cogs/core/input_script.h"
 #include "cogs/core/memory.h"
 
 #include <SDL3/SDL_init.h>
+#include <SDL3/SDL_iostream.h>
 #include <SDL3/SDL_log.h>
+#include <SDL3/SDL_stdinc.h>
 #include <SDL3/SDL_video.h>
+
+#include <string_view>
 
 namespace cogs {
 
@@ -13,6 +18,9 @@ struct HostState {
     std::unique_ptr<App> app;
     std::uint64_t frames_run = 0;
     bool app_init_called = false;
+    InputScript script; // from --simulate
+    std::size_t next_script_line = 0;
+    std::vector<SDL_Event> script_events; // reused each frame
 };
 
 SDL_AppResult to_sdl(AppResult result) {
@@ -25,6 +33,32 @@ SDL_AppResult to_sdl(AppResult result) {
         break;
     }
     return SDL_APP_FAILURE;
+}
+
+// Reads and checks the --simulate script against the app's actions; false, having logged, if not.
+bool load_input_script(HostState &state, const std::string &path) {
+    std::size_t size = 0;
+    void *contents = SDL_LoadFile(path.c_str(), &size);
+    if (contents == nullptr) {
+        SDL_Log("cogs: cannot read input script '%s': %s", path.c_str(), SDL_GetError());
+        return false;
+    }
+    state.script = parse_input_script({static_cast<const char *>(contents), size});
+    SDL_free(contents);
+    std::string error = state.script.error;
+    const std::vector<InputScriptLine> &lines = state.script.lines;
+    for (std::size_t index = 0; error.empty() && index < lines.size(); ++index) {
+        append_script_events(lines[index], state.app->action_map(), 0, 1.0f, state.script_events,
+                             error);
+    }
+    state.script_events.clear();
+    if (!error.empty()) {
+        SDL_Log("cogs: input script '%s': %s", path.c_str(), error.c_str());
+        return false;
+    }
+    SDL_Log("cogs: playing %zu scripted input steps from '%s'", state.script.lines.size(),
+            path.c_str());
+    return true;
 }
 
 } // namespace
@@ -60,7 +94,8 @@ SDL_AppResult AppHost::init(void **appstate, AppFactory make_app, int argc, char
         SDL_Log("cogs: SDL_SetMemoryFunctions failed: %s", SDL_GetError());
         return SDL_APP_FAILURE;
     }
-    auto *state = new HostState{make_app()};
+    auto *state = new HostState;
+    state->app = make_app();
     *appstate = state; // SDL calls quit() even when init fails, which frees it
 
     CommandLine command_line = parse_command_line(argc, argv);
@@ -90,6 +125,10 @@ SDL_AppResult AppHost::init(void **appstate, AppFactory make_app, int argc, char
         return SDL_APP_FAILURE;
     }
 
+    if (!config.command_line.simulate_path.empty() &&
+        !load_input_script(*state, config.command_line.simulate_path)) {
+        return SDL_APP_FAILURE;
+    }
     hosted_app.update_pointer_space(); // for events that arrive before the first frame
     state->app_init_called = true;
     AppResult result = hosted_app.init();
@@ -103,8 +142,35 @@ SDL_AppResult AppHost::event(void *appstate, SDL_Event *event) {
     return to_sdl(app.event(*event));
 }
 
+SDL_AppResult AppHost::play_script(void *appstate) {
+    HostState &state = *static_cast<HostState *>(appstate);
+    App &app = *state.app;
+    const std::vector<InputScriptLine> &lines = state.script.lines;
+    for (; state.next_script_line < lines.size() &&
+           lines[state.next_script_line].frame <= state.frames_run;
+         ++state.next_script_line) {
+        state.script_events.clear();
+        std::string error; // the lines were checked when the script was loaded
+        append_script_events(lines[state.next_script_line], app.action_map(),
+                             SDL_GetWindowID(app.window_), SDL_GetWindowPixelDensity(app.window_),
+                             state.script_events, error);
+        for (SDL_Event &event : state.script_events) {
+            SDL_AppResult result = AppHost::event(appstate, &event);
+            if (result != SDL_APP_CONTINUE) {
+                return result;
+            }
+        }
+    }
+    return SDL_APP_CONTINUE;
+}
+
 SDL_AppResult AppHost::iterate(void *appstate) {
     HostState &state = *static_cast<HostState *>(appstate);
+    // scripted input arrives as if SDL had delivered it before this frame
+    SDL_AppResult scripted = play_script(appstate);
+    if (scripted != SDL_APP_CONTINUE) {
+        return scripted;
+    }
     state.app->iterate();
     ++state.frames_run;
     std::uint64_t exit_after = state.app->config_.command_line.exit_after_frames();

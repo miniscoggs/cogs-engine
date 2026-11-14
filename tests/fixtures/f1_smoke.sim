@@ -1,0 +1,5 @@
+# Input for the f1_smoke scene, played by `playground --simulate` (tools/tests/smoke.py) and by
+# tests/gpu/smoke_scene_test.cpp. A line is `frame action` (press and release a key bound to the
+# action) or `frame pointer x y` (a left click at window pixels x, y), frames counted from 0.
+60 confirm
+90 pointer 640 400

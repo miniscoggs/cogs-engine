@@ -5,7 +5,12 @@ if(WIN32)
     target_link_libraries(cogs_gpu_tests PRIVATE cogs_render cogs_assets cogs::webgpu
         doctest::doctest dxgi)
     target_compile_definitions(cogs_gpu_tests PRIVATE
-        COGS_PROJECT_ASSETS_DIR="${PROJECT_SOURCE_DIR}/assets")
+        COGS_PROJECT_ASSETS_DIR="${PROJECT_SOURCE_DIR}/assets"
+        COGS_TEST_FIXTURES_DIR="${CMAKE_CURRENT_SOURCE_DIR}/../fixtures")
+    if(TARGET playground_scenes) # the playground's own scene, drawn as its smoke run does
+        target_sources(cogs_gpu_tests PRIVATE smoke_scene_test.cpp)
+        target_link_libraries(cogs_gpu_tests PRIVATE playground_scenes)
+    endif()
     if(COGS_DEBUG_HOST) # Release builds have only the no-op DebugHost
         target_sources(cogs_gpu_tests PRIVATE overlay_test.cpp)
         target_link_libraries(cogs_gpu_tests PRIVATE cogs_debug)

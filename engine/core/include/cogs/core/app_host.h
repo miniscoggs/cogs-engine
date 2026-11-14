@@ -18,6 +18,10 @@ struct AppHost {
     static SDL_AppResult event(void *appstate, SDL_Event *event);
     static SDL_AppResult iterate(void *appstate);
     static void quit(void *appstate, SDL_AppResult result);
+
+  private:
+    // Feeds the --simulate script's events for this frame through event(), as real input.
+    static SDL_AppResult play_script(void *appstate);
 };
 
 } // namespace cogs

@@ -1,6 +1,12 @@
+# the playground's scenes, a library so cogs_gpu_tests can draw them too
+add_library(playground_scenes STATIC scene.cpp scenes/f1_smoke.cpp)
+target_include_directories(playground_scenes PUBLIC ${CMAKE_CURRENT_SOURCE_DIR})
+target_link_libraries(playground_scenes PUBLIC cogs_core cogs_input cogs_render cogs_audio
+    cogs_assets)
+cogs_target_warnings(playground_scenes)
+
 add_executable(playground main.cpp)
-target_link_libraries(playground PRIVATE cogs_core cogs_input cogs_render cogs_audio cogs_assets
-    cogs_debug)
+target_link_libraries(playground PRIVATE playground_scenes cogs_debug)
 cogs_target_warnings(playground)
 cogs_copy_runtime_dlls(playground)
 cogs_preload_directory(playground "${PROJECT_SOURCE_DIR}/assets" /assets)

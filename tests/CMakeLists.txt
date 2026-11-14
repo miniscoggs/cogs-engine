@@ -8,9 +8,9 @@ CPMAddPackage(
 )
 
 add_executable(cogs_tests main.cpp assets/assets_test.cpp assets/vfs_test.cpp audio/decode_test.cpp
-    core/app_config_test.cpp core/asset_id_test.cpp core/memory_test.cpp core/slot_map_test.cpp
-    core/time_test.cpp core/version_test.cpp input/input_test.cpp render/sprite_batch_test.cpp
-    render/text_layout_test.cpp)
+    core/app_config_test.cpp core/asset_id_test.cpp core/input_script_test.cpp
+    core/memory_test.cpp core/slot_map_test.cpp core/time_test.cpp core/version_test.cpp
+    input/input_test.cpp render/sprite_batch_test.cpp render/text_layout_test.cpp)
 if(NOT EMSCRIPTEN)
     # plays through SDL's dummy driver, which needs a thread; Node has neither that nor a browser's
     # audio, so web runs only the decode tests

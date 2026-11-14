@@ -22,6 +22,8 @@ struct CommandLine {
     bool software = false;            // --software: render on a CPU adapter, eg WARP
     std::string capture_path;         // --capture FILE: write the last frame there as PNG
     bool overlay = false;             // --overlay: start with the debug overlay shown
+    std::string scene;                // --scene NAME: which scene an app with several starts in
+    std::string simulate_path;        // --simulate FILE: an input script, see input_script.h
     std::vector<std::string> ignored; // arguments Cogs does not know, eg a platform's own
     std::string error;                // empty when the arguments parsed
 

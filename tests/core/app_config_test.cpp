@@ -82,6 +82,26 @@ TEST_CASE("--capture needs a file name") {
     CHECK_FALSE(parse({"--capture", "--exit"}).error.empty());
 }
 
+TEST_CASE("--scene NAME and --simulate FILE are parsed for the app") {
+    cogs::CommandLine command_line =
+        parse({"--scene", "f1_smoke", "--simulate", "tests/fixtures/f1_smoke.sim", "--exit"});
+    CHECK(command_line.error.empty());
+    CHECK(doctest::String(command_line.scene.c_str()) == "f1_smoke");
+    CHECK(doctest::String(command_line.simulate_path.c_str()) == "tests/fixtures/f1_smoke.sim");
+    CHECK(command_line.exit);
+
+    cogs::CommandLine defaults = parse({});
+    CHECK(defaults.scene.empty());
+    CHECK(defaults.simulate_path.empty());
+}
+
+TEST_CASE("--scene and --simulate need a value") {
+    CHECK_FALSE(parse({"--scene"}).error.empty());
+    CHECK_FALSE(parse({"--scene", "--exit"}).error.empty());
+    CHECK_FALSE(parse({"--simulate"}).error.empty());
+    CHECK_FALSE(parse({"--simulate", ""}).error.empty());
+}
+
 TEST_CASE("unknown arguments are kept aside, not rejected") {
     cogs::CommandLine command_line = parse({"-psn_0_12345", "--frames", "2", "--verbose"});
     CHECK(command_line.error.empty());

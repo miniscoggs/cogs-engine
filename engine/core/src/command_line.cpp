@@ -13,6 +13,20 @@ bool parse_frame_count(std::string_view text, std::uint64_t &frames) {
     return error == std::errc() && parsed_to == end && frames > 0;
 }
 
+// a flag's value is the next argument, which must be there and not be another flag
+bool take_value(int argc, const char *const *argv, int &index, std::string &value,
+                CommandLine &command_line) {
+    std::string_view flag = argv[index];
+    std::string_view next = index + 1 < argc ? argv[index + 1] : "";
+    if (next.empty() || next.substr(0, 2) == "--") { // eg `--capture --exit`
+        command_line.error.assign(flag).append(" needs a value");
+        return false;
+    }
+    value = next;
+    ++index;
+    return true;
+}
+
 } // namespace
 
 std::uint64_t CommandLine::exit_after_frames() const {
@@ -33,13 +47,17 @@ CommandLine parse_command_line(int argc, const char *const *argv) {
         } else if (argument == "--overlay") {
             command_line.overlay = true;
         } else if (argument == "--capture") {
-            std::string_view path = index + 1 < argc ? argv[index + 1] : "";
-            if (path.empty() || path.substr(0, 2) == "--") { // eg `--capture --exit`
-                command_line.error = "--capture needs a file name";
+            if (!take_value(argc, argv, index, command_line.capture_path, command_line)) {
                 break;
             }
-            command_line.capture_path = path;
-            ++index;
+        } else if (argument == "--scene") {
+            if (!take_value(argc, argv, index, command_line.scene, command_line)) {
+                break;
+            }
+        } else if (argument == "--simulate") {
+            if (!take_value(argc, argv, index, command_line.simulate_path, command_line)) {
+                break;
+            }
         } else if (argument == "--frames") {
             if (index + 1 >= argc) {
                 command_line.error = "--frames needs a count";
