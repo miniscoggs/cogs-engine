@@ -37,13 +37,27 @@ FXC_DLL = "d3dcompiler_47.dll"  # Dawn loads its HLSL compiler by name from besi
 IS_MACOS = platform.system() == "Darwin"
 
 
+# (platform, toolchain) naming each native package, matching cmake/cogs_dawn.cmake
+WINDOWS_TARGET = ("windows-x64", "msvc")
+MACOS_TARGET = ("macos-universal", "appleclang")
+
+
 def host_target():
-    """Returns (platform, toolchain key) naming this host's package."""
+    """Returns (platform, toolchain) naming this host's package."""
     if IS_WINDOWS:
-        return "windows-x64", "msvc"
+        return WINDOWS_TARGET
     if IS_MACOS:
-        return "macos-universal", "appleclang"
+        return MACOS_TARGET
     raise ToolError("Dawn is built natively on Windows and macOS only")
+
+
+def package_file_name(tag, target):
+    return f"dawn-{tag}-{target[0]}-{target[1]}.zip"
+
+
+def package_hash_variable(target):
+    """The cmake/dawn_version.cmake variable holding the package's SHA-256."""
+    return f"COGS_DAWN_SHA256_{target[0]}_{target[1]}".upper().replace("-", "_")
 
 
 def expected_install_files():
@@ -154,9 +168,8 @@ def check_install(prefix):
 
 
 def package_install(prefix):
-    platform_name, toolchain_key = host_target()
-    tag = read_pin()["COGS_DAWN_TAG"]
-    archive = PACKAGE_DIR / f"dawn-{tag}-{platform_name}-{toolchain_key}.zip"
+    target = host_target()
+    archive = PACKAGE_DIR / package_file_name(read_pin()["COGS_DAWN_TAG"], target)
     PACKAGE_DIR.mkdir(parents=True, exist_ok=True)
     with zipfile.ZipFile(archive, "w", zipfile.ZIP_DEFLATED) as package:
         for directory in PACKAGED_DIRS:
@@ -164,8 +177,7 @@ def package_install(prefix):
                 if path.is_file():
                     package.write(path, path.relative_to(prefix).as_posix())
     digest = hashlib.sha256(archive.read_bytes()).hexdigest()
-    hash_variable = f"COGS_DAWN_SHA256_{platform_name}_{toolchain_key}".upper().replace("-", "_")
-    print(f"\n== package: {archive}\n   set({hash_variable} \"{digest}\")")
+    print(f"\n== package: {archive}\n   set({package_hash_variable(target)} \"{digest}\")")
 
 
 def parse_arguments():

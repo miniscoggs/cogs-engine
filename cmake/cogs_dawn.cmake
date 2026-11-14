@@ -63,17 +63,17 @@ function(_cogs_dawn_download out_dir)
     string(TOUPPER "COGS_DAWN_SHA256_${platform}_${toolchain}" hash_variable)
     string(REPLACE "-" "_" hash_variable "${hash_variable}")
     set(package "dawn-${COGS_DAWN_TAG}-${platform}-${toolchain}")
-    if(COGS_DAWN_RELEASE_REPOSITORY STREQUAL "" OR "${${hash_variable}}" STREQUAL "")
+    if(COGS_DAWN_RELEASE_REPOSITORY STREQUAL "" OR COGS_DAWN_RELEASE_TAG STREQUAL ""
+            OR "${${hash_variable}}" STREQUAL "")
         message(FATAL_ERROR
             "Cogs: no Dawn found. ${package} has not been published yet "
-            "(COGS_DAWN_RELEASE_REPOSITORY or ${hash_variable} is empty in "
-            "cmake/dawn_version.cmake). Build Dawn locally with `python tools/dawn/build.py` "
+            "(COGS_DAWN_RELEASE_REPOSITORY, COGS_DAWN_RELEASE_TAG or ${hash_variable} is empty "
+            "in cmake/dawn_version.cmake). Build Dawn locally with `python tools/dawn/build.py` "
             "or point COGS_DAWN_LOCAL_DIR at a Dawn install.")
     endif()
-    set(release "dawn-${COGS_DAWN_TAG}-${toolchain}")
     set(package_dir "${COGS_DAWN_CACHE_DIR}/${package}")
     _cogs_dawn_fetch(
-        "https://github.com/${COGS_DAWN_RELEASE_REPOSITORY}/releases/download/${release}/${package}.zip"
+        "https://github.com/${COGS_DAWN_RELEASE_REPOSITORY}/releases/download/${COGS_DAWN_RELEASE_TAG}/${package}.zip"
         "${${hash_variable}}" "${package_dir}")
     set(${out_dir} "${package_dir}" PARENT_SCOPE)
 endfunction()

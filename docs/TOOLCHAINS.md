@@ -19,13 +19,24 @@ Recorded 2026-11-14.
 | Emscripten | 5.0.6 | emsdk | Pinned to the release Dawn's emdawnwebgpu package is tested against (`COGS_EMSCRIPTEN_VERSION` in `cmake/dawn_version.cmake`). 7.0.0 was installed first and replaced on 2026-11-14; emsdk keeps one `upstream/` directory, so installing a version replaces the previous one. Brings its own Node 24.19.0 and Python 3.13.3, used only inside the emsdk environment |
 | Git | 2.39.2.windows.1 | Already installed | `core.longpaths` is `true` globally |
 | Microsoft Edge | 157.0.4341.46 | Already installed | Used headless to rasterise SVGs for the learning guide |
+| actionlint | 1.7.12 | `python tools/lint_workflows.py` (run by `verify.py --full`) into `.cache/tools/actionlint-1.7.12/` (not committed) | rhysd/actionlint GitHub release `v1.7.12`; the Windows, macOS and Linux amd64/arm64 archives' SHA-256 values from the release's checksums file are pinned in the script |
 | msdf-atlas-gen | 1.4 (MSDFgen 1.13.0), `msdf-atlas-gen-1.4-win64.zip` | `python tools/fonts/gen_msdf.py --fetch` into `.cache/tools/msdf-atlas-gen-1.4/` (not committed) | Chlumsky/msdf-atlas-gen GitHub release `v1.4`, SHA-256 `55ab2bef57b9c7bf305b610989fa8eeda812d85bc93e632b8c39ce05b6e64e9d` (the digest GitHub lists). Only needed to regenerate `assets/fonts/`; the atlases are committed |
 
 Machine settings: Windows long paths are enabled (`LongPathsEnabled` = 1).
 
 ## macOS and CI
 
-Not set up yet. They are recorded here when Phase 12 of the Foundation 1 plan brings them up.
+Not set up yet. They are recorded here when Phase 12 of the Foundation 1 plan brings them up. The workflows pin what they install themselves:
+
+| Pin | Version | Where |
+| --- | --- | --- |
+| `actions/checkout` | v7.0.1, `3d3c42e5aac5ba805825da76410c181273ba90b1` | `.github/workflows/*.yml` |
+| `actions/setup-python` | v7.1.0, `6d4fd22b20465ccc0f7354476588e8df7c9ca0e0`, Python 3.13 | `.github/actions/setup-cogs`, `dawn.yml` |
+| `actions/cache` | v6.1.0, `55cc8345863c7cc4c66a329aec7e433d2d1c52a9` | `.github/actions/setup-cogs` |
+| `actions/upload-artifact` | v7.0.2, `cf430e030ddbb5b0abf93d22962f4752f3646cd9` | `.github/workflows/*.yml` |
+| `actions/download-artifact` | v8.0.2, `9000827ccba6bdab643e8b6fd33ac0654aef8333` | `dawn.yml` |
+| Ninja (PyPI `ninja`) | 1.13.0 | `.github/actions/setup-cogs`, `dawn.yml` |
+| Emscripten | `COGS_EMSCRIPTEN_VERSION` (5.0.6) | read from `cmake/dawn_version.cmake` by `.github/actions/setup-cogs` |
 
 ## Pinned dependencies
 

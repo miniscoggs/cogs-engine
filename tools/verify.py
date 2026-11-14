@@ -5,7 +5,8 @@
     python tools/verify.py --quick         host native debug preset only
     python tools/verify.py --full          also the release presets, the shader rebuild check,
                                            the generated assets check, that no ImGui is in a
-                                           release playground and the scripted f1_smoke scene
+                                           release playground, the scripted f1_smoke scene and
+                                           an actionlint pass over .github/workflows
     python tools/verify.py --preset NAME   one preset
 
 Exits non-zero on the first failure. Works from a plain shell: the MSVC and
@@ -48,6 +49,7 @@ IMGUI_MARKER = b"imgui"
 SHADER_REBUILD_CHECK = REPO_ROOT / "tools" / "tests" / "check_shader_rebuild.py"
 GENERATED_ASSETS_CHECK = REPO_ROOT / "tools" / "assets" / "gen_test_assets.py"
 SCRIPTED_SMOKE = REPO_ROOT / "tools" / "tests" / "smoke.py"
+WORKFLOW_LINT = REPO_ROOT / "tools" / "lint_workflows.py"
 
 
 class VerifyError(ToolError):
@@ -217,6 +219,7 @@ def run_full_checks(presets):
     run("shader rebuild check", command, dict(os.environ))
     run("generated assets check", [sys.executable, str(GENERATED_ASSETS_CHECK), "--check"],
         dict(os.environ))
+    run("workflow lint", [sys.executable, str(WORKFLOW_LINT)], dict(os.environ))
     if not is_web(presets[0]):
         run("scripted smoke", [sys.executable, str(SCRIPTED_SMOKE), "--preset", presets[0]],
             dict(os.environ))

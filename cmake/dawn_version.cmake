@@ -8,6 +8,9 @@ set(COGS_EMSCRIPTEN_VERSION "5.0.6") # the emsdk release COGS_EMDAWNWEBGPU_RELEA
 
 # GitHub owner/repo whose Releases hold the native packages; empty until the repo exists
 set(COGS_DAWN_RELEASE_REPOSITORY "")
+# dawn-<COGS_DAWN_TAG>-<toolchain key> as .github/workflows/dawn.yml names it (eg
+# dawn-chromium-8158-msvc14-xcode16-em5.0.6); empty until that workflow has run
+set(COGS_DAWN_RELEASE_TAG "")
 
 # SHA-256 of each downloaded package; empty until the package is published
 set(COGS_DAWN_SHA256_WINDOWS_X64_MSVC "")

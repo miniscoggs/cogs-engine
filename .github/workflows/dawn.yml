@@ -1,0 +1,126 @@
+name: Dawn release
+
+# Builds the Dawn pinned in cmake/dawn_version.cmake for Windows and macOS, adds google/dawn's
+# matching emdawnwebgpu package, and publishes all three as the GitHub Release
+# dawn-<tag>-<toolchain key> with a SHA256SUMS file. The job summary prints the pins to commit.
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: dawn-release
+  cancel-in-progress: false
+
+jobs:
+  windows:
+    runs-on: windows-latest
+    outputs:
+      msvc_major: ${{ steps.toolchain.outputs.msvc_major }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.13"
+
+      - name: Install Ninja
+        shell: bash
+        run: python -m pip install ninja==1.13.0
+
+      - name: Build and package Dawn
+        shell: bash
+        run: python tools/dawn/build.py --package
+
+      - name: Read the MSVC version
+        id: toolchain
+        shell: bash
+        run: python tools/dawn/release.py toolchain >> "$GITHUB_OUTPUT"
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: dawn-windows
+          path: .cache/dawn/packages/*.zip
+          if-no-files-found: error
+
+  macos:
+    runs-on: macos-latest
+    outputs:
+      xcode_major: ${{ steps.toolchain.outputs.xcode_major }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.13"
+
+      - name: Install Ninja
+        run: python -m pip install ninja==1.13.0
+
+      - name: Build and package Dawn
+        run: python tools/dawn/build.py --package
+
+      - name: Read the Xcode version
+        id: toolchain
+        run: python tools/dawn/release.py toolchain >> "$GITHUB_OUTPUT"
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: dawn-macos
+          path: .cache/dawn/packages/*.zip
+          if-no-files-found: error
+
+  web:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.13"
+
+      - name: Download the hash-checked emdawnwebgpu package
+        run: python tools/dawn/release.py fetch-web dist
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: dawn-web
+          path: dist/*.zip
+          if-no-files-found: error
+
+  release:
+    needs: [windows, macos, web]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.13"
+
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: dawn-*
+          path: dist
+          merge-multiple: true
+
+      - name: Name the release
+        id: release
+        env:
+          MSVC_MAJOR: ${{ needs.windows.outputs.msvc_major }}
+          XCODE_MAJOR: ${{ needs.macos.outputs.xcode_major }}
+        run: python tools/dawn/release.py release-tag --msvc-major "$MSVC_MAJOR" --xcode-major "$XCODE_MAJOR" >> "$GITHUB_OUTPUT"
+
+      - name: Write SHA256SUMS and the pins
+        env:
+          TAG: ${{ steps.release.outputs.tag }}
+        run: python tools/dawn/release.py sums dist --tag "$TAG" --repository "$GITHUB_REPOSITORY" >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Create the release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ steps.release.outputs.tag }}
+        run: gh release create "$TAG" dist/* --target "$GITHUB_SHA" --title "$TAG" --notes "Dawn packages for Cogs, built from cmake/dawn_version.cmake at $GITHUB_SHA."
