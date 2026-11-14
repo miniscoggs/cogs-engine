@@ -1,7 +1,7 @@
 # GPU tests run natively on Windows only for F1; on web the link test proves webgpu.h links
 if(WIN32)
     add_executable(cogs_gpu_tests ../main.cpp clear_test.cpp device_test.cpp instance_test.cpp
-        texture_test.cpp triangle_test.cpp)
+        sprite_test.cpp texture_test.cpp triangle_test.cpp)
     target_link_libraries(cogs_gpu_tests PRIVATE cogs_render cogs_assets cogs::webgpu
         doctest::doctest dxgi)
     target_compile_definitions(cogs_gpu_tests PRIVATE

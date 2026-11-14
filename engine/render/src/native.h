@@ -27,6 +27,7 @@ struct Texture::Impl {
     WGPUQueue queue = nullptr;
     std::uint32_t width = 0;
     std::uint32_t height = 0;
+    std::uint64_t serial = 0; // unique per created texture, so a cache keyed by it never goes stale
     ~Impl();
 };
 
@@ -53,6 +54,8 @@ struct BindGroup::Impl {
 
 struct RenderPass::Impl {
     WGPURenderPassEncoder encoder = nullptr; // owned by the Renderer; null outside a frame
+    std::uint64_t frame = 0;                 // begin_frame() calls that started a frame
+    FrameStats stats;                        // of the frame being recorded
 };
 
 struct NativeAccess {

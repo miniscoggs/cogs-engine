@@ -34,6 +34,9 @@ DEVICE_ERRORS_TEXT = "WebGPU errors"  # in the count the playground prints on qu
 CORE_MEMORY_PATTERN = re.compile(r"playground: memory core +\d+ bytes now, +(\d+) peak")
 # printed on quit once the playground's texture asset has loaded and uploaded
 TEXTURE_READY_TEXT = "playground: texture sprites/cog ready"
+# the playground's last frame: a background run and one cog run however many layers they use
+FRAME_STATS_PATTERN = re.compile(r"playground: last frame (\d+) draw calls, (\d+) sprites")
+MAX_PLAYGROUND_DRAW_CALLS = 3
 SHADER_REBUILD_CHECK = REPO_ROOT / "tools" / "tests" / "check_shader_rebuild.py"
 GENERATED_ASSETS_CHECK = REPO_ROOT / "tools" / "assets" / "gen_test_assets.py"
 
@@ -91,13 +94,19 @@ def run(label, command, environment, timeout_seconds=None, capture_output=False)
 
 
 def run_playground(label, command, environment):
-    """Runs the playground, which must quit with no WebGPU errors, its texture loaded and SDL's
-    memory counted."""
+    """Runs the playground, which must quit with no WebGPU errors, its texture loaded, its sprites
+    batched and SDL's memory counted."""
     output = run(label, command, environment, SMOKE_TIMEOUT_SECONDS, capture_output=True)
     if DEVICE_ERRORS_TEXT in output:
         raise VerifyError(f"{label}: the playground reported WebGPU errors")
     if TEXTURE_READY_TEXT not in output:
         raise VerifyError(f"{label}: the playground did not report its texture ready")
+    frame_stats = FRAME_STATS_PATTERN.search(output)
+    if frame_stats is None or int(frame_stats.group(2)) == 0:
+        raise VerifyError(f"{label}: the playground did not report drawing sprites")
+    if int(frame_stats.group(1)) > MAX_PLAYGROUND_DRAW_CALLS:
+        raise VerifyError(f"{label}: the playground took {frame_stats.group(1)} draw calls, "
+                          f"more than {MAX_PLAYGROUND_DRAW_CALLS}")
     core_memory = CORE_MEMORY_PATTERN.search(output)
     if core_memory is None or int(core_memory.group(1)) == 0:
         raise VerifyError(f"{label}: the playground did not report a core memory peak above 0")

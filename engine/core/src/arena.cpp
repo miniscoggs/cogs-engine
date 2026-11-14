@@ -85,6 +85,7 @@ void FrameArena::reset() {
     used_ = 0;
     fallback_bytes_ = 0;
     fallback_count_ = 0;
+    ++reset_count_;
 }
 
 } // namespace cogs

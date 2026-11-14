@@ -34,6 +34,7 @@ AppResult App::event(const SDL_Event &event) {
 }
 
 void App::iterate() {
+    frame_arena_.reset();
     last_step_ = stepper_.advance(clock_.lap_ns());
     for (std::uint32_t tick_index = 0; tick_index < last_step_.ticks; ++tick_index) {
         tick();

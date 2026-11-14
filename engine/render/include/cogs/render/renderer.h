@@ -23,6 +23,12 @@ struct RenderOptions {
     Color clear_color;
 };
 
+// What one frame drew, counted between begin_frame() and end_frame().
+struct FrameStats {
+    std::uint32_t draw_calls = 0;
+    std::uint32_t sprites = 0; // instances SpriteBatch drew
+};
+
 enum class RendererState {
     Uninitialised,
     Pending, // the adapter or device request has not completed yet (web, across frames)
@@ -66,6 +72,9 @@ class Renderer {
 
     // WebGPU validation, out-of-memory and internal errors since init, each logged as it came
     std::uint64_t error_count() const;
+
+    // the last frame end_frame() submitted; zero before the first
+    const FrameStats &frame_stats() const;
 
   private:
     friend struct NativeAccess;

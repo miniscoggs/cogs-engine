@@ -52,6 +52,8 @@ class FrameArena final : public Allocator {
     std::size_t fallback_bytes() const { return fallback_bytes_; }               // since reset
     std::size_t fallback_count() const { return fallback_count_; }               // since reset
     std::uint64_t total_fallback_count() const { return total_fallback_count_; } // ever
+    // reset() calls so far, so a holder of arena memory can tell its pointers have gone
+    std::uint64_t reset_count() const { return reset_count_; }
 
     // The most used() + fallback_bytes() reached between two resets: the capacity that would have
     // needed no fallback.
@@ -72,6 +74,7 @@ class FrameArena final : public Allocator {
     std::size_t fallback_count_ = 0;
     std::uint64_t total_fallback_count_ = 0;
     std::size_t high_water_ = 0;
+    std::uint64_t reset_count_ = 0;
 };
 
 } // namespace cogs

@@ -1,7 +1,9 @@
 #pragma once
 
+#include "cogs/core/arena.h"
 #include "cogs/core/time.h"
 
+#include <cstddef>
 #include <cstdint>
 #include <string>
 #include <utility>
@@ -32,20 +34,23 @@ struct AppConfig {
     std::string title = "Cogs";
     int width = 1280;
     int height = 720;
-    std::uint32_t tick_rate = 60;          // fixed simulation ticks per second
-    std::uint32_t max_ticks_per_frame = 8; // catch-up cap; a longer stall drops time
-    CommandLine command_line;              // filled in by the host before init()
+    std::uint32_t tick_rate = 60;                         // fixed simulation ticks per second
+    std::uint32_t max_ticks_per_frame = 8;                // catch-up cap; a longer stall drops time
+    std::size_t frame_arena_bytes = std::size_t{1} << 20; // more falls back to the heap, counted
+    CommandLine command_line;                             // filled in by the host before init()
 };
 
 enum class AppResult { Continue, Success, Failure };
 
 // One per executable, driven by SDL's main callbacks through COGS_APP_MAIN in app_main.h.
 // The host creates the window from config() before init() and destroys it after quit().
-// Each frame runs tick() zero or more times at the fixed rate, then render(alpha) once.
+// Each frame resets frame_arena(), runs tick() zero or more times at the fixed rate, then
+// render(alpha) once.
 class App {
   public:
     explicit App(AppConfig config)
-        : config_(std::move(config)), stepper_(config_.tick_rate, config_.max_ticks_per_frame) {}
+        : config_(std::move(config)), stepper_(config_.tick_rate, config_.max_ticks_per_frame),
+          frame_arena_(config_.frame_arena_bytes) {}
     virtual ~App() = default;
     App(const App &) = delete;
     App &operator=(const App &) = delete;
@@ -62,7 +67,8 @@ class App {
     SDL_Window *window() const { return window_; }
     double tick_seconds() const { return stepper_.tick_seconds(); }
     const StepResult &last_step() const { return last_step_; }
-    const Clock &clock() const { return clock_; } // started when init() returns
+    const Clock &clock() const { return clock_; }      // started when init() returns
+    FrameArena &frame_arena() { return frame_arena_; } // memory for this frame only, core category
 
   private:
     friend struct AppHost;
@@ -74,6 +80,7 @@ class App {
     Clock clock_;
     FixedStepper stepper_;
     StepResult last_step_;
+    FrameArena frame_arena_;
 };
 
 } // namespace cogs

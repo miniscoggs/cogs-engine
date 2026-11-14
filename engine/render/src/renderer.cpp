@@ -126,6 +126,7 @@ struct Renderer::Impl {
     RenderPass frame_pass = NativeAccess::make<RenderPass>();
 
     std::uint64_t error_count = 0;
+    FrameStats last_frame_stats;
 
     bool uses_frame_target() const { return offscreen || capture_enabled; }
 
@@ -354,6 +355,7 @@ struct Renderer::Impl {
 
     void end_frame() {
         NativeAccess::impl(frame_pass)->encoder = nullptr;
+        last_frame_stats = NativeAccess::impl(frame_pass)->stats;
         wgpuRenderPassEncoderEnd(pass);
         release(pass, wgpuRenderPassEncoderRelease);
         WGPUExtent3D size = {width, height, 1};
@@ -553,7 +555,10 @@ bool Renderer::begin_frame() {
     pass.colorAttachmentCount = 1;
     pass.colorAttachments = &color;
     impl.pass = wgpuCommandEncoderBeginRenderPass(impl.encoder, &pass);
-    NativeAccess::impl(impl.frame_pass)->encoder = impl.pass;
+    auto &frame = *NativeAccess::impl(impl.frame_pass);
+    frame.encoder = impl.pass;
+    ++frame.frame;
+    frame.stats = {};
     return true;
 }
 
@@ -593,6 +598,8 @@ Image Renderer::capture() {
 }
 
 std::uint64_t Renderer::error_count() const { return impl_->error_count; }
+
+const FrameStats &Renderer::frame_stats() const { return impl_->last_frame_stats; }
 
 DeviceContext device_context(const Renderer &renderer, const char *creating) {
     const auto &impl = *NativeAccess::impl(renderer);

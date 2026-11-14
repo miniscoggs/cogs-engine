@@ -59,6 +59,7 @@ void RenderPass::draw(std::uint32_t vertex_count, std::uint32_t instance_count,
     if (WGPURenderPassEncoder encoder = frame_encoder(*this)) {
         wgpuRenderPassEncoderDraw(encoder, vertex_count, instance_count, first_vertex,
                                   first_instance);
+        ++impl_->stats.draw_calls;
     }
 }
 
@@ -68,6 +69,7 @@ void RenderPass::draw_indexed(std::uint32_t index_count, std::uint32_t instance_
     if (WGPURenderPassEncoder encoder = frame_encoder(*this)) {
         wgpuRenderPassEncoderDrawIndexed(encoder, index_count, instance_count, first_index,
                                          base_vertex, first_instance);
+        ++impl_->stats.draw_calls;
     }
 }
 

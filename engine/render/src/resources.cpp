@@ -2,6 +2,8 @@
 
 #include <SDL3/SDL_log.h>
 
+#include <atomic>
+
 namespace cogs::render {
 
 namespace {
@@ -85,6 +87,23 @@ const WGPUBlendState alpha_blend = {
     {WGPUBlendOperation_Add, WGPUBlendFactor_One, WGPUBlendFactor_OneMinusSrcAlpha},
 };
 
+const WGPUBlendState premultiplied_blend = {
+    {WGPUBlendOperation_Add, WGPUBlendFactor_One, WGPUBlendFactor_OneMinusSrcAlpha},
+    {WGPUBlendOperation_Add, WGPUBlendFactor_One, WGPUBlendFactor_OneMinusSrcAlpha},
+};
+
+const WGPUBlendState *blend_state(BlendMode mode) {
+    switch (mode) {
+    case BlendMode::Alpha:
+        return &alpha_blend;
+    case BlendMode::Premultiplied:
+        return &premultiplied_blend;
+    case BlendMode::Opaque:
+        break;
+    }
+    return nullptr;
+}
+
 } // namespace
 
 Buffer::Impl::~Impl() {
@@ -155,6 +174,8 @@ Texture Texture::create(const Renderer &renderer, std::uint32_t width, std::uint
     wgpuQueueAddRef(impl->queue);
     impl->width = width;
     impl->height = height;
+    static std::atomic<std::uint64_t> next_serial{1};
+    impl->serial = next_serial.fetch_add(1, std::memory_order_relaxed);
     return NativeAccess::wrap<Texture>(impl);
 }
 
@@ -269,7 +290,7 @@ Pipeline Pipeline::create(const Renderer &renderer, const PipelineDesc &desc) {
     WGPUShaderModule module = NativeAccess::impl(*desc.shader)->module;
     WGPUColorTargetState target = WGPU_COLOR_TARGET_STATE_INIT;
     target.format = context.target_format;
-    target.blend = desc.blend == BlendMode::Alpha ? &alpha_blend : nullptr;
+    target.blend = blend_state(desc.blend);
     WGPUFragmentState fragment = WGPU_FRAGMENT_STATE_INIT;
     fragment.module = module;
     fragment.entryPoint = to_string_view(desc.fragment_entry);

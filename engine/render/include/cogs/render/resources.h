@@ -118,7 +118,8 @@ struct BindingLayout {
     Visibility visibility;
 };
 
-enum class BlendMode { Opaque, Alpha };
+// Alpha is for straight-alpha colours, Premultiplied for colours already multiplied by their alpha
+enum class BlendMode { Opaque, Alpha, Premultiplied };
 
 struct PipelineDesc {
     const Shader *shader = nullptr;
