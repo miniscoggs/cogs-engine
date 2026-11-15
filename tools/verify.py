@@ -9,9 +9,6 @@
                                            an actionlint pass over .github/workflows
     python tools/verify.py --preset NAME   one preset
 
-Every mode first runs the learning-guide checker's tests, then the checker itself
-(tools/learn/check_chapters.py) over whatever briefs, chapters and diagrams exist.
-
 Exits non-zero on the first failure. Works from a plain shell: the MSVC and
 Emscripten environments are found and imported by toolchain_env.py.
 """
@@ -53,7 +50,6 @@ SHADER_REBUILD_CHECK = REPO_ROOT / "tools" / "tests" / "check_shader_rebuild.py"
 GENERATED_ASSETS_CHECK = REPO_ROOT / "tools" / "assets" / "gen_test_assets.py"
 SCRIPTED_SMOKE = REPO_ROOT / "tools" / "tests" / "smoke.py"
 WORKFLOW_LINT = REPO_ROOT / "tools" / "lint_workflows.py"
-LEARN_TOOLS = REPO_ROOT / "tools" / "learn"
 
 
 class VerifyError(ToolError):
@@ -154,7 +150,7 @@ def check_png(preset, path):
 
 
 def run_capture_smoke(preset, executable, environment):
-    # the software adapter and capture path, as unattended runs and the learning guide use them
+    # the software adapter and capture path, as headless runs and screenshots use them
     capture = REPO_ROOT / "build" / preset / "smoke" / "frame.png"
     capture.parent.mkdir(parents=True, exist_ok=True)
     capture.unlink(missing_ok=True)
@@ -229,13 +225,6 @@ def run_full_checks(presets):
             dict(os.environ))
 
 
-def check_learning_guide():
-    run("learning guide checker tests",
-        [sys.executable, "-m", "unittest", "discover", "-s", str(LEARN_TOOLS)], dict(os.environ))
-    run("learning guide check", [sys.executable, str(LEARN_TOOLS / "check_chapters.py")],
-        dict(os.environ))
-
-
 def presets_to_verify(arguments):
     if arguments.preset:
         return [arguments.preset]
@@ -261,7 +250,6 @@ def main():
     presets = presets_to_verify(arguments)
     started = time.monotonic()
     try:
-        check_learning_guide()
         for preset in presets:
             verify_preset(preset)
         if arguments.full:

@@ -1,6 +1,6 @@
 #pragma once
 
-// Small scenes that exist to be captured for the learning guide (tools/learn/capture_images.py):
+// Small scenes that exist to be captured as documentation screenshots:
 // a cleared frame, the first triangle, the placeholder beside a loaded sprite, and MSDF text at
 // two sizes.
 

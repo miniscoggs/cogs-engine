@@ -12,9 +12,6 @@ CMakeUserPresets.json
 *.js.map
 *.data
 
-# Plan runner state
-.plan-runs/
-
 # Editor and IDE files
 *.user
 .vs/

@@ -24,7 +24,7 @@ After a verify run the playground is at `build\windows-msvc-debug\apps\playgroun
 | `--software` | renders on WARP (the CPU) instead of the GPU |
 | `--capture <file.png>` | writes the last frame as a PNG on quit |
 | `--overlay` | starts with the debug overlay shown (debug builds) |
-| `--scene f1_smoke` | picks a scene; `f1_smoke` is the default, and `clear`, `triangle`, `placeholder` and `text_sizes` are small scenes for the learning guide's screenshots |
+| `--scene f1_smoke` | picks a scene; `f1_smoke` is the default, and `clear`, `triangle`, `placeholder` and `text_sizes` are small scenes for documentation screenshots |
 | `--simulate <file>` | plays an input script, eg `tests\fixtures\f1_smoke.sim` |
 
 Example: `build\windows-msvc-debug\apps\playground\playground.exe --overlay --capture build\mine.png`.
@@ -49,7 +49,7 @@ The `f1_smoke` scene opens a 1280x720 window titled "Cogs playground".
 4. **MSDF text at two sizes.** Top left reads `Cogs · tick N` in white over a soft drop shadow, with N counting up 60 per second. The text scales with the window: shrink the window to a few hundred pixels wide, then maximise it. At both sizes the letter edges should stay crisp, with no blur or blocky stair-steps, and the middle dot should be a dot, not a box.
 5. **Sound.** **Space** or **Enter** plays a short click; **Backspace** plays a short chime. On a touch screen a tap also plays the click. In Chrome, the first key press after the page's first click should be heard (at worst only the very first is lost).
 6. **Pointer moves a cog.** Left-click anywhere in the scene: the cog nearest the pointer jumps to sit under it and carries on orbiting the centre at that new distance. Clicking near the centre gives a cog a tiny orbit.
-7. **Debug overlay (debug builds only).** **F1** toggles a panel at the top right: the adapter's name, frame time and fps, a graph of the last 240 frame times, ticks this frame and dropped time, the scene's `3 draw calls` and about 75 sprites (background, 50 cogs and the text's glyphs, shadow included) and memory now/peak per category. Release builds ignore F1. In Chrome, F1 may open the browser's help instead (an open Phase 12 check).
+7. **Debug overlay (debug builds only).** **F1** toggles a panel at the top right: the adapter's name, frame time and fps, a graph of the last 240 frame times, ticks this frame and dropped time, the scene's `3 draw calls` and about 75 sprites (background, 50 cogs and the text's glyphs, shadow included) and memory now/peak per category. Release builds ignore F1. In Chrome, F1 may open the browser's help instead (not yet checked).
 8. **Escape quits.** The window closes and, from a shell, the playground prints its report: the confirm count, `texture sprites/cog ready 128x128`, `font fonts/inter ready`, both sounds ready, `audio wasapi, N sounds played`, `last frame 3 draw calls`, memory by category and, last, one JSON line. No `WebGPU errors` line should appear. Closing the window does the same. In Chrome, Escape stops the loop and the report goes to the DevTools console.
 
 ## The scripted smoke run and its capture
@@ -60,9 +60,9 @@ The `f1_smoke` scene opens a 1280x720 window titled "Cogs playground".
 - `build/f1_smoke.log` is the playground's full output for that run, JSON summary last.
 - Each preset's plain capture smoke also leaves `build/<preset>/smoke/frame.png`.
 
-## Only testable in Phase 12
+## Not yet tested
 
-These cannot run on this machine yet; `docs/BRINGUP.md` lists exactly what to check first for each.
+These have not run anywhere yet; `docs/BRINGUP.md` lists exactly what to check first for each.
 
 - **macOS native.** The `macos-*` presets, the Metal surface, Core Audio, and Retina pixel density have never been compiled or run.
 - **CI.** `.github/workflows/ci.yml` and `dawn.yml` have only been linted; they first run once the repo is on GitHub.

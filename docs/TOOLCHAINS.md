@@ -11,14 +11,14 @@ Recorded 2026-11-14.
 | Visual Studio 2022 Community | 17.14.45 (build 17.14.37906.3) | Visual Studio Installer | "Desktop development with C++" workload; updated from 17.5.1 |
 | MSVC toolset (v143) | 14.44.35207 | Visual Studio Installer | |
 | Windows SDK | 10.0.26100.0 | Visual Studio Installer | |
-| CMake | 4.4.4 | `winget install Kitware.CMake` | The plan needs 3.28 or later. CMake 4 rejects projects that declare `cmake_minimum_required` below 3.5, which can affect old third-party dependencies |
+| CMake | 4.4.4 | `winget install Kitware.CMake` | The project needs 3.28 or later. CMake 4 rejects projects that declare `cmake_minimum_required` below 3.5, which can affect old third-party dependencies |
 | Ninja | 1.13.2 | `winget install Ninja-build.Ninja` | |
 | Python | 3.13.17 | `winget install Python.Python.3.13` | Per-user install, first on `PATH` ahead of the Microsoft Store alias |
 | Node | 24.12.0 | Already installed | Runs the web test build (`node cogs_tests.js`) |
 | Emscripten SDK (emsdk) | commit `708dcbc` (2026-11-12) | `git clone` to `C:\emsdk` | `emsdk install 5.0.6`, `emsdk activate 5.0.6` (not `--permanent`) |
 | Emscripten | 5.0.6 | emsdk | Pinned to the release Dawn's emdawnwebgpu package is tested against (`COGS_EMSCRIPTEN_VERSION` in `cmake/dawn_version.cmake`). 7.0.0 was installed first and replaced on 2026-11-14; emsdk keeps one `upstream/` directory, so installing a version replaces the previous one. Brings its own Node 24.19.0 and Python 3.13.3, used only inside the emsdk environment |
 | Git | 2.39.2.windows.1 | Already installed | `core.longpaths` is `true` globally |
-| Microsoft Edge | 157.0.4341.46 | Already installed | Used headless to rasterise SVGs for the learning guide |
+| Microsoft Edge | 157.0.4341.46 | Already installed | Optional; used headless to rasterise SVG diagrams |
 | actionlint | 1.7.12 | `python tools/lint_workflows.py` (run by `verify.py --full`) into `.cache/tools/actionlint-1.7.12/` (not committed) | rhysd/actionlint GitHub release `v1.7.12`; the Windows, macOS and Linux amd64/arm64 archives' SHA-256 values from the release's checksums file are pinned in the script |
 | msdf-atlas-gen | 1.4 (MSDFgen 1.13.0), `msdf-atlas-gen-1.4-win64.zip` | `python tools/fonts/gen_msdf.py --fetch` into `.cache/tools/msdf-atlas-gen-1.4/` (not committed) | Chlumsky/msdf-atlas-gen GitHub release `v1.4`, SHA-256 `55ab2bef57b9c7bf305b610989fa8eeda812d85bc93e632b8c39ce05b6e64e9d` (the digest GitHub lists). Only needed to regenerate `assets/fonts/`; the atlases are committed |
 
@@ -26,7 +26,7 @@ Machine settings: Windows long paths are enabled (`LongPathsEnabled` = 1).
 
 ## macOS and CI
 
-Not set up yet. They are recorded here when Phase 12 of the Foundation 1 plan brings them up. The workflows pin what they install themselves:
+Not set up yet. Their versions are recorded here once they are. The workflows pin what they install themselves:
 
 | Pin | Version | Where |
 | --- | --- | --- |

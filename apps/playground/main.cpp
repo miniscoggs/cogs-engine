@@ -153,7 +153,7 @@ class PlaygroundApp : public cogs::App {
         std::printf("playground: last frame %u draw calls, %u sprites\n",
                     summary_.last_frame.draw_calls, summary_.last_frame.sprites);
         // tools/verify.py expects "overlay drawn" with a panel on its --overlay run;
-        // tools/learn/capture_images.py crops to the panel
+        // screenshot tooling crops to the panel
         const cogs::debug::PanelRect panel = debug_.panel_rect();
         std::printf("playground: overlay drawn %" PRIu64 " frames, panel %.0fx%.0f at %.0f,%.0f\n",
                     overlay_frames_, static_cast<double>(panel.width),
