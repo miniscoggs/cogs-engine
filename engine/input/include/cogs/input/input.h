@@ -107,8 +107,8 @@ class InputFrame {
     std::vector<PointerEvent> pointer_events_;
 };
 
-// Turns SDL events into one InputFrame per frame. Mouse events SDL synthesises from touches (and
-// touches from the mouse) are dropped, so one tap is one pointer.
+// Turns SDL events into one InputFrame per frame. The mouse SDL synthesises from a touch or a pen
+// (and the touch from the mouse) is dropped, so one tap is one pointer; a pen arrives as a touch.
 class Input {
   public:
     explicit Input(ActionMap map = default_action_map());

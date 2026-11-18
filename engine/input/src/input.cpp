@@ -1,6 +1,7 @@
 #include "cogs/input/input.h"
 
 #include <SDL3/SDL_mouse.h>
+#include <SDL3/SDL_pen.h>
 #include <SDL3/SDL_touch.h>
 
 #include <utility>
@@ -29,6 +30,11 @@ bool moved_past_drag_threshold(PointerPosition start, PointerPosition position) 
     float delta_x = position.x - start.x;
     float delta_y = position.y - start.y;
     return delta_x * delta_x + delta_y * delta_y > drag_threshold_pixels * drag_threshold_pixels;
+}
+
+// a touch or a pen also arrives as a mouse SDL synthesises from it
+bool is_synthesised_mouse(SDL_MouseID which) {
+    return which == SDL_TOUCH_MOUSEID || which == SDL_PEN_MOUSEID;
 }
 
 } // namespace
@@ -112,7 +118,7 @@ void Input::handle_event(const SDL_Event &event) {
         break;
     case SDL_EVENT_MOUSE_BUTTON_DOWN:
     case SDL_EVENT_MOUSE_BUTTON_UP: {
-        if (event.button.which == SDL_TOUCH_MOUSEID) {
+        if (is_synthesised_mouse(event.button.which)) {
             return;
         }
         std::uint32_t bit = mouse_button_bit(event.button.button);
@@ -125,7 +131,7 @@ void Input::handle_event(const SDL_Event &event) {
         break;
     }
     case SDL_EVENT_MOUSE_MOTION:
-        if (event.motion.which == SDL_TOUCH_MOUSEID) {
+        if (is_synthesised_mouse(event.motion.which)) {
             return;
         }
         pointer_event(mouse_pointer_id, PointerKind::Move,

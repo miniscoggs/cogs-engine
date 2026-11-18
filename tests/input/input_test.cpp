@@ -1,6 +1,7 @@
 #include "cogs/input/input.h"
 
 #include <SDL3/SDL_mouse.h>
+#include <SDL3/SDL_pen.h>
 #include <SDL3/SDL_touch.h>
 #include <doctest/doctest.h>
 
@@ -213,6 +214,27 @@ TEST_CASE("pointers SDL synthesises from the other device are ignored") {
     CHECK(frame.pointer_events().empty());
     CHECK_FALSE(frame.held(input.action_map().find("pointer_press")));
     CHECK_FALSE(frame.held(input.action_map().find("confirm")));
+}
+
+TEST_CASE("a pen tap is one touch pointer, not a mouse as well") {
+    Input input = input_with_space();
+    const ActionId pointer_press = input.action_map().find("pointer_press");
+    // SDL sends a pen as both a mouse and a touch
+    input.handle_event(mouse_motion(100.0f, 75.0f, SDL_PEN_MOUSEID));
+    input.handle_event(mouse_button(true, 100.0f, 75.0f, SDL_PEN_MOUSEID));
+    input.handle_event(finger(SDL_EVENT_FINGER_DOWN, 1, 0.25f, 0.25f, SDL_PEN_TOUCHID));
+    InputFrame down = next_frame(input);
+    REQUIRE(down.pointer_events().size() == 1);
+    CHECK(down.pointer_events()[0].is_touch);
+    CHECK(down.pointer_events()[0].kind == PointerKind::Down);
+    CHECK(down.pressed(pointer_press));
+
+    input.handle_event(mouse_button(false, 100.0f, 75.0f, SDL_PEN_MOUSEID));
+    input.handle_event(finger(SDL_EVENT_FINGER_UP, 1, 0.25f, 0.25f, SDL_PEN_TOUCHID));
+    InputFrame up = next_frame(input);
+    REQUIRE(up.pointer_events().size() == 1);
+    CHECK(up.pointer_events()[0].kind == PointerKind::Up);
+    CHECK_FALSE(up.held(pointer_press));
 }
 
 TEST_CASE("a pointer's consecutive moves merge into its latest position") {
