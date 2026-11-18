@@ -368,3 +368,15 @@ TEST_CASE("sounds load from a .wav or .ogg and decode on the same path as images
         CHECK(kept.frame_count() == 12782); // the copy keeps the samples
     }
 }
+
+TEST_CASE("each kind loads its own file when another kind's file shares the id") {
+    Fixture fixture;
+    // the fixtures put an audio/click.txt beside the project's audio/click.wav
+    AssetHandle<Sound> click = fixture.assets.load<Sound>("audio/click"_asset, AssetScope::Scene);
+    // fonts/inter is a .json and a .png, neither of them a sound
+    AssetHandle<Sound> font = fixture.assets.load<Sound>("fonts/inter"_asset, AssetScope::Scene);
+    REQUIRE(fixture.pump_until_loaded());
+    CHECK(fixture.assets.state(click) == AssetState::Ready);
+    CHECK(fixture.assets.state(font) == AssetState::Failed);
+    CHECK(fixture.assets.error(font).find("wav or ogg") != std::string_view::npos);
+}

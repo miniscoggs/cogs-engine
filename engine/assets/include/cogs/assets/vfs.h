@@ -66,6 +66,8 @@ class Vfs {
     // The file with this id. A .png and .json of one name share an id, so pass `extension` (eg
     // "png") to choose; without one, an id naming several files fails.
     ReadHandle read_async(AssetId id, std::string_view extension = {});
+    // The id's one file with any of `extensions`, eg a sound's "wav" or "ogg"; none means any.
+    ReadHandle read_async(AssetId id, std::span<const std::string_view> extensions);
 
     // Publishes finished reads to their handles; call once per frame.
     void pump();

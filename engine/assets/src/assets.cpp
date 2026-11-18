@@ -72,6 +72,11 @@ struct DecodeJob {
 
 using JobPtr = std::unique_ptr<DecodeJob>;
 
+// the files each kind is read from, as other kinds' files can share the id
+constexpr std::array<std::string_view, 1> texture_extensions = {"png"};
+constexpr std::array<std::string_view, 1> font_extensions = {"json"};
+constexpr std::array<std::string_view, 2> sound_extensions = {"wav", "ogg"};
+
 std::size_t scope_index(AssetScope scope) { return static_cast<std::size_t>(scope); }
 
 void run_decode(const TextureLoader &loader, DecodeJob &job) {
@@ -150,7 +155,8 @@ struct Assets::Impl {
         return entries.contains(slot) ? entries.get(slot) : nullptr;
     }
 
-    SlotHandle load(AssetId id, AssetKind kind, AssetScope scope, std::string_view extension);
+    SlotHandle load(AssetId id, AssetKind kind, AssetScope scope,
+                    std::span<const std::string_view> extensions);
     void fail(Entry &entry, std::string message);
     void parse_font(Entry &entry);
     void finish_font(Entry &entry);
@@ -173,7 +179,7 @@ void Assets::Impl::fail(Entry &entry, std::string message) {
 }
 
 SlotHandle Assets::Impl::load(AssetId id, AssetKind kind, AssetScope scope,
-                              std::string_view extension) {
+                              std::span<const std::string_view> extensions) {
     auto found = by_key.find({id, kind});
     if (found != by_key.end()) {
         ++entries.get(found->second)->references[scope_index(scope)];
@@ -184,7 +190,7 @@ SlotHandle Assets::Impl::load(AssetId id, AssetKind kind, AssetScope scope,
     entry.id = id;
     entry.kind = kind;
     entry.references[scope_index(scope)] = 1;
-    entry.read = vfs.read_async(id, extension);
+    entry.read = vfs.read_async(id, extensions);
     by_key.emplace(AssetKey{id, kind}, slot);
     return slot;
 }
@@ -310,21 +316,20 @@ Assets::~Assets() {
 }
 
 template <> AssetHandle<Texture> Assets::load<Texture>(AssetId id, AssetScope scope) {
-    return AssetHandle<Texture>(impl_->load(id, AssetKind::Texture, scope, "png"));
+    return AssetHandle<Texture>(impl_->load(id, AssetKind::Texture, scope, texture_extensions));
 }
 
 template <> AssetHandle<Font> Assets::load<Font>(AssetId id, AssetScope scope) {
     AssetHandle<Texture> atlas = load<Texture>(id, scope); // one more reference in `scope`
-    SlotHandle slot = impl_->load(id, AssetKind::Font, scope, "json");
+    SlotHandle slot = impl_->load(id, AssetKind::Font, scope, font_extensions);
     Entry &entry = *impl_->entries.get(slot);
     entry.font.atlas = atlas;
     entry.atlas = atlas.slot_;
     return AssetHandle<Font>(slot);
 }
 
-// no extension: the VFS finds the one file of either kind
 template <> AssetHandle<Sound> Assets::load<Sound>(AssetId id, AssetScope scope) {
-    return AssetHandle<Sound>(impl_->load(id, AssetKind::Sound, scope, {}));
+    return AssetHandle<Sound>(impl_->load(id, AssetKind::Sound, scope, sound_extensions));
 }
 
 void Assets::release_scope(AssetScope scope) {

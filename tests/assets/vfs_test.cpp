@@ -5,6 +5,7 @@
 
 #include <doctest/doctest.h>
 
+#include <array>
 #include <cstdint>
 #include <string>
 #include <string_view>
@@ -117,6 +118,25 @@ TEST_CASE("an id shared by two files needs an extension") {
     REQUIRE(text.poll() == ReadStatus::Done);
     CHECK(text_of(text) == "pair text\n");
     CHECK(wrong.poll() == ReadStatus::Failed);
+}
+
+TEST_CASE("an id read with several extensions takes its one file that has any of them") {
+    Vfs vfs;
+    REQUIRE(vfs.mount(base_dir));
+    const std::array<std::string_view, 2> text_or_image = {"png", ".TXT"};
+    const std::array<std::string_view, 2> json_or_text = {"json", "txt"};
+    const std::array<std::string_view, 2> image_or_sound = {"png", "wav"};
+    ReadHandle one = vfs.read_async("pair"_asset, text_or_image);
+    ReadHandle both = vfs.read_async("pair"_asset, json_or_text);
+    ReadHandle neither = vfs.read_async("pair"_asset, image_or_sound);
+    REQUIRE(pump_until_idle(vfs));
+
+    REQUIRE(one.poll() == ReadStatus::Done); // pair.json shares the id and is passed over
+    CHECK(text_of(one) == "pair text\n");
+    REQUIRE(both.poll() == ReadStatus::Failed);
+    CHECK(error_mentions(both, "pair.json, pair.txt"));
+    REQUIRE(neither.poll() == ReadStatus::Failed);
+    CHECK(error_mentions(neither, "png or wav"));
 }
 
 TEST_CASE("a missing file reports an error") {

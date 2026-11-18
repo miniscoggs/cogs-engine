@@ -295,29 +295,41 @@ ReadHandle Vfs::read_async(std::string_view path) {
 }
 
 ReadHandle Vfs::read_async(AssetId id, std::string_view extension) {
+    return read_async(id, extension.empty() ? std::span<const std::string_view>()
+                                            : std::span<const std::string_view>(&extension, 1));
+}
+
+ReadHandle Vfs::read_async(AssetId id, std::span<const std::string_view> extensions) {
     RequestPtr request = impl_->start(id_text(id));
-    if (!extension.empty() && extension.front() == '.') {
-        extension.remove_prefix(1);
+    std::vector<std::string> wanted; // as index keys spell them: no dot, ASCII lower-case
+    for (std::string_view extension : extensions) {
+        if (!extension.empty() && extension.front() == '.') {
+            extension.remove_prefix(1);
+        }
+        wanted.push_back(normalised_path(extension));
     }
-    std::string wanted = normalised_path(extension);
     auto found = impl_->by_id.find(id);
     std::vector<const std::string *> matches;
     if (found != impl_->by_id.end()) {
         for (const std::string &key : found->second) {
-            if (wanted.empty() || extension_of(key) == wanted) {
+            if (wanted.empty() ||
+                std::find(wanted.begin(), wanted.end(), extension_of(key)) != wanted.end()) {
                 matches.push_back(&key);
             }
         }
     }
     if (matches.empty()) {
-        request->error = "no file for " + request->path +
-                         (wanted.empty() ? std::string() : " with extension " + wanted);
+        request->error = "no file for " + request->path;
+        for (std::size_t index = 0; index < wanted.size(); ++index) {
+            request->error += (index == 0 ? " with extension " : " or ") + wanted[index];
+        }
     } else if (matches.size() > 1) {
         std::string names;
         for (const std::string *key : matches) {
             names += (names.empty() ? "" : ", ") + *key;
         }
-        request->error = request->path + " names several files (" + names + "); pass an extension";
+        request->error = request->path + " names several files (" + names + ")" +
+                         (wanted.empty() ? "; pass an extension" : "; keep one");
     } else {
         request->real_path = impl_->files.at(*matches.front());
     }
