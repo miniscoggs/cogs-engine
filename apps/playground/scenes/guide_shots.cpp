@@ -40,7 +40,7 @@ constexpr float large_text_size = 96.0f;
 constexpr float small_line_y = -296.0f;
 constexpr float large_line_y = -216.0f;
 constexpr float scaled_line_y = -10.0f;
-constexpr float scaled_copy_margin = 16.0f; // capture_images.py pastes a margin round the copy
+constexpr float scaled_copy_margin = 16.0f; // screenshot tooling pastes a margin round the copy
 constexpr float label_gap = 34.0f;          // from a label's top to the top of the line it names
 
 } // namespace
@@ -199,7 +199,7 @@ void TextSizesScene::print_report() const {
     const cogs::render::Vec2 small_max =
         view.world_to_screen({left_edge + small_box_size_.x, small_line_y + small_box_size_.y});
     const cogs::render::Vec2 scaled_min = view.world_to_screen({left_edge, scaled_line_y});
-    // capture_images.py reads this line
+    // screenshot tooling reads this line
     std::printf("playground: text_sizes small %.0f %.0f %.0f %.0f scaled %.0f %.0f %.0f\n",
                 static_cast<double>(small_min.x), static_cast<double>(small_min.y),
                 static_cast<double>(small_max.x - small_min.x),

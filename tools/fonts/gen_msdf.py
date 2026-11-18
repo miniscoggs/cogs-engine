@@ -45,7 +45,7 @@ CHARSET = "[0x20, 0x7E], 0xB7"  # printable ASCII and U+00B7 MIDDLE DOT
 FONTS = {"inter": "Inter-Regular.ttf"}
 
 EM_SIZE = 48  # atlas pixels per em
-PIXEL_RANGE = 6  # distance range in atlas pixels; wider keeps large text sharp and allows outlines
+PIXEL_RANGE = 6  # distance range in atlas pixels; wider keeps small text smooth and allows outlines
 
 
 class ToolError(Exception):

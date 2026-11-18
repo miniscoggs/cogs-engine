@@ -87,7 +87,7 @@ class PlaceholderScene final : public LabelledScene {
 };
 
 // "text_sizes": one line of MSDF text at a small and a large size, with room below for
-// capture_images.py to paste the small line's pixels scaled up, as a bitmap font would look.
+// screenshot tooling to paste the small line's pixels scaled up, as a bitmap font would look.
 class TextSizesScene final : public LabelledScene {
   public:
     using LabelledScene::LabelledScene;
