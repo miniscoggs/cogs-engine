@@ -21,3 +21,7 @@ Native builds need the pinned Dawn. Until its packages are published, build it o
 ## CI
 
 [.github/workflows/ci.yml](./.github/workflows/ci.yml) runs `python tools/verify.py --preset <preset>` on every push and pull request for `windows-msvc-debug`, `macos-debug` and `web-debug` (the Windows job also runs the scripted smoke and uploads `f1_smoke.png` and its log), and builds `windows-msvc-release` and `web-release` for size. Each job uploads the playground and appends a size table from `python tools/report_sizes.py --preset <preset>` to its summary (the executable natively; on web the `.js`, `.wasm` and `.data` a browser downloads, and their total). [.github/workflows/dawn.yml](./.github/workflows/dawn.yml), run by hand, builds and packages Dawn on Windows and macOS, adds the matching Emdawnwebgpu package and publishes all three as the release `dawn-<tag>-<toolchain key>` with a `SHA256SUMS` file; its summary prints the `cmake/dawn_version.cmake` lines that switch native builds to it. Neither workflow has run yet: [docs/BRINGUP.md](./docs/BRINGUP.md) lists what to check first.
+
+## Licence
+
+Cogs is released under the [MIT License](./LICENSE). Bundled third-party code and assets keep their own licences: see [docs/TOOLCHAINS.md](./docs/TOOLCHAINS.md) and the licence files beside them (for example [assets/fonts/src/LICENSE.txt](./assets/fonts/src/LICENSE.txt)).
