@@ -32,7 +32,14 @@ BUILD_DIR = DAWN_CACHE / "build"
 PACKAGE_DIR = DAWN_CACHE / "packages"
 DEFAULT_PREFIX = DAWN_CACHE / "local"
 DAWN_GIT_URL = "https://github.com/google/dawn.git"
-PACKAGED_DIRS = ("include", "lib", "bin")
+PACKAGED_DIRS = ("include", "lib", "bin", "licenses")
+# package file -> notice in Dawn's source, for each project whose code ends up in the package
+LICENSE_FILES = {
+    "licenses/dawn.txt": "LICENSE",
+    "licenses/abseil-cpp.txt": "third_party/abseil-cpp/LICENSE",
+    "licenses/renderdoc.txt": "third_party/renderdoc/LICENSE.md",
+    "licenses/webgpu-headers.txt": "third_party/webgpu-headers/LICENSE",
+}
 FXC_DLL = "d3dcompiler_47.dll"  # Dawn loads its HLSL compiler by name from beside webgpu_dawn.dll
 IS_MACOS = platform.system() == "Darwin"
 
@@ -67,8 +74,9 @@ def expected_install_files():
             "lib/webgpu_dawn.lib",
             "bin/webgpu_dawn.dll",
             f"bin/{FXC_DLL}",
+            *LICENSE_FILES,
         ]
-    return ["include/webgpu/webgpu.h", "lib/libwebgpu_dawn.dylib"]
+    return ["include/webgpu/webgpu.h", "lib/libwebgpu_dawn.dylib", *LICENSE_FILES]
 
 
 def read_pin():
@@ -147,6 +155,14 @@ def configure_arguments(prefix):
     return arguments
 
 
+def install_licenses(prefix):
+    """Copies the notices that binary redistribution requires; Dawn's install leaves them out."""
+    for package_path, source_path in LICENSE_FILES.items():
+        destination = prefix / package_path
+        destination.parent.mkdir(parents=True, exist_ok=True)
+        shutil.copy2(SOURCE_DIR / source_path, destination)
+
+
 def build_and_install(prefix):
     environment = msvc_environment() if IS_WINDOWS else dict(os.environ)
     fetch_source(read_pin()["COGS_DAWN_COMMIT"], environment)
@@ -157,6 +173,7 @@ def build_and_install(prefix):
     if IS_WINDOWS:
         # Dawn's build copies the Windows SDK's compiler into its build tree but does not install it
         shutil.copy2(BUILD_DIR / FXC_DLL, prefix / "bin" / FXC_DLL)
+    install_licenses(prefix)
 
 
 def check_install(prefix):
