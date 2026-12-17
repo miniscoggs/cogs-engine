@@ -12,7 +12,7 @@ It configures, builds and tests all four Windows and web presets (`windows-msvc-
 
 Shorter loops while working: `python tools/verify.py` (native debug and `web-debug`), `--quick` (native debug only), `--preset <name>` (one preset).
 
-The one prerequisite is the local Dawn build in `.cache/dawn/local`. If it is missing, configure stops with `Cogs: no Dawn found`; build it once with `python tools/dawn/build.py` (about 5 minutes).
+The first configure downloads the pinned Dawn package, so it needs a network connection. A local Dawn build in `.cache/dawn/local` (`python tools/dawn/build.py`) is used instead when present.
 
 ## Running the playground on Windows
 

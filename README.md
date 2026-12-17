@@ -16,7 +16,7 @@ This configures, builds and tests the native debug preset and `web-debug`, then 
 
 Shaders are WGSL in [shaders/](./shaders); a line `#include "common.wgsl"` is resolved at build time by [cmake/cogs_shaders.cmake](./cmake/cogs_shaders.cmake), and C++ includes the results from `shaders.h` as `cogs::shaders::<name>`.
 
-Native builds need the pinned Dawn. Until its packages are published, build it once with `python tools/dawn/build.py` (into `.cache/dawn/local`, about 5 minutes on Windows) or point the CMake cache variable `COGS_DAWN_LOCAL_DIR` at a Dawn install; [cmake/cogs_dawn.cmake](./cmake/cogs_dawn.cmake) explains the lookup order. Web builds download Dawn's Emdawnwebgpu package at configure time.
+Native builds download the pinned Dawn from this repository's GitHub Releases at configure time and check its SHA-256. To use another build, run `python tools/dawn/build.py` (into `.cache/dawn/local`, about 5 minutes on Windows) or point the CMake cache variable `COGS_DAWN_LOCAL_DIR` at a Dawn install; [cmake/cogs_dawn.cmake](./cmake/cogs_dawn.cmake) explains the lookup order. Web builds download Dawn's Emdawnwebgpu package at configure time.
 
 ## CI
 
