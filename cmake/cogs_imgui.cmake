@@ -33,3 +33,9 @@ target_include_directories(cogs_imgui SYSTEM PUBLIC "${imgui_SOURCE_DIR}"
 target_compile_definitions(cogs_imgui PUBLIC IMGUI_IMPL_WEBGPU_BACKEND_DAWN
     IMGUI_DISABLE_OBSOLETE_FUNCTIONS)
 target_link_libraries(cogs_imgui PUBLIC SDL3::SDL3 cogs::webgpu)
+if(APPLE)
+    # on macOS the WebGPU backend includes Cocoa headers, so it must compile as Objective-C++
+    set_source_files_properties("${imgui_SOURCE_DIR}/backends/imgui_impl_wgpu.cpp"
+        PROPERTIES COMPILE_OPTIONS "-x;objective-c++")
+    target_link_libraries(cogs_imgui PRIVATE "-framework Cocoa" "-framework QuartzCore")
+endif()

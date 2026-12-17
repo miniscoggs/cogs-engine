@@ -1,6 +1,7 @@
 cmake_minimum_required(VERSION 3.28)
 
-project(cogs VERSION 0.0.0 LANGUAGES CXX)
+# C is for SDL: enabled only in its subdirectory, the top level can fail to generate
+project(cogs VERSION 0.0.0 LANGUAGES C CXX)
 
 set(CMAKE_CXX_STANDARD 20)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
