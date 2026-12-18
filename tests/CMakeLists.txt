@@ -57,4 +57,30 @@ endif()
 # on web the toolchain's CMAKE_CROSSCOMPILING_EMULATOR runs this as `node cogs_tests.js`
 add_test(NAME cogs_tests COMMAND cogs_tests)
 
+# TypeScript tests, run by cogs_headless (natively, and under Node on web)
+cogs_add_script_tests(engine_script_tests PROJECT ../packages/engine/tsconfig.json)
+# --filter runs only the tests whose full name contains the text
+add_test(NAME engine_script_tests_filter COMMAND cogs_headless test
+    "${build_dir_from_repo}/scripts/engine_script_tests/engine_script_tests.lua"
+    --filter "toHaveLength >" WORKING_DIRECTORY "${PROJECT_SOURCE_DIR}")
+set_tests_properties(engine_script_tests_filter PROPERTIES PASS_REGULAR_EXPRESSION "^2 passed, 0 failed")
+# a bundle with failing tests must exit non-zero, after running the rest and reporting each
+# failure at its TypeScript line
+cogs_add_script_tests(failing_script_tests PROJECT fixtures/failing_tests/tsconfig.json)
+set_tests_properties(failing_script_tests PROPERTIES WILL_FAIL TRUE)
+add_test(NAME failing_script_tests_report COMMAND cogs_headless test
+    "${build_dir_from_repo}/scripts/failing_script_tests/failing_script_tests.lua"
+    WORKING_DIRECTORY "${PROJECT_SOURCE_DIR}")
+string(CONCAT failing_report_pattern
+    "FAIL tests/fixtures/failing_tests/src/mixed\\.test\\.ts:7: mixed > fails a check: "
+    "toEqual: values differ at \\.score: expected 2, received 1[\r\n]+"
+    "FAIL tests/fixtures/failing_tests/src/mixed\\.test\\.ts:15: mixed > fails by throwing: "
+    "[^\r\n]*thrown on purpose[\r\n]+"
+    "2 passed, 2 failed")
+set_tests_properties(failing_script_tests_report PROPERTIES
+    PASS_REGULAR_EXPRESSION "${failing_report_pattern}")
+# and one with no tests at all must fail too
+cogs_add_script_tests(empty_script_tests PROJECT fixtures/empty_tests/tsconfig.json)
+set_tests_properties(empty_script_tests PROPERTIES WILL_FAIL TRUE)
+
 add_subdirectory(gpu)

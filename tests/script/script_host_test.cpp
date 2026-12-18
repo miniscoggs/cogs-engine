@@ -372,3 +372,21 @@ TEST_CASE("a script project built by cogs_add_scripts runs and its errors name T
     CHECK(thrown.error->traceback.find("tests/fixtures/scripts/src/main.ts:19:") !=
           std::string::npos);
 }
+
+TEST_CASE("cogs_native.guard returns nothing on success and the error with a traceback on failure") {
+    ScriptHost host;
+    load_or_fail(host, R"(
+        local function boom() error("boom") end
+        return {
+            fine = function() return cogs_native.guard(function() end) == nil end,
+            failing = function() return cogs_native.guard(boom) end,
+            after = function() return 7 end,
+        }
+    )", "guarded.lua");
+    CHECK(std::get<bool>(call_or_fail(host, "fine")));
+    std::string failure = std::get<std::string>(call_or_fail(host, "failing"));
+    CHECK(failure.starts_with("guarded.lua:2: boom\nstack traceback:"));
+    CHECK(failure.find("guarded.lua:2: in") != std::string::npos);
+    // the state stays usable after a guarded failure
+    CHECK(std::get<std::int64_t>(call_or_fail(host, "after")) == 7);
+}

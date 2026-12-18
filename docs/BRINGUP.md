@@ -45,3 +45,4 @@ Code and configuration that was written on Windows but only runs on macOS or in 
 - `dawn.yml` release job: its job-level `contents: write` was enough to publish, although the repository's default workflow permission is read-only.
 - `tools/dawn/release.py toolchain`: printed MSVC 14 and Xcode 26 on the runners.
 - `cmake/cogs_dawn.cmake` download: a clean Windows build fetched the release, checked its hash and passed `tools/verify.py`.
+- `cogs_headless` on macOS: built and run by CTest (`cogs_add_script_tests`) only on Windows and under Node so far; it is a plain `main()` linking `cogs_script` and `cogs_core`, and its tests run from the repository root.

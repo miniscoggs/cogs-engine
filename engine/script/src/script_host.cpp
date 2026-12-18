@@ -164,6 +164,34 @@ int print_to_log(lua_State *state) {
     return 0;
 }
 
+// cogs_native.guard(fn): calls fn protected; nothing when it returns, else one string, the error's
+// message, a newline and its traceback, with the loaded chunk's lines rewritten to TypeScript.
+// Unlike the host's own calls it does not log: the caller decides what a failure means.
+int guard(lua_State *state) {
+    luaL_checktype(state, 1, LUA_TFUNCTION);
+    lua_settop(state, 1);
+    lua_pushcfunction(state, message_handler);
+    lua_insert(state, 1); // handler, fn
+    HostState &impl = HostState::of(state);
+    impl.pending_traceback.clear();
+    int status = lua_pcall(state, 0, 0, 1);
+    if (status == LUA_OK) {
+        return 0;
+    }
+    std::string message = status == LUA_ERRMEM ? "not enough memory"
+                          : lua_type(state, -1) == LUA_TSTRING
+                              ? lua_tostring(state, -1)
+                              : "a native function threw something other than a Lua error";
+    std::string traceback = std::move(impl.pending_traceback);
+    if (impl.source_map) {
+        message = impl.source_map->rewrite(message, impl.chunk_name);
+        traceback = impl.source_map->rewrite(traceback, impl.chunk_name);
+    }
+    message.append("\n").append(traceback);
+    lua_pushlstring(state, message.data(), message.size());
+    return 1;
+}
+
 int panic(lua_State *state) {
     const char *message = lua_tostring(state, -1);
     SDL_Log("script: unprotected Lua error: %s", message != nullptr ? message : "?");
@@ -196,6 +224,8 @@ void open_libraries(lua_State *state) {
     lua_newtable(state);
     lua_pushcfunction(state, print_to_log);
     lua_setfield(state, -2, "log");
+    lua_pushcfunction(state, guard);
+    lua_setfield(state, -2, "guard");
     lua_setglobal(state, "cogs_native");
     sol::state_view(state).set_exception_handler(native_exception_handler);
     lua_gc(state, LUA_GCGEN, 0, 0);

@@ -37,6 +37,8 @@ add_subdirectory(engine/assets)
 add_subdirectory(engine/script)
 add_subdirectory(engine/debug)
 
+add_subdirectory(apps/headless)
+
 if(COGS_BUILD_PLAYGROUND)
     add_subdirectory(apps/playground)
 endif()
