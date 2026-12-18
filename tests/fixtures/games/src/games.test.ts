@@ -8,6 +8,7 @@ import {
     serialisePlain,
     serialiseReplay,
 } from "@cogs/engine";
+import type { GameReplay } from "@cogs/engine";
 import { defineGame } from "@cogs/engine/rules";
 import { describe, expect, it } from "@cogs/engine/testing";
 
@@ -20,14 +21,25 @@ import type { RunnerAction, RunnerEvent, RunnerState } from "./rules/runner";
  *
  * @param host - A fresh runner host.
  * @param ticks - How many ticks to run.
+ * @returns Every stamped event the host handed out, in order.
  */
-function playRunner(host: GameHost<RunnerState, RunnerAction, RunnerEvent, RunnerState>, ticks: number): void {
+function playRunner(host: GameHost<RunnerState, RunnerAction, RunnerEvent, RunnerState>, ticks: number): unknown[] {
+    const events: unknown[] = [];
     for (let tick = 1; tick <= ticks; tick++) {
-        expect(host.tick().ok).toBe(true);
+        const ticked = host.tick();
+        expect(ticked.ok).toBe(true);
+        if (ticked.ok) {
+            events.push(...ticked.events);
+        }
         if (tick % 7 === 0) {
-            expect(host.dispatch({ type: "boost", amount: 1 }, tick * 0.1).ok).toBe(true);
+            const boosted = host.dispatch({ type: "boost", amount: 1 }, tick * 0.1);
+            expect(boosted.ok).toBe(true);
+            if (boosted.ok) {
+                events.push(...boosted.events);
+            }
         }
     }
+    return events;
 }
 
 describe("defineGame", () => {
@@ -167,6 +179,34 @@ describe("replay", () => {
         const text = serialiseReplay(host.toReplay());
         expect(parseReplay(text)).toEqual(host.toReplay());
         expect(replayStateText(runnerGame, text)).toBe(serialisePlain(host.state, "state"));
+    });
+
+    it("replays a real-time game to the same events, stamped with the same ticks", () => {
+        const host = new GameHost(runnerGame, 5);
+        const events = playRunner(host, 40);
+        host.dispatch({ type: "stumble" }, 4); // rejected, so not in the recording
+        const replayed = runReplay(runnerGame, host.toReplay());
+        expect(events.length > 5).toBe(true); // coins and boosts both happened
+        expect(replayed.events).toEqual(events);
+        expect(replayed.state).toEqual(host.state);
+        expect(replayed.rejections).toHaveLength(0);
+        expect(replayed.stopped).toBe(false);
+    });
+
+    it("stops at a rejected tick, which the clock cannot pass", () => {
+        // not a recording a host could make: the armed trap rejects every tick after the sixth
+        const replay: GameReplay<RunnerAction> = {
+            seed: 9,
+            stateVersion: 3,
+            ticks: 10,
+            actions: [{ action: { type: "arm" }, tick: 6, playTime: 0.6 }],
+        };
+        const replayed = runReplay(runnerGame, replay);
+        expect(replayed.stopped).toBe(true);
+        expect(replayed.rejections).toHaveLength(1);
+        expect(replayed.rejections[0]?.error).toBe("sprang the trap");
+        expect(replayed.rejections[0]?.tick).toBe(6);
+        expect(replayed.state.trapArmed).toBe(true);
     });
 
     it("skips rejected actions, or stops at the first with stopAtRejection", () => {

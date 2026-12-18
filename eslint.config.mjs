@@ -1,10 +1,10 @@
 // Lints every script project; src/rules/ and src/bots/ also get the safe subset
-// (tools/eslint/safe-subset.mjs).
+// (tools/eslint/safe-subset.mjs), with the engine import ban lifted for their *.test.ts files.
 
 import { defineConfig } from "eslint/config";
 import tseslint from "typescript-eslint";
 
-import { safeSubsetConfig } from "./tools/eslint/safe-subset.mjs";
+import { safeSubsetConfig, safeSubsetTestConfig } from "./tools/eslint/safe-subset.mjs";
 
 export default defineConfig(
     {
@@ -19,4 +19,5 @@ export default defineConfig(
         },
     },
     safeSubsetConfig,
+    safeSubsetTestConfig,
 );

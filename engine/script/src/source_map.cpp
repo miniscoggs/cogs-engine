@@ -108,7 +108,12 @@ std::string normalise_path(std::string_view directory, std::string_view root,
                            std::string_view source) {
     std::string joined;
     if (!is_absolute(source)) {
-        joined.append(directory).append("/").append(root).append("/");
+        // an empty part adds no "/": with no directory the result must stay relative
+        for (std::string_view part : {directory, root}) {
+            if (!part.empty()) {
+                joined.append(part).append("/");
+            }
+        }
     }
     joined.append(source);
     for (char &character : joined) {

@@ -50,6 +50,14 @@ TEST_CASE("sources resolve against the source root and the map's directory") {
     CHECK(map.sources()[1] == "../d.ts");
 }
 
+TEST_CASE("sources stay relative when the map has no directory") {
+    // a bundle run from its own directory: cogs_headless passes an empty directory
+    cogs::script::SourceMap map = parse_map(
+        R"({"version":3,"sources":["../../src/a.ts","b.ts"],"mappings":"AAAA"})", "");
+    CHECK(map.sources()[0] == "../../src/a.ts");
+    CHECK(map.sources()[1] == "b.ts");
+}
+
 TEST_CASE("rewrite replaces mapped chunk lines and leaves the rest") {
     cogs::script::SourceMap map =
         parse_map(R"({"version":3,"sources":["../src/a.ts"],"mappings":";;AAAA;AACA"})");

@@ -7,7 +7,11 @@ import { parsePlain, serialisePlain } from "./plain_text";
 
 /** Options for {@link runReplay}. */
 interface GameReplayOptions {
-    /** Stop at the first action or tick apply rejects, instead of skipping it and going on. */
+    /**
+     * Stop at the first action apply rejects, instead of skipping it and going on. A rejected tick
+     * always stops the replay: it is rolled back and would be rejected again, so the clock cannot
+     * pass it.
+     */
     stopAtRejection?: boolean;
 }
 
@@ -17,14 +21,15 @@ interface GameReplayResult<State, Action, Event> {
     events: GameStampedEvent<Event>[];
     /** Every action or tick apply threw on; each was rolled back. */
     rejections: GameFailure<Action>[];
-    /** Whether it stopped early at a rejection (only with stopAtRejection). */
+    /** Whether it stopped early: at a rejected tick, or at a rejected action with stopAtRejection. */
     stopped: boolean;
 }
 
 /**
  * Plays a recording back through a fresh host: the same seed, then each logged action after the
- * ticks before it, then the remaining ticks. Raises an error when the recording's stateVersion is
- * not the game's.
+ * ticks before it, then the remaining ticks. A rejected action is skipped unless stopAtRejection
+ * is set; a rejected tick ends the replay there. Raises an error when the recording's stateVersion
+ * is not the game's.
  *
  * @param game - The game the replay was recorded with.
  * @param replay - The recording, eg from GameHost.toReplay or {@link parseReplay}.
@@ -65,7 +70,11 @@ function runReplay<State, Action extends GameAction, Event, Observation, Player>
     };
     const runTicksTo = (target: number): boolean => {
         while (host.ticks < target) {
-            if (!record(host.tick())) {
+            const step = host.tick();
+            record(step);
+            if (!step.ok) {
+                // the tick was rolled back and did not count: running it again would loop for ever
+                result.stopped = true;
                 return false;
             }
         }
@@ -123,7 +132,7 @@ function serialiseReplay<Action>(replay: GameReplay<Action>): string {
 /**
  * Plays a replay saved as JSON text and returns the final state as deterministic JSON text: what
  * a game bundle's runReplay export returns to `cogs_headless replay`, which prints its hash.
- * Rejections are logged with the replay going on past them.
+ * Rejections are logged; the replay goes on past a rejected action and ends at a rejected tick.
  *
  * @param game - The game the replay was recorded with.
  * @param text - The saved replay.

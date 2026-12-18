@@ -1,23 +1,27 @@
 // Tests the rules safe subset's lint (tools/eslint/): each built-in rule as the subset configures
-// it, and each local rule, with ESLint's RuleTester.
+// it, and each local rule, with ESLint's RuleTester; then that the repository's own config gives
+// the subset to the files it should.
 
+import assert from "node:assert/strict";
 import { after, describe, it } from "node:test";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 
-import { RuleTester } from "eslint";
+import { ESLint, RuleTester } from "eslint";
 import { builtinRules } from "eslint/use-at-your-own-risk";
 import tseslint from "typescript-eslint";
 
 import plugin from "../plugin.mjs";
-import { safeSubsetRules } from "../safe-subset.mjs";
+import { safeSubsetRules, safeSubsetTestRules } from "../safe-subset.mjs";
 
 RuleTester.describe = describe;
 RuleTester.it = it;
 RuleTester.itOnly = it.only;
 RuleTester.afterAll = after;
 
-const fixtureDir = join(dirname(fileURLToPath(import.meta.url)), "fixture");
+const testsDir = dirname(fileURLToPath(import.meta.url));
+const repoRoot = join(testsDir, "..", "..", "..");
+const fixtureDir = join(testsDir, "fixture");
 const typedTester = new RuleTester({
     languageOptions: {
         parser: tseslint.parser,
@@ -31,11 +35,13 @@ const typedFile = join(fixtureDir, "file.ts");
  *
  * @param name - The rule name, eg "no-restricted-syntax".
  * @param cases - RuleTester's valid and invalid cases, without options.
+ * @param rules - The rule settings to take the options from; the subset's by default.
+ * @param label - The name the run is reported under; the rule name by default.
  */
-function runBuiltin(name, cases) {
-    const options = safeSubsetRules[name].slice(1);
+function runBuiltin(name, cases, rules = safeSubsetRules, label = name) {
+    const options = rules[name].slice(1);
     const withOptions = (testCase) => ({ ...testCase, options, filename: typedFile });
-    typedTester.run(name, builtinRules.get(name), {
+    typedTester.run(label, builtinRules.get(name), {
         valid: cases.valid.map((code) => withOptions({ code })),
         invalid: cases.invalid.map(withOptions),
     });
@@ -127,6 +133,19 @@ runBuiltin("no-restricted-imports", {
     ],
 });
 
+runBuiltin("no-restricted-imports", {
+    valid: [
+        "import { expect } from '@cogs/engine/testing';",
+        "import { GameHost } from '@cogs/engine';",
+        "import { defineGame } from '@cogs/engine/rules';",
+        "import { move } from './move';",
+    ],
+    invalid: [
+        failsWith("import { board } from '../view/board';", "Move what both need into src/rules"),
+        failsWith("import { input } from '../control';", "Move what both need into src/rules"),
+    ],
+}, safeSubsetTestRules, "no-restricted-imports in a test beside the rules");
+
 runLocal("no-array-holes", {
     valid: ["const values = [1, 2, 3];", "const values: number[] = [];"],
     invalid: [
@@ -185,4 +204,55 @@ runLocal("no-number-text", {
         failsWith("let text = 'count '; text += 3;", "string.format"),
         failsWith("const count: number | undefined = 3; const text = `${count}`;", "string.format"),
     ],
+});
+
+describe("the repository's ESLint config", () => {
+    const eslint = new ESLint({ cwd: repoRoot });
+
+    /**
+     * Returns the settings the repository's config gives a rule for a file, or undefined when the
+     * rule is not on for it. The file need not exist.
+     *
+     * @param file - The file, relative to the repository.
+     * @param rule - The rule name.
+     */
+    async function ruleSettings(file, rule) {
+        const config = await eslint.calculateConfigForFile(join(repoRoot, file));
+        return config.rules?.[rule];
+    }
+
+    it("gives the whole subset to src/rules and src/bots", async () => {
+        for (const file of ["apps/demo/src/rules/move.ts", "apps/demo/src/bots/greedy.ts",
+            "packages/engine/src/rules/rng.ts", "apps/demo/src/rules/move.test.ts"]) {
+            for (const rule of Object.keys(safeSubsetRules)) {
+                assert.ok(await ruleSettings(file, rule), `${rule} is off for ${file}`);
+            }
+        }
+    });
+
+    it("leaves the subset off outside them", async () => {
+        for (const file of ["apps/demo/src/view/board.ts", "apps/demo/src/main.ts",
+            "packages/engine/src/game/host.ts"]) {
+            for (const rule of Object.keys(safeSubsetRules)) {
+                assert.equal(await ruleSettings(file, rule), undefined, `${rule} is on for ${file}`);
+            }
+        }
+    });
+
+    it("lifts the engine import ban only for tests beside the rules", async () => {
+        const patternCount = async (file) =>
+            (await ruleSettings(file, "no-restricted-imports"))[1].patterns.length;
+        assert.equal(await patternCount("apps/demo/src/rules/move.ts"), 2);
+        assert.equal(await patternCount("apps/demo/src/rules/move.test.ts"), 1);
+        assert.equal(await patternCount("apps/demo/src/bots/greedy.test.ts"), 1);
+    });
+
+    it("fails a rules file that breaks the subset", async () => {
+        // linted as the fixture's rules file, which exists and is in a script project
+        const [result] = await eslint.lintText("export const roll = Math.random();\n",
+            { filePath: join(repoRoot, "tests/fixtures/scripts/src/rules/tally.ts") });
+        const failed = result.messages.filter((message) => message.severity === 2)
+            .map((message) => message.ruleId);
+        assert.ok(failed.includes("no-restricted-properties"), `reported: ${failed.join(", ")}`);
+    });
 });

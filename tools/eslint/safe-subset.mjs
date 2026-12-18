@@ -73,13 +73,14 @@ const restrictedGlobals = [
         "queueMicrotask", "requestAnimationFrame"].map((name) => ({ name, message: timerMessage })),
 ];
 
+const viewAndControlImports = {
+    regex: "^\\.\\.?/(.*/)?(view|control)(/|$)",
+    message: "Rules and bots may not import from src/view or src/control: they see only " +
+        "state and actions. Move what both need into src/rules.",
+};
 const restrictedImports = {
     patterns: [
-        {
-            regex: "^\\.\\.?/(.*/)?(view|control)(/|$)",
-            message: "Rules and bots may not import from src/view or src/control: they see only " +
-                "state and actions. Move what both need into src/rules.",
-        },
+        viewAndControlImports,
         {
             regex: "^@cogs/engine(?!/rules$)(/.*)?$",
             message: "Rules and bots may import only @cogs/engine/rules from the engine.",
@@ -106,4 +107,16 @@ const safeSubsetConfig = {
     rules: safeSubsetRules,
 };
 
-export { safeSubsetConfig, safeSubsetRules };
+// A test beside the rules is still held to the subset, but it runs them through a GameHost and
+// @cogs/engine/testing, so it may import the rest of the engine.
+const safeSubsetTestRules = {
+    "no-restricted-imports": ["error", { patterns: [viewAndControlImports] }],
+};
+
+const safeSubsetTestConfig = {
+    name: "cogs/rules-safe-subset-tests",
+    files: ["**/src/rules/**/*.test.ts", "**/src/bots/**/*.test.ts"],
+    rules: safeSubsetTestRules,
+};
+
+export { safeSubsetConfig, safeSubsetRules, safeSubsetTestConfig, safeSubsetTestRules };

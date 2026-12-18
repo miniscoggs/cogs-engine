@@ -79,9 +79,13 @@ string(CONCAT failing_report_pattern
     "2 passed, 2 failed")
 set_tests_properties(failing_script_tests_report PROPERTIES
     PASS_REGULAR_EXPRESSION "${failing_report_pattern}")
-# and one with no tests at all must fail too
+# and one with no tests at all must fail too, because none ran and not because it did not load
 cogs_add_script_tests(empty_script_tests PROJECT fixtures/empty_tests/tsconfig.json)
 set_tests_properties(empty_script_tests PROPERTIES WILL_FAIL TRUE)
+add_test(NAME empty_script_tests_report COMMAND cogs_headless test
+    "${build_dir_from_repo}/scripts/empty_script_tests/empty_script_tests.lua"
+    WORKING_DIRECTORY "${PROJECT_SOURCE_DIR}")
+set_tests_properties(empty_script_tests_report PROPERTIES PASS_REGULAR_EXPRESSION "^no tests ran")
 
 # the game structure runtime on two fixture games, and a committed replay that must reach the same
 # final state everywhere (natively and under Node on web)
