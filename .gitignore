@@ -18,6 +18,9 @@ CMakeUserPresets.json
 .idea/
 *.swp
 
+# npm workspace install
+node_modules/
+
 # Python
 __pycache__/
 *.pyc

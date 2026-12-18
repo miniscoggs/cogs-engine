@@ -21,14 +21,16 @@ namespace {
 
 const std::string fixtures = std::string(COGS_TEST_FIXTURES_DIR) + "/script";
 
-std::string read_fixture(const std::string &name) {
+std::string read_file(const std::string &path) {
     std::size_t size = 0;
-    void *data = SDL_LoadFile((fixtures + "/" + name).c_str(), &size);
+    void *data = SDL_LoadFile(path.c_str(), &size);
     REQUIRE(data != nullptr);
     std::string text(static_cast<const char *>(data), size);
     SDL_free(data);
     return text;
 }
+
+std::string read_fixture(const std::string &name) { return read_file(fixtures + "/" + name); }
 
 void load_or_fail(ScriptHost &host, std::string_view source, std::string_view chunk_name) {
     ScriptResult loaded = host.load(source, chunk_name);
@@ -339,4 +341,34 @@ return {
     CHECK_FALSE(host.call("fail").ok());
     REQUIRE(capture.lines().size() == 2);
     CHECK(capture.lines()[1].find("call fail failed: log.lua:4: logged") != std::string::npos);
+}
+
+TEST_CASE("a script project built by cogs_add_scripts runs and its errors name TypeScript lines") {
+    const std::string bundle_dir = COGS_TEST_SCRIPTS_DIR;
+    ScriptHost host;
+    std::string error;
+    std::optional<cogs::script::SourceMap> map = cogs::script::SourceMap::parse(
+        read_file(bundle_dir + "/fixture.lua.map"), COGS_TEST_SCRIPT_MAP_DIR, error);
+    INFO(error);
+    REQUIRE(map.has_value());
+    host.set_source_map(std::move(map));
+    load_or_fail(host, read_file(bundle_dir + "/fixture.lua"), "fixture.lua");
+
+    {
+        LogCapture capture;
+        CHECK(std::get<std::string>(call_or_fail(host, "describe", {std::string("six")})) ==
+              "tally six: 12");
+        REQUIRE(capture.lines().size() == 1); // through @cogs/engine's log and cogs_native
+        CHECK(capture.lines()[0] == "tally six: 12");
+    }
+    CHECK(std::get<std::int64_t>(call_or_fail(host, "validate", {std::int64_t{5}})) == 2);
+
+    ScriptResult thrown = host.call("validate", std::vector<ScriptValue>{std::int64_t{-1}});
+    REQUIRE_FALSE(thrown.ok());
+    CHECK(thrown.error->message == "Error: a tally needs positive values");
+    INFO(thrown.error->traceback);
+    CHECK(thrown.error->traceback.find("tests/fixtures/scripts/src/rules/tally.ts:29:") !=
+          std::string::npos);
+    CHECK(thrown.error->traceback.find("tests/fixtures/scripts/src/main.ts:19:") !=
+          std::string::npos);
 }

@@ -192,6 +192,11 @@ void open_libraries(lua_State *state) {
         lua_setglobal(state, name);
     }
     lua_register(state, "print", print_to_log);
+    // the natives @cogs/engine wraps (packages/engine/src/native.d.ts)
+    lua_newtable(state);
+    lua_pushcfunction(state, print_to_log);
+    lua_setfield(state, -2, "log");
+    lua_setglobal(state, "cogs_native");
     sol::state_view(state).set_exception_handler(native_exception_handler);
     lua_gc(state, LUA_GCGEN, 0, 0);
 }

@@ -14,7 +14,7 @@ Recorded 2026-11-14.
 | CMake | 4.4.4 | `winget install Kitware.CMake` | The project needs 3.28 or later. CMake 4 rejects projects that declare `cmake_minimum_required` below 3.5, which can affect old third-party dependencies |
 | Ninja | 1.13.2 | `winget install Ninja-build.Ninja` | |
 | Python | 3.13.17 | `winget install Python.Python.3.13` | Per-user install, first on `PATH` ahead of the Microsoft Store alias |
-| Node | 24.12.0 | Already installed | Runs the web test build (`node cogs_tests.js`) |
+| Node | 26.15.0, npm 11.21.3 | Already installed (24.12.0 when first recorded) | Runs the web test build (`node cogs_tests.js`), the npm workspace and the script build. CI pins Node 24 |
 | Emscripten SDK (emsdk) | commit `708dcbc` (2026-11-12) | `git clone` to `C:\emsdk` | `emsdk install 5.0.6`, `emsdk activate 5.0.6` (not `--permanent`) |
 | Emscripten | 5.0.6 | emsdk | Pinned to the release Dawn's emdawnwebgpu package is tested against (`COGS_EMSCRIPTEN_VERSION` in `cmake/dawn_version.cmake`). 7.0.0 was installed first and replaced on 2026-11-14; emsdk keeps one `upstream/` directory, so installing a version replaces the previous one. Brings its own Node 24.19.0 and Python 3.13.3, used only inside the emsdk environment |
 | Git | 2.39.2.windows.1 | Already installed | `core.longpaths` is `true` globally |
@@ -32,6 +32,7 @@ Not set up yet. Their versions are recorded here once they are. The workflows pi
 | --- | --- | --- |
 | `actions/checkout` | v7.0.1, `3d3c42e5aac5ba805825da76410c181273ba90b1` | `.github/workflows/*.yml` |
 | `actions/setup-python` | v7.1.0, `6d4fd22b20465ccc0f7354476588e8df7c9ca0e0`, Python 3.13 | `.github/actions/setup-cogs`, `dawn.yml` |
+| `actions/setup-node` | v7.2.0, `8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce`, Node 24 with npm's cache | `.github/actions/setup-cogs` |
 | `actions/cache` | v6.1.0, `55cc8345863c7cc4c66a329aec7e433d2d1c52a9` | `.github/actions/setup-cogs` |
 | `actions/upload-artifact` | v7.0.2, `cf430e030ddbb5b0abf93d22962f4752f3646cd9` | `.github/workflows/*.yml` |
 | `actions/download-artifact` | v8.0.2, `9000827ccba6bdab643e8b6fd33ac0654aef8333` | `dawn.yml` |
@@ -59,4 +60,5 @@ Each dependency is added here with its tag when a step pins it.
 | ImPlot | v1.1, epezent/implot commit `819f200639455a58b6b3d4156b70e4271aeb2d00` | `cmake/cogs_imgui.cmake` (`COGS_IMPLOT_TAG`) | Fetched by CPM (download only) and compiled into `cogs_imgui` (`implot.cpp`, `implot_items.cpp`; not the demo) for the overlay's frame-time graph; MIT |
 | Lua | v5.4.9, lua/lua commit `312b9efaa1061c2c4cad08554dbc1351c3270eef` | `cmake/cogs_lua.cmake` (`COGS_LUA_TAG`) | Fetched by CPM (download only). The repository is Lua's development tree with no CMake file: every `.c` but `onelua.c`, `ltests.c` and `lua.c` is compiled **as C++** into `cogs_lua`, so a Lua error unwinds as a C++ exception; on web `-fwasm-exceptions` is public on the target. MIT |
 | sol2 | v3.5.0, ThePhD/sol2 commit `9190880c593dfb018ccf5cc9729ab87739709862` | `cmake/cogs_lua.cmake` (`COGS_SOL2_TAG`) | Header only: its `include/` is the `cogs_sol` interface target, with `SOL_USING_CXX_LUA=1`, `SOL_ALL_SAFETIES_ON=1`, `SOL_NO_NIL=1`, `SOL_PRINT_ERRORS=0`, and `/bigobj` on MSVC. Linked only by `engine/script` and the tests (through `cogs_script_private`). Not `v4.0.0-alpha`. MIT |
-| typescript, typescript-to-lua | 6.0.2 and 1.37.5, with lua-types 2.15.0 and @typescript-to-lua/language-extensions 1.19.0 | `tests/fixtures/script/tsconfig.json` (not yet a package in the repo) | Generated the committed `tests/fixtures/script/out/bundle.lua` and its map from `tests/fixtures/script/src/`. TypeScript 7 does not work with TSTL 1.37.5, which peers on exactly 6.0.2; TypeScript 6 also requires `rootDir` once the output layout depends on it |
+| typescript, typescript-to-lua | 6.0.2 and 1.37.5, with lua-types 2.15.0 and @typescript-to-lua/language-extensions 1.19.0 | root `package.json` (exact versions) and `package-lock.json` | The script compiler, run by `cmake/cogs_scripts.cmake` through `tools/build_script_bundle.mjs`. TypeScript 7 does not work with TSTL 1.37.5, which peers on exactly 6.0.2; TypeScript 6 also requires `rootDir` once the output layout depends on it, and rejects `baseUrl` (deprecated), so each game's tsconfig maps `@cogs/engine` with its own `paths`. Step 1.1's `tests/fixtures/script/out/` bundle was generated with these and is committed |
+| eslint, typescript-eslint | 10.17.0 and 8.76.0 | root `package.json` (exact versions) and `package-lock.json` | Flat config in `eslint.config.mjs`; the rules safe subset and its local rules are in `tools/eslint/` |

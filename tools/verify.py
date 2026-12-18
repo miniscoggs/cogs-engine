@@ -9,11 +9,14 @@
                                            an actionlint pass over .github/workflows
     python tools/verify.py --preset NAME   one preset
 
-Exits non-zero on the first failure. Works from a plain shell: the MSVC and
-Emscripten environments are found and imported by toolchain_env.py.
+Every mode first runs `npm ci` when node_modules does not match package-lock.json, then the
+script checks: typecheck, ESLint and the lint rules' own tests. Exits non-zero on the first
+failure. Works from a plain shell: the MSVC and Emscripten environments are found and imported
+by toolchain_env.py.
 """
 
 import argparse
+import json
 import os
 import platform
 import re
@@ -50,6 +53,8 @@ SHADER_REBUILD_CHECK = REPO_ROOT / "tools" / "tests" / "check_shader_rebuild.py"
 GENERATED_ASSETS_CHECK = REPO_ROOT / "tools" / "assets" / "gen_test_assets.py"
 SCRIPTED_SMOKE = REPO_ROOT / "tools" / "tests" / "smoke.py"
 WORKFLOW_LINT = REPO_ROOT / "tools" / "lint_workflows.py"
+PACKAGE_LOCK = REPO_ROOT / "package-lock.json"
+INSTALLED_LOCK = REPO_ROOT / "node_modules" / ".package-lock.json"  # npm's record of the install
 
 
 class VerifyError(ToolError):
@@ -182,6 +187,33 @@ def run_smoke_checks(preset, environment):
         run_overlay_smoke(preset, executable, environment)
 
 
+def node_modules_match_lockfile():
+    """True when npm's hidden lockfile records exactly the packages package-lock.json pins, less
+    the optional ones npm skips on this platform."""
+    try:
+        wanted = json.loads(PACKAGE_LOCK.read_text(encoding="utf-8"))["packages"]
+        installed = json.loads(INSTALLED_LOCK.read_text(encoding="utf-8"))["packages"]
+    except (OSError, ValueError, KeyError):
+        return False
+    wanted = {path: entry for path, entry in wanted.items() if path}  # "" is the root package
+    if any(wanted.get(path) != entry for path, entry in installed.items()):
+        return False
+    return all(path in installed or entry.get("optional") for path, entry in wanted.items())
+
+
+def run_script_checks():
+    """Installs the npm workspace if it is out of date, then type-checks and lints the scripts
+    and tests the lint rules."""
+    environment = dict(os.environ)
+    if node_modules_match_lockfile():
+        print("\n== npm ci: node_modules matches package-lock.json", flush=True)
+    else:
+        run("npm ci", ["npm", "ci", "--no-audit", "--no-fund"], environment)
+    run("script typecheck", ["npm", "run", "typecheck"], environment)
+    run("script lint", ["npm", "run", "lint"], environment)
+    run("lint rule tests", ["npm", "run", "test:lint-rules"], environment)
+
+
 def verify_preset(preset):
     environment = preset_environment(preset)
     run(f"{preset} configure", ["cmake", "--preset", preset], environment)
@@ -250,6 +282,7 @@ def main():
     presets = presets_to_verify(arguments)
     started = time.monotonic()
     try:
+        run_script_checks()
         for preset in presets:
             verify_preset(preset)
         if arguments.full:

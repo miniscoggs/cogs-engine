@@ -34,6 +34,20 @@ endif()
 cogs_preload_directory(cogs_tests "${CMAKE_CURRENT_SOURCE_DIR}/fixtures" /fixtures)
 cogs_preload_directory(cogs_tests "${PROJECT_SOURCE_DIR}/assets" /assets)
 
+# the fixture script project, compiled at build time; its map's sources resolve against the
+# bundle's directory relative to the repository
+cogs_add_scripts(cogs_tests PROJECT fixtures/scripts/tsconfig.json OUTPUT_NAME fixture)
+cmake_path(RELATIVE_PATH CMAKE_BINARY_DIR BASE_DIRECTORY "${PROJECT_SOURCE_DIR}"
+    OUTPUT_VARIABLE build_dir_from_repo)
+target_compile_definitions(cogs_tests PRIVATE
+    COGS_TEST_SCRIPT_MAP_DIR="${build_dir_from_repo}/scripts/fixture")
+if(EMSCRIPTEN)
+    target_compile_definitions(cogs_tests PRIVATE COGS_TEST_SCRIPTS_DIR="/scripts/fixture")
+else()
+    target_compile_definitions(cogs_tests PRIVATE
+        COGS_TEST_SCRIPTS_DIR="${CMAKE_BINARY_DIR}/scripts/fixture")
+endif()
+
 if(EMSCRIPTEN)
     # a failed REQUIRE throws, and Emscripten cannot catch exceptions unless asked to
     target_compile_options(cogs_tests PRIVATE -fwasm-exceptions)
