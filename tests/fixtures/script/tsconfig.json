@@ -1,0 +1,22 @@
+{
+  "compilerOptions": {
+    "target": "ESNext",
+    "lib": ["ESNext"],
+    "module": "ESNext",
+    "moduleResolution": "bundler",
+    "types": ["lua-types/5.4", "@typescript-to-lua/language-extensions"],
+    "strict": true,
+    "sourceMap": true,
+    "outDir": "out",
+    "rootDir": "src"
+  },
+  "tstl": {
+    "luaTarget": "5.4",
+    "luaBundle": "bundle.lua",
+    "luaBundleEntry": "src/main.ts",
+    "noImplicitSelf": true,
+    "luaLibImport": "require-minimal",
+    "noHeader": true
+  },
+  "include": ["src"]
+}
