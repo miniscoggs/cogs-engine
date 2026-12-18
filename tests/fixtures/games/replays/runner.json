@@ -1,0 +1,1 @@
+{"seed":20261218,"stateVersion":3,"ticks":60,"actions":[{"action":{"type":"boost","amount":1},"tick":5,"playTime":0.5},{"action":{"type":"stumble"},"tick":10,"playTime":1.0},{"action":{"type":"boost","amount":2},"tick":22,"playTime":2.25}]}

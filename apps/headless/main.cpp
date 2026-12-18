@@ -1,12 +1,17 @@
 // cogs_headless: runs scripts with no window, GPU or audio.
 //
 //     cogs_headless test <bundle.lua> [--filter <text>]
+//     cogs_headless replay <bundle.lua> <replay.json>
 //
-// Runs a test bundle built by cogs_add_script_tests: prints one line per failure with its
+// test runs a test bundle built by cogs_add_script_tests: prints one line per failure with its
 // TypeScript location, then a count. Exits 0 only when at least one test ran and all passed. The
 // bundle's map (<bundle.lua>.map) is used when present; its sources resolve against the bundle's
 // directory as given, so run from the repository root with a repo-relative path to get
 // repo-relative .ts paths.
+//
+// replay plays a saved replay through the bundle's runReplay export, which returns the final state
+// as deterministic text, and prints "final state hash <16 hex digits>" (FNV-1a, 64 bits, of that
+// text). Exits 0 when the replay ran.
 
 #include "cogs/script/script_host.h"
 #include "cogs/script/source_map.h"
@@ -52,19 +57,28 @@ std::pair<std::string, std::string> split_path(const std::string &path) {
 }
 
 int usage() {
-    std::fprintf(stderr, "usage: cogs_headless test <bundle.lua> [--filter <text>]\n");
+    std::fprintf(stderr, "usage: cogs_headless test <bundle.lua> [--filter <text>]\n"
+                         "       cogs_headless replay <bundle.lua> <replay.json>\n");
     return exit_usage;
 }
 
-int run_tests(const std::string &bundle_path, const std::string &filter) {
+std::uint64_t fnv1a_64(std::string_view text) {
+    std::uint64_t hash = 14695981039346656037ull;
+    for (char character : text) {
+        hash ^= static_cast<unsigned char>(character);
+        hash *= 1099511628211ull;
+    }
+    return hash;
+}
+
+// Loads a bundle, with its map when there is one, into host; false (already reported) on failure.
+bool load_bundle(cogs::script::ScriptHost &host, const std::string &bundle_path) {
     std::optional<std::string> source = read_file(bundle_path);
     if (!source) {
         std::fprintf(stderr, "cogs_headless: cannot read %s\n", bundle_path.c_str());
-        return exit_failed;
+        return false;
     }
     auto [directory, chunk_name] = split_path(bundle_path);
-
-    cogs::script::ScriptHost host;
     if (std::optional<std::string> map_json = read_file(bundle_path + ".map")) {
         std::string error;
         std::optional<cogs::script::SourceMap> map =
@@ -77,7 +91,36 @@ int run_tests(const std::string &bundle_path, const std::string &filter) {
     }
 
     // the host logs a failed load or call itself, with its traceback
-    if (!host.load(*source, chunk_name).ok()) {
+    return host.load(*source, chunk_name).ok();
+}
+
+int run_replay(const std::string &bundle_path, const std::string &replay_path) {
+    std::optional<std::string> replay = read_file(replay_path);
+    if (!replay) {
+        std::fprintf(stderr, "cogs_headless: cannot read %s\n", replay_path.c_str());
+        return exit_failed;
+    }
+    cogs::script::ScriptHost host;
+    if (!load_bundle(host, bundle_path)) {
+        return exit_failed;
+    }
+    cogs::script::ScriptValue replay_value{std::move(*replay)};
+    cogs::script::ScriptResult result = host.call("runReplay", {&replay_value, 1});
+    if (!result.ok()) {
+        return exit_failed;
+    }
+    const auto *state = std::get_if<std::string>(&result.value);
+    if (state == nullptr) {
+        std::fprintf(stderr, "cogs_headless: runReplay did not return the state as text\n");
+        return exit_failed;
+    }
+    std::printf("final state hash %016llx\n", static_cast<unsigned long long>(fnv1a_64(*state)));
+    return 0;
+}
+
+int run_tests(const std::string &bundle_path, const std::string &filter) {
+    cogs::script::ScriptHost host;
+    if (!load_bundle(host, bundle_path)) {
         return exit_failed;
     }
     cogs::script::ScriptValue filter_value{filter};
@@ -120,6 +163,11 @@ int run_tests(const std::string &bundle_path, const std::string &filter) {
 
 int main(int argc, char **argv) {
     std::vector<std::string> arguments(argv + 1, argv + argc);
+    if (arguments.size() == 3 && arguments[0] == "replay") {
+        int code = run_replay(arguments[1], arguments[2]);
+        std::fflush(stdout);
+        return code;
+    }
     if (arguments.size() < 2 || arguments[0] != "test") {
         return usage();
     }

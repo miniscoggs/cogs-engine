@@ -1,0 +1,154 @@
+// Replays: a seed plus the timestamped action log, played back through a fresh GameHost.
+
+import type { Game, GameAction } from "../rules";
+import { GameHost } from "./host";
+import type { GameFailure, GameReplay, GameStampedEvent } from "./host";
+import { parsePlain, serialisePlain } from "./plain_text";
+
+/** Options for {@link runReplay}. */
+interface GameReplayOptions {
+    /** Stop at the first action or tick apply rejects, instead of skipping it and going on. */
+    stopAtRejection?: boolean;
+}
+
+/** What a replay ended with. */
+interface GameReplayResult<State, Action, Event> {
+    state: State;
+    events: GameStampedEvent<Event>[];
+    /** Every action or tick apply threw on; each was rolled back. */
+    rejections: GameFailure<Action>[];
+    /** Whether it stopped early at a rejection (only with stopAtRejection). */
+    stopped: boolean;
+}
+
+/**
+ * Plays a recording back through a fresh host: the same seed, then each logged action after the
+ * ticks before it, then the remaining ticks. Raises an error when the recording's stateVersion is
+ * not the game's.
+ *
+ * @param game - The game the replay was recorded with.
+ * @param replay - The recording, eg from GameHost.toReplay or {@link parseReplay}.
+ * @param options - See {@link GameReplayOptions}.
+ * @returns The final state, every event in order and any rejections.
+ *
+ * @example
+ * ```ts
+ * import { runReplay } from "@cogs/engine";
+ *
+ * const { state } = runReplay(countGame, host.toReplay());
+ * ```
+ */
+function runReplay<State, Action extends GameAction, Event, Observation, Player>(
+    game: Game<State, Action, Event, Observation, Player>,
+    replay: GameReplay<Action>,
+    options: GameReplayOptions = {},
+): GameReplayResult<State, Action, Event> {
+    if (replay.stateVersion !== game.stateVersion) {
+        error(`runReplay: the replay has stateVersion ${replay.stateVersion}, the game ${game.stateVersion}`, 2);
+    }
+    const host = new GameHost(game, replay.seed);
+    const result: GameReplayResult<State, Action, Event> = {
+        state: host.state,
+        events: [],
+        rejections: [],
+        stopped: false,
+    };
+    // false once a rejection stops the replay
+    const record = (step: ReturnType<typeof host.tick>): boolean => {
+        if (step.ok) {
+            result.events.push(...step.events);
+            return true;
+        }
+        result.rejections.push(step.failure);
+        result.stopped = options.stopAtRejection === true;
+        return !result.stopped;
+    };
+    const runTicksTo = (target: number): boolean => {
+        while (host.ticks < target) {
+            if (!record(host.tick())) {
+                return false;
+            }
+        }
+        return true;
+    };
+    for (const entry of replay.actions) {
+        if (!runTicksTo(entry.tick ?? 0) || !record(host.dispatch(entry.action, entry.playTime))) {
+            result.state = host.state;
+            return result;
+        }
+    }
+    runTicksTo(replay.ticks ?? 0);
+    result.state = host.state;
+    return result;
+}
+
+/**
+ * Parses a replay saved as JSON text ({@link serialiseReplay}), checking its shape.
+ *
+ * @param text - The saved replay.
+ *
+ * @example
+ * ```ts
+ * import { parseReplay } from "@cogs/engine";
+ *
+ * const replay = parseReplay<CountAction>(text);
+ * ```
+ */
+function parseReplay<Action extends GameAction>(text: string): GameReplay<Action> {
+    const parsed = parsePlain(text);
+    const replay = parsed as Partial<GameReplay<Action>>;
+    if (type(parsed) !== "table" || typeof replay.seed !== "number" ||
+        typeof replay.stateVersion !== "number" || type(replay.actions) !== "table") {
+        error("parseReplay: a replay needs seed, stateVersion and actions", 2);
+    }
+    return replay as GameReplay<Action>;
+}
+
+/**
+ * Serialises a replay to deterministic JSON text, for {@link parseReplay}.
+ *
+ * @param replay - The recording, eg from GameHost.toReplay.
+ *
+ * @example
+ * ```ts
+ * import { serialiseReplay } from "@cogs/engine";
+ *
+ * const text = serialiseReplay(host.toReplay());
+ * ```
+ */
+function serialiseReplay<Action>(replay: GameReplay<Action>): string {
+    return serialisePlain(replay, "replay");
+}
+
+/**
+ * Plays a replay saved as JSON text and returns the final state as deterministic JSON text: what
+ * a game bundle's runReplay export returns to `cogs_headless replay`, which prints its hash.
+ * Rejections are logged with the replay going on past them.
+ *
+ * @param game - The game the replay was recorded with.
+ * @param text - The saved replay.
+ *
+ * @example
+ * ```ts
+ * import { replayStateText } from "@cogs/engine";
+ *
+ * function runReplay(text: string): string {
+ *     return replayStateText(countGame, text);
+ * }
+ *
+ * export { runReplay };
+ * ```
+ */
+function replayStateText<State, Action extends GameAction, Event, Observation, Player>(
+    game: Game<State, Action, Event, Observation, Player>,
+    text: string,
+): string {
+    const result = runReplay(game, parseReplay<Action>(text));
+    for (const rejection of result.rejections) {
+        print(`replay: rejected ${rejection.action.type}: ${rejection.error}`);
+    }
+    return serialisePlain(result.state, "state");
+}
+
+export { parseReplay, replayStateText, runReplay, serialiseReplay };
+export type { GameReplayOptions, GameReplayResult };

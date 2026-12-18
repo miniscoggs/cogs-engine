@@ -8,6 +8,23 @@
 
 set(_cogs_scripts_builder "${PROJECT_SOURCE_DIR}/tools/build_script_bundle.mjs")
 
+# Adds the command that builds project_file into ${CMAKE_BINARY_DIR}/scripts/<name>/<name>.lua and
+# its map; the remaining arguments are extra files it depends on.
+function(_cogs_add_bundle_command project_file name comment)
+    find_program(COGS_NODE node REQUIRED)
+    set(output_dir "${CMAKE_BINARY_DIR}/scripts/${name}")
+    set(bundle "${output_dir}/${name}.lua")
+    add_custom_command(
+        OUTPUT "${bundle}" "${bundle}.map"
+        COMMAND "${COGS_NODE}" "${_cogs_scripts_builder}" "${project_file}" "${output_dir}" "${name}"
+        DEPENDS ${ARGN} "${project_file}" "${PROJECT_SOURCE_DIR}/tsconfig.base.json"
+            "${PROJECT_SOURCE_DIR}/package-lock.json" "${_cogs_scripts_builder}"
+        WORKING_DIRECTORY "${PROJECT_SOURCE_DIR}"
+        COMMENT "${comment}"
+        VERBATIM
+    )
+endfunction()
+
 function(cogs_add_scripts target)
     cmake_parse_arguments(PARSE_ARGV 1 arg "" "PROJECT;OUTPUT_NAME" "")
     if(NOT arg_PROJECT OR NOT arg_OUTPUT_NAME)
@@ -18,7 +35,6 @@ function(cogs_add_scripts target)
             "Run `npm ci` in ${PROJECT_SOURCE_DIR}, or build through `python tools/verify.py`, "
             "which runs it for you.")
     endif()
-    find_program(COGS_NODE node REQUIRED)
 
     cmake_path(ABSOLUTE_PATH arg_PROJECT BASE_DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}"
         NORMALIZE OUTPUT_VARIABLE project_file)
@@ -32,16 +48,8 @@ function(cogs_add_scripts target)
 
     set(output_dir "${CMAKE_BINARY_DIR}/scripts/${arg_OUTPUT_NAME}")
     set(bundle "${output_dir}/${arg_OUTPUT_NAME}.lua")
-    add_custom_command(
-        OUTPUT "${bundle}" "${bundle}.map"
-        COMMAND "${COGS_NODE}" "${_cogs_scripts_builder}" "${project_file}" "${output_dir}"
-            "${arg_OUTPUT_NAME}"
-        DEPENDS ${script_sources} "${project_file}" "${PROJECT_SOURCE_DIR}/tsconfig.base.json"
-            "${PROJECT_SOURCE_DIR}/package-lock.json" "${_cogs_scripts_builder}"
-        WORKING_DIRECTORY "${PROJECT_SOURCE_DIR}"
-        COMMENT "Compiling ${arg_PROJECT} to ${arg_OUTPUT_NAME}.lua"
-        VERBATIM
-    )
+    _cogs_add_bundle_command("${project_file}" "${arg_OUTPUT_NAME}"
+        "Compiling ${arg_PROJECT} to ${arg_OUTPUT_NAME}.lua" ${script_sources})
     add_custom_target(${target}_scripts_${arg_OUTPUT_NAME} DEPENDS "${bundle}" "${bundle}.map")
     add_dependencies(${target} ${target}_scripts_${arg_OUTPUT_NAME})
 
@@ -66,7 +74,6 @@ function(cogs_add_script_tests name)
     if(NOT TARGET cogs_headless)
         message(FATAL_ERROR "cogs_add_script_tests(${name}): cogs_headless is not defined yet")
     endif()
-    find_program(COGS_NODE node REQUIRED)
 
     cmake_path(ABSOLUTE_PATH arg_PROJECT BASE_DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}"
         NORMALIZE OUTPUT_VARIABLE project_file)
@@ -116,22 +123,48 @@ export { nextFailure, runTests } from \"@cogs/engine/testing\";
 }
 " @ONLY)
 
-    set(output_dir "${CMAKE_BINARY_DIR}/scripts/${name}")
-    set(bundle "${output_dir}/${name}.lua")
-    add_custom_command(
-        OUTPUT "${bundle}" "${bundle}.map"
-        COMMAND "${COGS_NODE}" "${_cogs_scripts_builder}" "${test_project}" "${output_dir}" "${name}"
-        DEPENDS ${script_sources} "${entry}" "${test_project}" "${project_file}"
-            "${PROJECT_SOURCE_DIR}/tsconfig.base.json" "${PROJECT_SOURCE_DIR}/package-lock.json"
-            "${_cogs_scripts_builder}"
-        WORKING_DIRECTORY "${PROJECT_SOURCE_DIR}"
-        COMMENT "Compiling the tests in ${arg_PROJECT} to ${name}.lua"
-        VERBATIM
-    )
+    set(bundle "${CMAKE_BINARY_DIR}/scripts/${name}/${name}.lua")
+    _cogs_add_bundle_command("${test_project}" "${name}"
+        "Compiling the tests in ${arg_PROJECT} to ${name}.lua"
+        ${script_sources} "${entry}" "${project_file}")
     add_custom_target(${name}_bundle ALL DEPENDS "${bundle}" "${bundle}.map")
 
     cmake_path(RELATIVE_PATH bundle BASE_DIRECTORY "${PROJECT_SOURCE_DIR}"
         OUTPUT_VARIABLE bundle_from_repo)
     add_test(NAME ${name} COMMAND cogs_headless test "${bundle_from_repo}"
         WORKING_DIRECTORY "${PROJECT_SOURCE_DIR}")
+endfunction()
+
+# cogs_add_script_replay_test(<name> PROJECT <tsconfig> REPLAY <replay.json> HASH <hash>) bundles
+# the project (its tstl.luaBundleEntry, which must export runReplay) into
+# ${CMAKE_BINARY_DIR}/scripts/<name>/<name>.lua and registers the CTest test <name>, which plays
+# the replay with `cogs_headless replay` and passes only when the final state's hash is <hash>.
+function(cogs_add_script_replay_test name)
+    cmake_parse_arguments(PARSE_ARGV 1 arg "" "PROJECT;REPLAY;HASH" "")
+    if(NOT arg_PROJECT OR NOT arg_REPLAY OR NOT arg_HASH)
+        message(FATAL_ERROR "cogs_add_script_replay_test(${name}) needs PROJECT, REPLAY and HASH")
+    endif()
+    if(NOT TARGET cogs_headless)
+        message(FATAL_ERROR "cogs_add_script_replay_test(${name}): cogs_headless is not defined yet")
+    endif()
+    cmake_path(ABSOLUTE_PATH arg_PROJECT BASE_DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}"
+        NORMALIZE OUTPUT_VARIABLE project_file)
+    cmake_path(GET project_file PARENT_PATH project_dir)
+    cmake_path(ABSOLUTE_PATH arg_REPLAY BASE_DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}"
+        NORMALIZE OUTPUT_VARIABLE replay_file)
+    file(GLOB_RECURSE script_sources CONFIGURE_DEPENDS "${project_dir}/src/*.ts"
+        "${PROJECT_SOURCE_DIR}/packages/*/src/*.ts")
+
+    set(bundle "${CMAKE_BINARY_DIR}/scripts/${name}/${name}.lua")
+    _cogs_add_bundle_command("${project_file}" "${name}" "Compiling ${arg_PROJECT} to ${name}.lua"
+        ${script_sources})
+    add_custom_target(${name}_bundle ALL DEPENDS "${bundle}" "${bundle}.map")
+
+    cmake_path(RELATIVE_PATH bundle BASE_DIRECTORY "${PROJECT_SOURCE_DIR}"
+        OUTPUT_VARIABLE bundle_from_repo)
+    cmake_path(RELATIVE_PATH replay_file BASE_DIRECTORY "${PROJECT_SOURCE_DIR}"
+        OUTPUT_VARIABLE replay_from_repo)
+    add_test(NAME ${name} COMMAND cogs_headless replay "${bundle_from_repo}" "${replay_from_repo}"
+        WORKING_DIRECTORY "${PROJECT_SOURCE_DIR}")
+    set_tests_properties(${name} PROPERTIES PASS_REGULAR_EXPRESSION "final state hash ${arg_HASH}")
 endfunction()

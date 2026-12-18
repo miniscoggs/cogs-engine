@@ -83,4 +83,10 @@ set_tests_properties(failing_script_tests_report PROPERTIES
 cogs_add_script_tests(empty_script_tests PROJECT fixtures/empty_tests/tsconfig.json)
 set_tests_properties(empty_script_tests PROPERTIES WILL_FAIL TRUE)
 
+# the game structure runtime on two fixture games, and a committed replay that must reach the same
+# final state everywhere (natively and under Node on web)
+cogs_add_script_tests(game_fixture_tests PROJECT fixtures/games/tsconfig.json)
+cogs_add_script_replay_test(game_fixture_replay PROJECT fixtures/games/tsconfig.json
+    REPLAY fixtures/games/replays/runner.json HASH ae2df7d7a3070f06)
+
 add_subdirectory(gpu)

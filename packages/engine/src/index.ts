@@ -18,3 +18,24 @@ function log(message: string): void {
 }
 
 export { log };
+export {
+    checkPlain,
+    clonePlain,
+    GameHost,
+    parsePlain,
+    parseReplay,
+    replayStateText,
+    runReplay,
+    serialisePlain,
+    serialiseReplay,
+} from "./game";
+export type {
+    GameFailure,
+    GameHostOptions,
+    GameLoggedAction,
+    GameReplay,
+    GameReplayOptions,
+    GameReplayResult,
+    GameStampedEvent,
+    GameStepResult,
+} from "./game";
