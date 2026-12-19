@@ -35,6 +35,7 @@ add_subdirectory(engine/render)
 add_subdirectory(engine/audio)
 add_subdirectory(engine/assets)
 add_subdirectory(engine/script)
+add_subdirectory(engine/view)
 add_subdirectory(engine/debug)
 
 add_subdirectory(apps/headless)

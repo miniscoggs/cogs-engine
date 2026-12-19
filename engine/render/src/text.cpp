@@ -364,6 +364,37 @@ void TextBatch::set_font(const FontMetrics &metrics, const Texture &atlas) {
     atlas_ = &atlas;
 }
 
+void text_sprites(const FontMetrics &font, const Texture &atlas, const TextLayout &layout,
+                  float size, const Sprite &base, SpriteVector &sprites) {
+    for (const GlyphQuad &quad : layout.quads) {
+        if (quad.fallback) {
+            // four untextured edges, so the box needs no glyph in the atlas
+            const float edge = fallback_edge * size;
+            const Vec2 half = {quad.size.x * 0.5f, quad.size.y * 0.5f};
+            Sprite box = base;
+            box.size = {quad.size.x, edge};
+            box.position = {quad.position.x, quad.position.y - half.y + edge * 0.5f};
+            sprites.push_back(box);
+            box.position.y = quad.position.y + half.y - edge * 0.5f;
+            sprites.push_back(box);
+            box.size = {edge, quad.size.y};
+            box.position = {quad.position.x - half.x + edge * 0.5f, quad.position.y};
+            sprites.push_back(box);
+            box.position.x = quad.position.x + half.x - edge * 0.5f;
+            sprites.push_back(box);
+            continue;
+        }
+        Sprite glyph = base;
+        glyph.position = quad.position;
+        glyph.size = quad.size;
+        glyph.uv = quad.uv;
+        glyph.texture = &atlas;
+        glyph.shading = SpriteShading::Msdf;
+        glyph.distance_range = font.distance_range();
+        sprites.push_back(glyph);
+    }
+}
+
 Vec2 TextBatch::draw(std::string_view text, Vec2 position, float size, const Color &color,
                      std::int32_t layer) {
     if (metrics_ == nullptr || metrics_->empty()) {
@@ -373,31 +404,9 @@ Vec2 TextBatch::draw(std::string_view text, Vec2 position, float size, const Col
     Sprite base;
     base.color = color;
     base.layer = layer;
-    for (const GlyphQuad &quad : layout_.quads) {
-        if (quad.fallback) {
-            // four untextured edges, so the box needs no glyph in the atlas
-            const float edge = fallback_edge * size;
-            const Vec2 half = {quad.size.x * 0.5f, quad.size.y * 0.5f};
-            Sprite box = base;
-            box.size = {quad.size.x, edge};
-            box.position = {quad.position.x, quad.position.y - half.y + edge * 0.5f};
-            sprites_->draw(box);
-            box.position.y = quad.position.y + half.y - edge * 0.5f;
-            sprites_->draw(box);
-            box.size = {edge, quad.size.y};
-            box.position = {quad.position.x - half.x + edge * 0.5f, quad.position.y};
-            sprites_->draw(box);
-            box.position.x = quad.position.x + half.x - edge * 0.5f;
-            sprites_->draw(box);
-            continue;
-        }
-        Sprite glyph = base;
-        glyph.position = quad.position;
-        glyph.size = quad.size;
-        glyph.uv = quad.uv;
-        glyph.texture = atlas_;
-        glyph.shading = SpriteShading::Msdf;
-        glyph.distance_range = metrics_->distance_range();
+    glyphs_.clear();
+    text_sprites(*metrics_, *atlas_, layout_, size, base, glyphs_);
+    for (const Sprite &glyph : glyphs_) {
         sprites_->draw(glyph);
     }
     return layout_.size;

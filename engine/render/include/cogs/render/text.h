@@ -94,6 +94,13 @@ void layout_text(const FontMetrics &font, std::string_view text, Vec2 position, 
                  TextLayout &layout);
 Vec2 measure_text(const FontMetrics &font, std::string_view text, float size);
 
+using SpriteVector = std::vector<Sprite, StdAllocator<Sprite>>;
+
+// Appends the sprites that draw laid-out text: an MSDF glyph from `atlas` for each quad, or an
+// outlined box where the font lacks the glyph. Each starts as a copy of `base` (colour, layer).
+void text_sprites(const FontMetrics &font, const Texture &atlas, const TextLayout &layout,
+                  float size, const Sprite &base, SpriteVector &sprites);
+
 // Draws text through a SpriteBatch: each glyph is a sprite shaded as MSDF from the font's atlas,
 // so text batches with the frame's other sprites by layer and texture. Glyphs the font lacks
 // draw as an outlined box.
@@ -114,6 +121,7 @@ class TextBatch {
     const FontMetrics *metrics_ = nullptr;
     const Texture *atlas_ = nullptr;
     TextLayout layout_; // reused from draw to draw
+    SpriteVector glyphs_{StdAllocator<Sprite>(MemCategory::render)};
 };
 
 } // namespace cogs::render

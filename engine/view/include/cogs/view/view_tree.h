@@ -1,0 +1,188 @@
+#pragma once
+
+#include "cogs/assets/assets.h"
+#include "cogs/core/handle.h"
+#include "cogs/core/memory.h"
+#include "cogs/core/slot_map.h"
+#include "cogs/render/render_pass.h"
+#include "cogs/render/sprite_batch.h"
+#include "cogs/render/text.h"
+
+#include <cstddef>
+#include <cstdint>
+#include <optional>
+#include <string>
+#include <string_view>
+#include <vector>
+
+namespace cogs::view {
+
+using render::Color;
+using render::Vec2;
+
+struct NodeTag;
+using NodeHandle = Handle<NodeTag>;
+
+// The two trees a view draws: the world under the world camera, then the screen over it.
+enum class ViewRoot : std::uint8_t { World, Screen };
+
+enum class HorizontalAnchor : std::uint8_t { Left, Centre, Right };
+enum class VerticalAnchor : std::uint8_t { Top, Middle, Bottom };
+
+// A node's place relative to its parent. Rotation is radians, clockwise on screen. A child's
+// world transform is its parent's applied to its own: position scaled, rotated and offset by the
+// parent's, rotations added and scales multiplied, so a non-uniform scale never shears a
+// rotated child.
+struct Transform {
+    Vec2 position;
+    float rotation = 0.0f;
+    Vec2 scale{1.0f, 1.0f};
+};
+
+struct SpriteDrawable {
+    assets::AssetHandle<assets::Texture> texture; // null draws `tint` alone
+    Vec2 size;                                    // local units
+    Color tint{1.0, 1.0, 1.0, 1.0};               // straight alpha
+    render::UvRect uv;
+    Vec2 pivot{0.5f, 0.5f}; // the point of the sprite at the node's origin; 0,0 is the top left
+};
+
+struct TextStyle {
+    assets::AssetHandle<assets::Font> font; // nothing draws until it is Ready
+    float size = 16.0f;                     // em size, local units
+    Color color{1.0, 1.0, 1.0, 1.0};
+    HorizontalAnchor horizontal = HorizontalAnchor::Left; // which edge of the text's box sits
+    VerticalAnchor vertical = VerticalAnchor::Top;        // at the node's origin
+};
+
+// Where the world camera looks: `position` is the world point at the centre of the design area,
+// `zoom` how many design pixels a world unit covers.
+struct WorldCamera {
+    Vec2 position;
+    float zoom = 1.0f;
+};
+
+// A tree of view nodes in two roots, drawn through a SpriteBatch. Transforms and opacity
+// multiply down the tree and a hidden node hides its subtree. Layers order drawing within a root,
+// ties going to tree order (a parent before its children, children in order); the screen root
+// always draws over the world. Both roots share a design size, fitted to the window and centred.
+// A stale handle is reported (see SlotMap) and the call does nothing.
+class ViewTree {
+  public:
+    ViewTree();
+
+    NodeHandle root(ViewRoot which) const { return roots_[static_cast<std::size_t>(which)]; }
+
+    // A node appended as `parent`'s last child; null when the parent is stale.
+    NodeHandle create(NodeHandle parent);
+    // Destroys the node and its subtree; false for a root or a stale handle.
+    bool destroy(NodeHandle node);
+    // Moves the node, with its subtree, to the end of `parent`'s children. False, having logged,
+    // for a root, a stale handle, or a parent inside the node's own subtree.
+    bool set_parent(NodeHandle node, NodeHandle parent);
+
+    bool contains(NodeHandle node) const { return nodes_.contains(node); }
+    std::size_t size() const { return nodes_.size(); } // the roots included
+    NodeHandle parent(NodeHandle node) const;
+    std::vector<NodeHandle> children(NodeHandle node) const; // in order
+
+    // Setters return false for a stale handle.
+    bool set_transform(NodeHandle node, const Transform &transform);
+    bool set_position(NodeHandle node, Vec2 position);
+    bool set_rotation(NodeHandle node, float rotation);
+    bool set_scale(NodeHandle node, Vec2 scale);
+    bool set_visible(NodeHandle node, bool visible);
+    bool set_opacity(NodeHandle node, float opacity);
+    bool set_layer(NodeHandle node, std::int32_t layer);
+    bool set_sprite(NodeHandle node, const SpriteDrawable &sprite);
+    bool set_text(NodeHandle node, const TextStyle &style, std::string_view text);
+    bool clear_drawable(NodeHandle node);
+
+    std::optional<Transform> local_transform(NodeHandle node) const;
+    // Brings changed subtrees up to date first.
+    std::optional<Transform> world_transform(NodeHandle node);
+    std::optional<float> world_opacity(NodeHandle node);
+
+    // Recomputes the world transform and opacity of every changed node and its subtree.
+    void update();
+
+    void set_design_size(Vec2 size) { design_size_ = size; }
+    Vec2 design_size() const { return design_size_; }
+    void set_camera(const WorldCamera &camera) { camera_ = camera; }
+    const WorldCamera &camera() const { return camera_; }
+
+    // The camera a root draws through in a window of `window` pixels.
+    render::Camera2D camera(ViewRoot which, Vec2 window) const;
+    // A window pixel, eg a pointer, in a root's coordinates.
+    Vec2 window_to_view(ViewRoot which, Vec2 pixel, Vec2 window) const;
+
+    // Appends the root's visible drawables as sprites in draw order, their layers renumbered
+    // from `first_layer` so the batch keeps that order. A texture that is not Ready draws the
+    // placeholder.
+    void collect(ViewRoot which, const assets::Assets &assets, render::SpriteVector &sprites,
+                 std::int32_t first_layer = 0);
+    // collect() into the batch, to be flushed through camera(which, window).
+    void draw(render::SpriteBatch &batch, const assets::Assets &assets, ViewRoot which);
+    // Draws and flushes the world, then the screen over it.
+    void render(render::RenderPass &pass, render::SpriteBatch &batch, const assets::Assets &assets,
+                Vec2 window);
+
+  private:
+    using ViewString = std::basic_string<char, std::char_traits<char>, StdAllocator<char>>;
+    enum class DrawableKind : std::uint8_t { None, Sprite, Text };
+
+    struct Node {
+        NodeHandle parent;
+        NodeHandle first_child;
+        NodeHandle last_child;
+        NodeHandle previous_sibling;
+        NodeHandle next_sibling;
+        Transform local;
+        float opacity = 1.0f;
+        Transform world;
+        float world_cosine = 1.0f;
+        float world_sine = 0.0f;
+        float world_opacity = 1.0f;
+        std::uint64_t computed_pass = 0; // the update() pass that last recomputed `world`
+        std::int32_t layer = 0;
+        bool visible = true;
+        bool dirty = true; // `local` or `opacity` changed since `world` was computed
+        DrawableKind drawable = DrawableKind::None;
+        SpriteDrawable sprite;
+        TextStyle text_style;
+        ViewString text{StdAllocator<char>(MemCategory::scenes)};
+    };
+
+    // what collect() sorts: a drawable node by layer, then tree order
+    struct DrawEntry {
+        std::int32_t layer;
+        std::uint32_t sequence;
+        NodeHandle node;
+    };
+
+    Node *changed(NodeHandle node); // the node, marked dirty; null when stale
+    void unlink(Node &node);
+    void append_child(NodeHandle parent, Node &parent_node, NodeHandle child, Node &child_node);
+    // Visits `top` and its subtree in tree order; `visit(handle, node)` returns whether to visit
+    // the node's children. Iterative, so depth is not limited by the stack.
+    template <class Visit> void walk(NodeHandle top, Visit visit);
+    void add_sprite(const Node &node, const assets::Assets &assets, std::int32_t layer,
+                    render::SpriteVector &sprites) const;
+    void add_text(const Node &node, const assets::Assets &assets, std::int32_t layer,
+                  render::SpriteVector &sprites);
+    float fit_scale(Vec2 window) const;
+
+    SlotMap<Node, NodeTag> nodes_;
+    NodeHandle roots_[2];
+    Vec2 design_size_{1280.0f, 720.0f};
+    WorldCamera camera_;
+    std::uint64_t update_pass_ = 0;
+    // reused from call to call
+    std::vector<NodeHandle, StdAllocator<NodeHandle>> scratch_nodes_;
+    std::vector<DrawEntry, StdAllocator<DrawEntry>> draw_entries_;
+    render::SpriteVector sprites_;
+    render::SpriteVector glyphs_;
+    render::TextLayout layout_;
+};
+
+} // namespace cogs::view

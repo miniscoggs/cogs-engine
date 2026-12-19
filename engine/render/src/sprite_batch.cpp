@@ -70,14 +70,29 @@ bool SpriteBatch::create_pipeline(SpriteShading shading, std::string_view wgsl,
     desc.blend = BlendMode::Premultiplied;
     desc.label = label;
     shading_pipeline.pipeline = Pipeline::create(*renderer_, desc);
-    shading_pipeline.camera_group =
-        BindGroup::create(*renderer_, shading_pipeline.pipeline, 0, {{0, camera_}});
-    return shading_pipeline.camera_group.valid();
+    return shading_pipeline.pipeline.valid();
+}
+
+SpriteBatch::CameraSlot *SpriteBatch::camera_slot(std::size_t index) {
+    while (cameras_.size() <= index) {
+        CameraSlot slot;
+        slot.buffer =
+            Buffer::create(*renderer_, BufferUsage::Uniform, sizeof(Matrix4), "sprite camera");
+        for (std::size_t shading = 0; shading < slot.groups.size(); ++shading) {
+            slot.groups[shading] =
+                BindGroup::create(*renderer_, pipelines_[shading].pipeline, 0, {{0, slot.buffer}});
+            if (!slot.groups[shading].valid()) {
+                return nullptr;
+            }
+        }
+        cameras_.push_back(std::move(slot));
+    }
+    return &cameras_[index];
 }
 
 bool SpriteBatch::create(const Renderer &renderer) {
     renderer_ = &renderer; // for create_pipeline; cleared again on failure
-    camera_ = Buffer::create(renderer, BufferUsage::Uniform, sizeof(Matrix4), "sprite camera");
+    cameras_.clear();
     const bool pipelines_made =
         create_pipeline(SpriteShading::Image, cogs::shaders::sprite, "sprite") &&
         create_pipeline(SpriteShading::Msdf, cogs::shaders::text, "text");
@@ -86,9 +101,11 @@ bool SpriteBatch::create(const Renderer &renderer) {
     const std::uint8_t white_texel[4] = {255, 255, 255, 255};
     white_.write(white_texel, sizeof(white_texel));
     instances_ = Buffer();
+    instances_used_ = 0;
     bind_groups_.clear();
     flushed_frame_ = 0;
-    if (!pipelines_made || !sampler_.valid() || !white_.valid()) {
+    flushes_this_frame_ = 0;
+    if (!pipelines_made || camera_slot(0) == nullptr || !sampler_.valid() || !white_.valid()) {
         SDL_Log("cogs: sprites: could not create the sprite batch");
         renderer_ = nullptr;
         return false;
@@ -96,17 +113,20 @@ bool SpriteBatch::create(const Renderer &renderer) {
     return true;
 }
 
+// Room for `count` instances after the frame's earlier flushes. A larger buffer replaces the
+// full one and starts empty; the earlier flushes' draws keep the old one alive until submitted.
 bool SpriteBatch::reserve_instances(std::size_t count) {
-    const std::uint64_t needed = std::uint64_t{count} * sizeof(SpriteInstance);
+    const std::uint64_t needed = std::uint64_t{instances_used_ + count} * sizeof(SpriteInstance);
     if (instances_.valid() && instances_.size() >= needed) {
         return true;
     }
     std::uint64_t capacity = min_instance_capacity;
-    while (capacity < count) {
+    while (capacity < instances_used_ + count) {
         capacity *= 2;
     }
     instances_ = Buffer::create(*renderer_, BufferUsage::Vertex, capacity * sizeof(SpriteInstance),
                                 "sprite instances");
+    instances_used_ = 0;
     return instances_.valid();
 }
 
@@ -136,32 +156,42 @@ void SpriteBatch::flush(RenderPass &pass, const Camera2D &camera) {
         list_.clear();
         return;
     }
-    if (frame->frame == flushed_frame_) {
-        SDL_Log("cogs: sprites: dropped a second flush in one frame");
-        list_.clear();
-        return;
+    if (frame->frame != flushed_frame_) {
+        // a texture not drawn in the last frame may be gone, and its bind group would hold it
+        std::erase_if(bind_groups_, [this](const CachedBindGroup &entry) {
+            return entry.used_frame != flushed_frame_;
+        });
+        flushed_frame_ = frame->frame;
+        flushes_this_frame_ = 0;
+        instances_used_ = 0;
     }
-    flushed_frame_ = frame->frame;
+    CameraSlot *camera_data = camera_slot(flushes_this_frame_++);
 
     list_.sort();
     std::span<const std::uint32_t> order = list_.order();
     std::span<const Sprite> sprites = list_.sprites();
+    if (order.empty()) {
+        list_.clear();
+        return;
+    }
     auto *instances = list_.arena().allocate_array<SpriteInstance>(order.size());
-    if (!order.empty() && (instances == nullptr || !reserve_instances(order.size()))) {
-        SDL_Log("cogs: sprites: out of memory, drew nothing this frame");
+    if (camera_data == nullptr || instances == nullptr || !reserve_instances(order.size())) {
+        SDL_Log("cogs: sprites: out of memory, dropped a flush");
         list_.clear();
         return;
     }
     for (std::size_t position = 0; position < order.size(); ++position) {
         instances[position] = to_instance(sprites[order[position]]);
     }
-    if (!order.empty()) {
-        const Matrix4 view_projection = camera.view_projection();
-        camera_.write(view_projection.data(), sizeof(view_projection));
-        instances_.write(instances, order.size() * sizeof(SpriteInstance));
-        pass.set_vertex_buffer(0, instances_);
-    }
-    const ShadingPipeline *bound = nullptr;
+    const Matrix4 view_projection = camera.view_projection();
+    camera_data->buffer.write(view_projection.data(), sizeof(view_projection));
+    const auto base = static_cast<std::uint32_t>(instances_used_);
+    instances_.write(instances, order.size() * sizeof(SpriteInstance),
+                     std::uint64_t{base} * sizeof(SpriteInstance));
+    instances_used_ += order.size();
+    pass.set_vertex_buffer(0, instances_);
+
+    std::size_t bound = pipelines_.size(); // none yet
     for (const SpriteRun &run : list_.runs()) {
         const bool textured = run.texture != nullptr && run.texture->valid();
         const BindGroup *bind_group =
@@ -169,19 +199,16 @@ void SpriteBatch::flush(RenderPass &pass, const Camera2D &camera) {
         if (bind_group == nullptr) {
             continue;
         }
-        if (bound != &pipeline(run.shading)) {
-            bound = &pipeline(run.shading);
-            pass.set_pipeline(bound->pipeline);
-            pass.set_bind_group(0, bound->camera_group);
+        const auto shading = static_cast<std::size_t>(run.shading);
+        if (bound != shading) {
+            bound = shading;
+            pass.set_pipeline(pipelines_[shading].pipeline);
+            pass.set_bind_group(0, camera_data->groups[shading]);
         }
         pass.set_bind_group(1, *bind_group);
-        pass.draw(6, run.count, 0, run.first); // first_instance indexes the instance buffer
+        pass.draw(6, run.count, 0, base + run.first); // first_instance indexes the instance buffer
         frame->stats.sprites += run.count;
     }
-    // a texture not drawn this frame may be gone by the next, and its bind group would hold it
-    std::erase_if(bind_groups_, [this](const CachedBindGroup &entry) {
-        return entry.used_frame != flushed_frame_;
-    });
     list_.clear();
 }
 

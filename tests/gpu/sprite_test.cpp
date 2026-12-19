@@ -145,20 +145,32 @@ TEST_CASE("1,000 sprites over two textures on one layer take two draw calls") {
     cogs::test::check_no_device_errors(scene.renderer);
 }
 
-TEST_CASE("a second flush in one frame is dropped and the next frame draws again") {
+TEST_CASE("each flush in a frame draws through its own camera, over the ones before it") {
     SpriteScene scene;
+    cogs::render::Camera2D shifted = scene.camera;
+    shifted.position = {half_target + 16.0f, half_target}; // the same world point, 16 pixels left
     REQUIRE(scene.renderer.begin_frame());
-    scene.batch.draw(square(half_target, half_target, 8, red, 0));
+    scene.batch.draw(square(half_target, half_target, 8, red, 5));
     scene.batch.flush(scene.renderer.pass(), scene.camera);
     scene.batch.draw(square(half_target, half_target, 8, blue, 0));
+    scene.batch.draw(square(half_target + 16.0f, half_target, 8, blue, 0));
+    scene.batch.flush(scene.renderer.pass(), shifted);
+    for (int index = 0; index < 100; ++index) { // more than the instance buffer has room for
+        scene.batch.draw(square(static_cast<float>(index % 8) * 2.0f + 1.0f, 63.0f, 2, red, 0));
+    }
     scene.batch.flush(scene.renderer.pass(), scene.camera);
     scene.renderer.end_frame();
-    CHECK(scene.renderer.frame_stats().draw_calls == 1);
-    cogs::test::check_pixel(scene.renderer.capture(), 32, 32, red);
+    CHECK(scene.renderer.frame_stats().draw_calls == 3);
+    CHECK(scene.renderer.frame_stats().sprites == 103);
+    const cogs::render::Image image = scene.renderer.capture();
+    cogs::test::check_pixel(image, 32, 32, blue); // the second flush's sprite moved onto the first
+    cogs::test::check_pixel(image, 16, 32, blue);
+    cogs::test::check_pixel(image, 1, 63, red);
 
-    cogs::render::Image image = scene.draw([](cogs::render::SpriteBatch &batch) {
-        batch.draw(square(half_target, half_target, 8, blue, 0));
+    const cogs::render::Image next = scene.draw([](cogs::render::SpriteBatch &batch) {
+        batch.draw(square(half_target, half_target, 8, red, 0));
     });
-    cogs::test::check_pixel(image, 32, 32, blue);
+    cogs::test::check_pixel(next, 32, 32, red);
+    cogs::test::check_pixel(next, 16, 32, clear_color);
     cogs::test::check_no_device_errors(scene.renderer);
 }

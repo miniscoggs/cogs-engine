@@ -110,7 +110,8 @@ class SpriteList {
 
 // Draws a frame's sprites in as few instanced draws as their layers, textures and shading allow,
 // through shaders/sprite.wgsl (Image) or shaders/text.wgsl (Msdf) with premultiplied-alpha
-// blending. Collect with draw(), then flush() once per frame inside the renderer's frame.
+// blending. Collect with draw(), then flush() inside the renderer's frame, as often as there are
+// cameras to draw through.
 class SpriteBatch {
   public:
     explicit SpriteBatch(FrameArena &arena) : list_(arena) {}
@@ -122,9 +123,8 @@ class SpriteBatch {
     void draw(const Sprite &sprite) { list_.add(sprite); }
     std::size_t size() const { return list_.size(); }
 
-    // Draws everything since the last flush through camera, then empties the batch. A second
-    // flush in one frame would overwrite the first's buffers before they are used, so it is
-    // logged and dropped.
+    // Draws everything since the last flush through camera, then empties the batch. Each flush
+    // in a frame draws over the ones before it, with its own camera and instance data.
     void flush(RenderPass &pass, const Camera2D &camera);
 
   private:
@@ -135,11 +135,16 @@ class SpriteBatch {
         std::uint64_t used_frame = 0;
     };
 
-    // a pipeline per SpriteShading, each with its own camera bind group
     struct ShadingPipeline {
         Shader shader;
         Pipeline pipeline;
-        BindGroup camera_group;
+    };
+
+    // one flush's camera: queue writes all land before the frame is submitted, so each flush in
+    // a frame needs a buffer of its own
+    struct CameraSlot {
+        Buffer buffer;
+        std::array<BindGroup, 2> groups; // per SpriteShading
     };
 
     bool create_pipeline(SpriteShading shading, std::string_view wgsl, std::string_view label);
@@ -148,17 +153,20 @@ class SpriteBatch {
     }
     const BindGroup *texture_bind_group(const Texture &texture, SpriteShading shading,
                                         std::uint64_t frame);
+    CameraSlot *camera_slot(std::size_t index);
     bool reserve_instances(std::size_t count);
 
     SpriteList list_;
     const Renderer *renderer_ = nullptr;
     std::array<ShadingPipeline, 2> pipelines_;
-    Buffer camera_;
+    std::vector<CameraSlot> cameras_; // one per flush of the busiest frame so far
     Sampler sampler_;
     Texture white_; // what a sprite without a texture samples
     Buffer instances_;
+    std::size_t instances_used_ = 0; // by this frame's earlier flushes, which later ones follow
     std::vector<CachedBindGroup> bind_groups_; // per texture, kept while used every frame
     std::uint64_t flushed_frame_ = 0;
+    std::size_t flushes_this_frame_ = 0;
 };
 
 } // namespace cogs::render

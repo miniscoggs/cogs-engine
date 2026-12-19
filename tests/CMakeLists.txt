@@ -11,14 +11,14 @@ add_executable(cogs_tests main.cpp assets/assets_test.cpp assets/vfs_test.cpp au
     core/app_config_test.cpp core/asset_id_test.cpp core/input_script_test.cpp
     core/memory_test.cpp core/slot_map_test.cpp core/time_test.cpp core/version_test.cpp
     input/input_test.cpp render/sprite_batch_test.cpp render/text_layout_test.cpp
-    script/script_host_test.cpp script/source_map_test.cpp)
+    script/script_host_test.cpp script/source_map_test.cpp view/view_tree_test.cpp)
 if(NOT EMSCRIPTEN)
     # plays through SDL's dummy driver, which needs a thread; Node has neither that nor a browser's
     # audio, so web runs only the decode tests
     target_sources(cogs_tests PRIVATE audio/voice_test.cpp)
 endif()
 target_link_libraries(cogs_tests PRIVATE cogs_core cogs_assets cogs_audio cogs_input cogs_render
-    cogs_script_private doctest::doctest)
+    cogs_script_private cogs_view doctest::doctest)
 cogs_target_warnings(cogs_tests)
 
 # files the tests read through the VFS, the fixtures and the project's generated assets: where
