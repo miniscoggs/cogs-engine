@@ -5,6 +5,8 @@
 import { GameHost } from "../game";
 import type { GameFailure, GameStampedEvent } from "../game";
 import type { Game, GameAction } from "../rules";
+import { SceneDirector } from "../scenes/director";
+import type { Scene } from "../scenes/scene";
 import { finishTweens } from "../view/tween";
 
 /** An input or window event, valid only during the call it is passed to. */
@@ -58,11 +60,20 @@ interface AppConfig<State, Action extends GameAction, Event, Observation, Player
     gameEvent?: (this: void, app: AppGame<State, Action, Event, Observation, Player>, event: GameStampedEvent<Event>) => void;
     /** Called once a frame, after the ticks. */
     frame?: (this: void, app: AppGame<State, Action, Event, Observation, Player>, frame: AppFrame) => void;
+    /** The game's scenes, which the controller names by id. */
+    scenes?: readonly Scene<State, Action, Event>[];
+    /**
+     * The scene ids wanted now, from the bottom of the stack up, worked out from the app's state.
+     * Called after start, every dispatch and every frame; the stack follows by the smallest change.
+     */
+    controller?: (this: void, app: AppGame<State, Action, Event, Observation, Player>) => readonly string[];
 }
 
 /** A running game, as startGame returns it and hands to every hook. */
 class AppGame<State, Action extends GameAction, Event, Observation, Player> {
     readonly host: GameHost<State, Action, Event, Observation, Player>;
+    /** The scene director, when the config gave scenes and a controller. */
+    readonly scenes: SceneDirector<State, Action, Event> | undefined;
     private readonly config: AppConfig<State, Action, Event, Observation, Player>;
 
     /**
@@ -74,6 +85,17 @@ class AppGame<State, Action extends GameAction, Event, Observation, Player> {
     constructor(config: AppConfig<State, Action, Event, Observation, Player>, seed: number) {
         this.config = config;
         this.host = new GameHost(config.game, seed);
+        const controller = config.controller;
+        this.scenes =
+            config.scenes === undefined || controller === undefined
+                ? undefined
+                : new SceneDirector({
+                      scenes: config.scenes,
+                      controller: () => controller(this),
+                      state: () => this.host.state,
+                      dispatch: (action) => this.dispatch(action),
+                      designSize: config.designSize,
+                  });
     }
 
     /** The rules' state; read it, never change it. */
@@ -95,6 +117,7 @@ class AppGame<State, Action extends GameAction, Event, Observation, Player> {
             return false;
         }
         this.deliver(result.events);
+        this.scenes?.reconcile();
         return true;
     }
 
@@ -104,7 +127,7 @@ class AppGame<State, Action extends GameAction, Event, Observation, Player> {
     }
 
     /**
-     * Runs one frame: input, finished tweens, ticks, then the frame hook.
+     * Runs one frame: input, finished tweens, ticks, the frame hook, then the scenes.
      *
      * @param batch - The engine's frame batch.
      */
@@ -112,9 +135,13 @@ class AppGame<State, Action extends GameAction, Event, Observation, Player> {
         const inputHook = this.config.input;
         for (let index = 0; index < batch.eventCount; index++) {
             const event = batch.events[index];
-            if (inputHook !== undefined && event !== undefined) {
+            if (event === undefined) {
+                continue;
+            }
+            if (inputHook !== undefined) {
                 cogs_native.guard("input", inputHook, this, event as AppInputEvent);
             }
+            this.scenes?.input(event);
         }
         finishTweens(batch);
         if (this.host.realTime) {
@@ -127,24 +154,26 @@ class AppGame<State, Action extends GameAction, Event, Observation, Player> {
                 }
             }
         }
+        const frame: AppFrame = { ticks: batch.ticks, alpha: batch.alpha, delta: batch.delta };
         const frameHook = this.config.frame;
         if (frameHook !== undefined) {
-            cogs_native.guard("frame", frameHook, this, { ticks: batch.ticks, alpha: batch.alpha, delta: batch.delta });
+            cogs_native.guard("frame", frameHook, this, frame);
         }
+        this.scenes?.frame(frame);
     }
 
     /**
-     * Hands stamped events to the gameEvent hook, each protected.
+     * Hands stamped events to the gameEvent hook and the scenes, each protected.
      *
      * @param events - The events, in order.
      */
     private deliver(events: GameStampedEvent<Event>[]): void {
         const hook = this.config.gameEvent;
-        if (hook === undefined) {
-            return;
-        }
         for (const event of events) {
-            cogs_native.guard("game event", hook, this, event);
+            if (hook !== undefined) {
+                cogs_native.guard("game event", hook, this, event);
+            }
+            this.scenes?.gameEvent(event.event);
         }
     }
 }
@@ -199,6 +228,7 @@ function startGame<State, Action extends GameAction, Event, Observation, Player>
     if (start !== undefined) {
         cogs_native.guard("start", start, app);
     }
+    app.scenes?.reconcile();
     return app;
 }
 

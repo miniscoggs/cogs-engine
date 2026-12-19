@@ -78,6 +78,7 @@ struct RuntimeState {
 
     std::vector<std::string> scene_stack;
     bool quit_requested = false;
+    bool collect_full_requested = false; // a full collection replaces this frame's step
     std::unordered_set<std::string> reported_functions; // lenient handles log once per function
 };
 

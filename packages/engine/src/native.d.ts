@@ -223,6 +223,8 @@ declare namespace cogs_native {
     function app_set_camera(x: number, y: number, zoom: number): void;
     /** Quits with success after this frame. */
     function app_quit(): void;
+    /** Runs a full garbage collection at the end of this frame, in place of its budgeted step. */
+    function app_collect_garbage(): void;
 
     // debug
 

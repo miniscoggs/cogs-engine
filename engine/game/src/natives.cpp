@@ -744,6 +744,12 @@ int app_quit(lua_State *state) {
     return 0;
 }
 
+// app_collect_garbage(): a full garbage collection at the end of this frame, in place of its step
+int app_collect_garbage(lua_State *state) {
+    runtime(state).collect_full_requested = true;
+    return 0;
+}
+
 // ---- debug
 
 // debug_scene_stack(names): the scene ids from the bottom of the stack up, for the exit report
@@ -823,6 +829,7 @@ constexpr luaL_Reg natives[] = {
     {"app_start", app_start},
     {"app_set_camera", app_set_camera},
     {"app_quit", app_quit},
+    {"app_collect_garbage", app_collect_garbage},
     {"debug_scene_stack", debug_scene_stack},
     {"debug_node_count", debug_node_count},
     {"debug_error_count", debug_error_count},

@@ -44,6 +44,18 @@ export type {
     ViewTweenTarget,
     ViewVec2,
 } from "./view";
+export { definePrefab, defineScene, SceneContext, SceneDirector, SceneTask } from "./scenes";
+export type {
+    Prefab,
+    PrefabResult,
+    Scene,
+    SceneAssetHandles,
+    SceneAssetSpec,
+    SceneDefinition,
+    SceneTaskBody,
+    SceneTransition,
+    SceneWait,
+} from "./scenes";
 export {
     checkPlain,
     clonePlain,

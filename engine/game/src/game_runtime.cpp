@@ -294,7 +294,12 @@ FrameReport GameRuntime::frame(std::uint64_t real_delta_ns) {
         report.called = true;
     }
     impl.events.clear();
-    impl.script.collect_step(impl.options.collect_budget_ns);
+    if (impl.collect_full_requested) {
+        impl.collect_full_requested = false;
+        impl.script.collect_full();
+    } else {
+        impl.script.collect_step(impl.options.collect_budget_ns);
+    }
     return report;
 }
 
