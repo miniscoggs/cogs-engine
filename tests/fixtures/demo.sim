@@ -12,3 +12,21 @@
 300 confirm
 # move once more after resuming
 330 right
+# play on to a game over, then start again: a confirm does nothing until the game is over
+420 confirm
+480 confirm
+540 confirm
+600 confirm
+660 confirm
+720 confirm
+780 confirm
+840 confirm
+900 confirm
+960 confirm
+1020 confirm
+1080 confirm
+1140 confirm
+1200 confirm
+1260 confirm
+1320 confirm
+1380 confirm

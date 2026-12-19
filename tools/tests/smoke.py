@@ -12,11 +12,13 @@ build/f1_smoke.png and build/f1_smoke.log. Fails unless it exits 0 having played
 the scripted confirm, applied the scripted pointer press, drawn in at most the gate's draw calls
 with no GPU errors, and written the capture.
 
-demo: the demo three times playing tests/fixtures/demo.sim, which skips the splash, moves, pauses
-for 120 frames and resumes. Each run stops at a different frame and writes its last frame and
-output as build/demo_<shot>.png and .log: on the splash, during the pause, and back in gameplay.
-Each must exit 0 with no script or GPU errors and the expected scene stack; no tick may run on a
-paused frame, and the gameplay run must have spent the pause paused.
+demo: the demo four times playing tests/fixtures/demo.sim, which skips the splash, moves, pauses
+for 120 frames, resumes, then presses confirm once a second, which starts a new game whenever one
+is over. Each run stops at a different frame and writes its last frame and output as
+build/demo_<shot>.png and .log: on the splash, during the pause, back in gameplay, and after a
+game over and a restart. Each must exit 0 with no script or GPU errors and the expected scene
+stack; no tick may run on a paused frame, the gameplay run must have spent the pause paused, and
+the restart run must have logged a game over and then a new game.
 """
 
 import argparse
@@ -56,7 +58,12 @@ DEMO_SHOTS = {
     "splash": (25, ["splash"]),
     "pause": (260, ["gameplay", "pause"]),
     "gameplay": (360, ["gameplay"]),
+    # 17 s of play after the pause: a catcher left in one lane misses 3 cogs well within that
+    "restart": (1440, ["gameplay"]),
 }
+# what the demo logs when a round ends and when the next begins
+DEMO_GAME_OVER_TEXT = "cog catcher: game over"
+DEMO_NEW_GAME_TEXT = "cog catcher: new game"
 
 
 def run_app(label, command, capture, log):
@@ -125,7 +132,7 @@ def demo_binary(preset):
     return demo_dir / ("demo.exe" if IS_WINDOWS else "demo")
 
 
-def check_demo_summary(shot, summary, frames, scenes):
+def check_demo_run(shot, output, summary, frames, scenes):
     failures = []
     if summary.get("frames") != frames:
         failures.append(f"ran {summary.get('frames')} frames, expected {frames}")
@@ -147,6 +154,12 @@ def check_demo_summary(shot, summary, frames, scenes):
         if summary.get("paused_frames", 0) < least:
             failures.append(f"was paused {summary.get('paused_frames')} frames, expected at "
                             f"least {least}")
+    if shot == "restart":
+        game_over = output.find(DEMO_GAME_OVER_TEXT)
+        if game_over < 0:
+            failures.append("never reached a game over")
+        elif DEMO_NEW_GAME_TEXT not in output[game_over:]:
+            failures.append("did not start a new game after its game over")
     if failures:
         raise ToolError(f"demo {shot}: " + "; ".join(failures))
 
@@ -158,8 +171,9 @@ def smoke_demo(preset):
         log = REPO_ROOT / "build" / f"demo_{shot}.log"
         command = [str(demo_binary(preset)), "--frames", str(frames), "--exit", "--software",
                    "--capture", str(capture), "--simulate", str(DEMO_SCRIPT)]
-        summary = run_summary(label, run_app(label, command, capture, log))
-        check_demo_summary(shot, summary, frames, scenes)
+        output = run_app(label, command, capture, log)
+        summary = run_summary(label, output)
+        check_demo_run(shot, output, summary, frames, scenes)
         check_png(label, capture)
         print(f"== {label}: ok, {json.dumps(summary)}", flush=True)
 

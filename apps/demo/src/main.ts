@@ -1,6 +1,6 @@
 // Cog Catcher's entry: starts the game with its scenes, the app's screens and its key bindings.
 
-import { startGame } from "@cogs/engine";
+import { log, startGame } from "@cogs/engine";
 
 import { DEMO_ACTIONS, screens, startScreens } from "./control";
 import { cogCatcherGame } from "./rules/cog_catcher";
@@ -14,5 +14,13 @@ startGame({
     game: cogCatcherGame,
     scenes: [splash, gameplay, pause],
     start: (app) => startScreens(app.host.ticks > 0),
+    // a scripted run's output shows the rounds it played
+    gameEvent: (_app, stamped) => {
+        if (stamped.event.type === "gameOver") {
+            log(`cog catcher: game over, score ${tostring(stamped.event.score)}`);
+        } else if (stamped.event.type === "gameRestarted") {
+            log("cog catcher: new game");
+        }
+    },
     controller: () => sceneStack(screens),
 });
