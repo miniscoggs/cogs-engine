@@ -1,4 +1,5 @@
 #include "cogs/assets/assets.h"
+#include "cogs/core/slot_map.h"
 
 #include <SDL3/SDL_log.h>
 #include <SDL3/SDL_timer.h>
@@ -379,4 +380,123 @@ TEST_CASE("each kind loads its own file when another kind's file shares the id")
     CHECK(fixture.assets.state(click) == AssetState::Ready);
     CHECK(fixture.assets.state(font) == AssetState::Failed);
     CHECK(fixture.assets.error(font).find("wav or ogg") != std::string_view::npos);
+}
+
+namespace {
+
+// Counts stale-handle reports for the life of one test instead of logging them.
+class StaleScopeCapture {
+  public:
+    StaleScopeCapture() { previous_ = cogs::set_stale_handle_reporter(record); }
+    ~StaleScopeCapture() { cogs::set_stale_handle_reporter(previous_); }
+    StaleScopeCapture(const StaleScopeCapture &) = delete;
+    StaleScopeCapture &operator=(const StaleScopeCapture &) = delete;
+
+    static inline int count = 0;
+
+  private:
+    static void record(const cogs::StaleHandleReport &) { ++count; }
+
+    cogs::StaleHandleReporter previous_;
+};
+
+} // namespace
+
+TEST_CASE("created scopes hold assets like the fixed ones, and releasing one ends it") {
+    Fixture fixture;
+    StaleScopeCapture capture;
+    StaleScopeCapture::count = 0;
+    const AssetScope outgoing = fixture.assets.create_scope();
+    const AssetScope incoming = fixture.assets.create_scope();
+    CHECK(outgoing != incoming);
+    CHECK(outgoing != AssetScope::Global);
+    CHECK(outgoing != AssetScope::Scene);
+    CHECK(fixture.assets.has_scope(outgoing));
+
+    // a crossfade: both scenes hold the cog, only the outgoing one the background
+    AssetHandle<Texture> shared = fixture.assets.load<Texture>("sprites/cog"_asset, outgoing);
+    AssetHandle<Texture> only_outgoing =
+        fixture.assets.load<Texture>("sprites/background"_asset, outgoing);
+    CHECK(fixture.assets.load<Texture>("sprites/cog"_asset, incoming) == shared);
+    CHECK(fixture.assets.reference_count(shared, outgoing) == 1);
+    CHECK(fixture.assets.reference_count(shared, incoming) == 1);
+    CHECK(fixture.assets.reference_count(shared, AssetScope::Scene) == 0);
+    REQUIRE(fixture.pump_until_loaded());
+    const int uploads = fixture.loader.upload_count;
+
+    CHECK(fixture.assets.release_scope(outgoing));
+    CHECK_FALSE(fixture.assets.has_scope(outgoing));
+    CHECK(fixture.assets.state(only_outgoing) == AssetState::Unloaded);
+    CHECK(fixture.assets.state(shared) == AssetState::Ready); // kept, not read again
+    CHECK(fixture.assets.reference_count(shared, incoming) == 1);
+    fixture.assets.pump();
+    CHECK(fixture.loader.upload_count == uploads);
+    CHECK(StaleScopeCapture::count == 0);
+
+    // the released scope is stale: nothing loads into it and it cannot be released twice
+    CHECK(fixture.assets.load<Texture>("sprites/cog"_asset, outgoing).is_null());
+    CHECK(fixture.assets.load<Font>("fonts/inter"_asset, outgoing).is_null());
+    CHECK_FALSE(fixture.assets.release_scope(outgoing));
+    CHECK(fixture.assets.progress(outgoing).total == 0);
+    CHECK(fixture.assets.reference_count(shared, outgoing) == 0);
+    CHECK(StaleScopeCapture::count > 0);
+    CHECK(fixture.assets.loaded_count() == 1);
+
+    CHECK(fixture.assets.release_scope(incoming));
+    CHECK(fixture.assets.loaded_count() == 0);
+}
+
+TEST_CASE("releasing a scope while another still loads the same asset keeps that load going") {
+    for (const AssetsOptions &options : worker_setups) {
+        CAPTURE(options.worker_count);
+        Fixture fixture(options);
+        const AssetScope first = fixture.assets.create_scope();
+        const AssetScope second = fixture.assets.create_scope();
+        AssetHandle<Texture> handle = fixture.assets.load<Texture>("sprites/cog"_asset, first);
+        fixture.assets.load<Texture>("sprites/cog"_asset, second);
+        fixture.assets.release_scope(first);
+        CHECK(fixture.assets.state(handle) == AssetState::Loading);
+        REQUIRE(fixture.pump_until_loaded());
+        CHECK(fixture.assets.state(handle) == AssetState::Ready);
+        CHECK(fixture.loader.upload_count == 2); // the placeholder and one cog
+    }
+}
+
+TEST_CASE("a scope's progress counts its assets as they become ready or fail") {
+    Fixture fixture;
+    const AssetScope scope = fixture.assets.create_scope();
+    CHECK(fixture.assets.progress(scope).total == 0);
+    CHECK(fixture.assets.progress(scope).settled());
+
+    fixture.assets.load<Texture>("sprites/cog"_asset, scope);
+    fixture.assets.load<Texture>("sprites/cog"_asset, scope); // counted once
+    fixture.assets.load<Texture>("sprites/missing"_asset, scope);
+    fixture.assets.load<Font>("fonts/inter"_asset, scope); // the font and its atlas
+    fixture.assets.load<Texture>("sprites/background"_asset, AssetScope::Global); // not in it
+    cogs::assets::ScopeProgress loading = fixture.assets.progress(scope);
+    CHECK(loading.total == 4);
+    CHECK(loading.loading == 4);
+    CHECK_FALSE(loading.settled());
+
+    REQUIRE(fixture.pump_until_loaded());
+    cogs::assets::ScopeProgress settled = fixture.assets.progress(scope);
+    CHECK(settled.total == 4);
+    CHECK(settled.ready == 3);
+    CHECK(settled.failed == 1);
+    CHECK(settled.loading == 0);
+    CHECK(settled.settled());
+}
+
+TEST_CASE("the fixed scopes stay usable after release, and do not count as created") {
+    Fixture fixture;
+    CHECK(fixture.assets.has_scope(AssetScope::Global));
+    CHECK(fixture.assets.has_scope(AssetScope::Scene));
+    CHECK_FALSE(fixture.assets.has_scope(AssetScope()));
+    fixture.assets.load<Texture>("sprites/cog"_asset, AssetScope::Scene);
+    CHECK(fixture.assets.release_scope(AssetScope::Scene));
+    CHECK(fixture.assets.has_scope(AssetScope::Scene));
+    AssetHandle<Texture> again =
+        fixture.assets.load<Texture>("sprites/cog"_asset, AssetScope::Scene);
+    CHECK_FALSE(again.is_null());
+    CHECK(fixture.assets.progress(AssetScope::Scene).total == 1);
 }

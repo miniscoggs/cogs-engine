@@ -9,6 +9,7 @@
 #include <SDL3/SDL_video.h>
 
 #include <string_view>
+#include <utility>
 
 namespace cogs {
 
@@ -71,7 +72,11 @@ void App::iterate() {
     frame_arena_.reset();
     update_pointer_space();
     last_step_ = stepper_.advance(clock_.lap_ns());
-    if (last_step_.ticks > 0) { // a frame with no tick keeps collecting for the next one
+    if (config_.input_every_frame) {
+        input_.end_frame(input_frame_);
+        frame(last_step_.frame_ns);
+        input_frame_.clear_edges();
+    } else if (last_step_.ticks > 0) { // a frame with no tick keeps collecting for the next one
         input_.end_frame(input_frame_);
     }
     for (std::uint32_t tick_index = 0; tick_index < last_step_.ticks; ++tick_index) {
@@ -79,6 +84,11 @@ void App::iterate() {
         input_frame_.clear_edges();
     }
     render(last_step_.alpha);
+}
+
+void App::set_action_map(input::ActionMap map) {
+    input_.set_action_map(std::move(map));
+    input_frame_ = input::InputFrame();
 }
 
 void App::update_pointer_space() {
@@ -125,13 +135,14 @@ SDL_AppResult AppHost::init(void **appstate, AppFactory make_app, int argc, char
         return SDL_APP_FAILURE;
     }
 
-    if (!config.command_line.simulate_path.empty() &&
-        !load_input_script(*state, config.command_line.simulate_path)) {
-        return SDL_APP_FAILURE;
-    }
     hosted_app.update_pointer_space(); // for events that arrive before the first frame
     state->app_init_called = true;
     AppResult result = hosted_app.init();
+    // checked against the actions init() left, as a scripted game binds its own there
+    if (result == AppResult::Continue && !config.command_line.simulate_path.empty() &&
+        !load_input_script(*state, config.command_line.simulate_path)) {
+        return SDL_APP_FAILURE;
+    }
     hosted_app.clock_.reset(); // so the first frame's delta does not include start-up
     return to_sdl(result);
 }

@@ -1,5 +1,5 @@
-add_library(cogs_core STATIC src/app.cpp src/arena.cpp src/command_line.cpp src/input_script.cpp
-    src/memory.cpp src/slot_map.cpp src/time.cpp src/version.cpp)
+add_library(cogs_core STATIC src/app.cpp src/arena.cpp src/command_line.cpp src/game_clock.cpp
+    src/input_script.cpp src/memory.cpp src/slot_map.cpp src/time.cpp src/version.cpp)
 target_include_directories(cogs_core PUBLIC include)
 # public because app_main.h, included by every executable, includes SDL's headers, and app.h
 # hands apps an input frame

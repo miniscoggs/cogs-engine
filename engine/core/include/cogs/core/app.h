@@ -42,7 +42,10 @@ struct AppConfig {
     std::uint32_t max_ticks_per_frame = 8;                // catch-up cap; a longer stall drops time
     std::size_t frame_arena_bytes = std::size_t{1} << 20; // more falls back to the heap, counted
     input::ActionMap actions = input::default_action_map(); // ids via App::action_map()
-    CommandLine command_line;                               // filled in by the host before init()
+    // Close the input batch every frame and hand it to App::frame(), not only on frames that tick,
+    // eg for a game that keeps its own clock and reads input while paused.
+    bool input_every_frame = false;
+    CommandLine command_line; // filled in by the host before init()
 };
 
 enum class AppResult { Continue, Success, Failure };
@@ -51,6 +54,8 @@ enum class AppResult { Continue, Success, Failure };
 // The host creates the window from config() before init() and destroys it after quit().
 // Each frame resets frame_arena(), runs tick() zero or more times at the fixed rate, then
 // render(alpha) once. Input since the last tick arrives as one batch, input(), seen by one tick.
+// With AppConfig::input_every_frame the batch closes every frame instead and frame() sees it,
+// before any tick; ticks then see held states only.
 class App {
   public:
     explicit App(AppConfig config)
@@ -64,6 +69,9 @@ class App {
     // The default quits when the platform asks to, eg the last window closing.
     virtual AppResult event(const SDL_Event &event);
     virtual void tick() {} // advance the simulation by tick_seconds(), reading input()
+    // Only with AppConfig::input_every_frame: once a frame, before the ticks, with this frame's
+    // input() and its unscaled real time.
+    virtual void frame(std::uint64_t /*real_delta_ns*/) {}
     // alpha in [0, 1) is how far real time is past the last tick, for interpolating the view
     virtual void render(double /*alpha*/) {}
     virtual void quit() {}
@@ -78,6 +86,9 @@ class App {
     // frame sees; later ticks and render() see held states only.
     const input::InputFrame &input() const { return input_frame_; }
     const input::ActionMap &action_map() const { return input_.action_map(); } // from config()
+    // Replaces the actions, eg once a script has bound its own; held actions release, without
+    // edges, and input() is empty until the next batch closes.
+    void set_action_map(input::ActionMap map);
     void request_quit() { quit_requested_ = true; } // the host quits with success after this frame
 
   private:

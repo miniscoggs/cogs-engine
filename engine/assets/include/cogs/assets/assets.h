@@ -16,9 +16,40 @@
 
 namespace cogs::assets {
 
-// Who holds an asset. An asset stays loaded while any scope holds a reference to it.
-enum class AssetScope : std::uint8_t { Global, Scene };
-inline constexpr std::size_t asset_scope_count = 2;
+struct AssetScopeTag;
+
+// Who holds an asset. An asset stays loaded while any scope holds a reference to it. Global and
+// Scene always exist; more come from Assets::create_scope, eg one per scene while two crossfade.
+class AssetScope {
+  public:
+    static const AssetScope Global;
+    static const AssetScope Scene;
+
+    constexpr AssetScope() = default; // null: no scope
+    constexpr explicit AssetScope(Handle<AssetScopeTag> handle) : handle_(handle) {}
+
+    constexpr Handle<AssetScopeTag> handle() const { return handle_; }
+    constexpr bool is_null() const { return handle_.is_null(); }
+    friend constexpr bool operator==(AssetScope, AssetScope) = default;
+
+  private:
+    Handle<AssetScopeTag> handle_;
+};
+
+// the first two slots of every Assets' scope pool, never released for good
+inline constexpr AssetScope AssetScope::Global{Handle<AssetScopeTag>::from_parts(0, 1)};
+inline constexpr AssetScope AssetScope::Scene{Handle<AssetScopeTag>::from_parts(1, 1)};
+
+// How far a scope's loads have got, counting each asset it holds once; a font's atlas counts as
+// an asset of its own.
+struct ScopeProgress {
+    std::size_t total = 0;
+    std::size_t ready = 0;
+    std::size_t failed = 0;
+    std::size_t loading = 0;
+
+    bool settled() const { return loading == 0; } // everything Ready or Failed
+};
 
 enum class AssetState {
     Loading, // reading, decoding or waiting to upload; the placeholder stands in
@@ -104,13 +135,21 @@ class Assets {
     Assets &operator=(const Assets &) = delete;
 
     // Adds one reference in `scope` and returns at once; an asset already loaded or loading is
-    // shared, not read again. Textures are read from the id's .png file; fonts from its .json
-    // and .png, and are Ready once both are (the JSON is parsed in pump()); sounds from its .wav
-    // or .ogg, decoded like images and Ready with no upload.
+    // shared, not read again. A null handle, having logged, when the scope was released. Textures
+    // are read from the id's .png file; fonts from its .json and .png, and are Ready once both are
+    // (the JSON is parsed in pump()); sounds from its .wav or .ogg, decoded like images and Ready
+    // with no upload.
     template <typename T> AssetHandle<T> load(AssetId id, AssetScope scope);
 
-    // Drops every reference `scope` holds and unloads the assets no scope holds any more.
-    void release_scope(AssetScope scope);
+    // A new, empty scope, held until release_scope().
+    AssetScope create_scope();
+    // Drops every reference `scope` holds and unloads the assets no scope holds any more; an
+    // asset another scope holds stays as it is, loaded or loading. Global and Scene stay usable,
+    // empty; any other scope is gone and its handle stale. False, having reported, when stale.
+    bool release_scope(AssetScope scope);
+    bool has_scope(AssetScope scope) const;
+    // Zeros, having reported, for a stale scope.
+    ScopeProgress progress(AssetScope scope) const;
 
     // Pumps the Vfs, then moves loads on: read files go to decoding, decoded images upload.
     void pump();

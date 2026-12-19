@@ -239,6 +239,15 @@ bool ViewTree::set_text(NodeHandle node, const TextStyle &style, std::string_vie
     return found != nullptr;
 }
 
+bool ViewTree::set_tint(NodeHandle node, Color tint) {
+    Node *found = nodes_.get(node);
+    if (found != nullptr) {
+        (found->drawable == DrawableKind::Text ? found->text_style.color : found->sprite.tint) =
+            tint;
+    }
+    return found != nullptr;
+}
+
 bool ViewTree::clear_drawable(NodeHandle node) {
     Node *found = nodes_.get(node);
     if (found != nullptr) {
@@ -251,6 +260,19 @@ bool ViewTree::clear_drawable(NodeHandle node) {
 std::optional<Transform> ViewTree::local_transform(NodeHandle node) const {
     const Node *found = nodes_.get(node);
     return found == nullptr ? std::nullopt : std::optional<Transform>(found->local);
+}
+
+std::optional<float> ViewTree::opacity(NodeHandle node) const {
+    const Node *found = nodes_.get(node);
+    return found == nullptr ? std::nullopt : std::optional<float>(found->opacity);
+}
+
+std::optional<Color> ViewTree::tint(NodeHandle node) const {
+    const Node *found = nodes_.get(node);
+    if (found == nullptr) {
+        return std::nullopt;
+    }
+    return found->drawable == DrawableKind::Text ? found->text_style.color : found->sprite.tint;
 }
 
 std::optional<Transform> ViewTree::world_transform(NodeHandle node) {

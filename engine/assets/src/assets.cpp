@@ -48,9 +48,9 @@ struct Entry {
     AssetKind kind = AssetKind::Texture;
     AssetState state = AssetState::Loading;
     LoadPhase phase = LoadPhase::Reading;
-    std::array<std::uint32_t, asset_scope_count> references{};
-    ReadHandle read;      // until decoded
-    DecodedImage decoded; // until uploaded
+    std::uint32_t references = 0; // across every scope
+    ReadHandle read;              // until decoded
+    DecodedImage decoded;         // until uploaded
     Texture texture;
     Font font;
     Sound sound;
@@ -72,12 +72,20 @@ struct DecodeJob {
 
 using JobPtr = std::unique_ptr<DecodeJob>;
 
+using ScopeReferences =
+    std::unordered_map<SlotHandle, std::uint32_t, std::hash<SlotHandle>, std::equal_to<SlotHandle>,
+                       StdAllocator<std::pair<const SlotHandle, std::uint32_t>>>;
+
+// the assets one scope holds, with how many references it holds to each
+struct Scope {
+    ScopeReferences references{
+        StdAllocator<std::pair<const SlotHandle, std::uint32_t>>(MemCategory::assets)};
+};
+
 // the files each kind is read from, as other kinds' files can share the id
 constexpr std::array<std::string_view, 1> texture_extensions = {"png"};
 constexpr std::array<std::string_view, 1> font_extensions = {"json"};
 constexpr std::array<std::string_view, 2> sound_extensions = {"wav", "ogg"};
-
-std::size_t scope_index(AssetScope scope) { return static_cast<std::size_t>(scope); }
 
 void run_decode(const TextureLoader &loader, DecodeJob &job) {
     job.decoded = job.kind == AssetKind::Sound ? audio::decode_sound(job.file, job.sound, job.error)
@@ -135,6 +143,7 @@ struct Assets::Impl {
     std::unordered_map<AssetKey, SlotHandle, AssetKeyHash, std::equal_to<AssetKey>,
                        StdAllocator<std::pair<const AssetKey, SlotHandle>>>
         by_key{StdAllocator<std::pair<const AssetKey, SlotHandle>>(MemCategory::assets)};
+    SlotMap<Scope, AssetScopeTag> scopes{memory::allocator(MemCategory::assets)};
     Texture placeholder;
     bool placeholder_tried = false;
     Font empty_font;
@@ -148,7 +157,11 @@ struct Assets::Impl {
     bool stopping = false;
     std::vector<std::thread> workers;
 
-    Impl(Vfs &vfs, TextureLoader &textures) : vfs(vfs), textures(textures) {}
+    Impl(Vfs &vfs, TextureLoader &textures) : vfs(vfs), textures(textures) {
+        // the fixed scopes take the pool's first slots, which AssetScope's constants name
+        scopes.emplace();
+        scopes.emplace();
+    }
 
     Entry *find(SlotHandle slot) { return entries.contains(slot) ? entries.get(slot) : nullptr; }
     const Entry *find(SlotHandle slot) const {
@@ -180,18 +193,25 @@ void Assets::Impl::fail(Entry &entry, std::string message) {
 
 SlotHandle Assets::Impl::load(AssetId id, AssetKind kind, AssetScope scope,
                               std::span<const std::string_view> extensions) {
+    Scope *holder = scopes.get(scope.handle()); // reports a stale scope
+    if (holder == nullptr) {
+        SDL_Log("cogs: assets: cannot load asset %016" PRIx64 " into a released scope", id.value());
+        return {};
+    }
+    SlotHandle slot;
     auto found = by_key.find({id, kind});
     if (found != by_key.end()) {
-        ++entries.get(found->second)->references[scope_index(scope)];
-        return found->second;
+        slot = found->second;
+    } else {
+        slot = entries.emplace();
+        Entry &entry = *entries.get(slot);
+        entry.id = id;
+        entry.kind = kind;
+        entry.read = vfs.read_async(id, extensions);
+        by_key.emplace(AssetKey{id, kind}, slot);
     }
-    SlotHandle slot = entries.emplace();
-    Entry &entry = *entries.get(slot);
-    entry.id = id;
-    entry.kind = kind;
-    entry.references[scope_index(scope)] = 1;
-    entry.read = vfs.read_async(id, extensions);
-    by_key.emplace(AssetKey{id, kind}, slot);
+    ++entries.get(slot)->references;
+    ++holder->references[slot];
     return slot;
 }
 
@@ -322,6 +342,9 @@ template <> AssetHandle<Texture> Assets::load<Texture>(AssetId id, AssetScope sc
 template <> AssetHandle<Font> Assets::load<Font>(AssetId id, AssetScope scope) {
     AssetHandle<Texture> atlas = load<Texture>(id, scope); // one more reference in `scope`
     SlotHandle slot = impl_->load(id, AssetKind::Font, scope, font_extensions);
+    if (slot.is_null()) {
+        return {};
+    }
     Entry &entry = *impl_->entries.get(slot);
     entry.font.atlas = atlas;
     entry.atlas = atlas.slot_;
@@ -332,24 +355,53 @@ template <> AssetHandle<Sound> Assets::load<Sound>(AssetId id, AssetScope scope)
     return AssetHandle<Sound>(impl_->load(id, AssetKind::Sound, scope, sound_extensions));
 }
 
-void Assets::release_scope(AssetScope scope) {
-    std::vector<SlotHandle> unloaded;
-    for (std::size_t index = 0; index < impl_->entries.size(); ++index) {
-        Entry &entry = impl_->entries.begin()[index];
-        entry.references[scope_index(scope)] = 0;
-        bool held = false;
-        for (std::uint32_t count : entry.references) {
-            held = held || count > 0;
-        }
-        if (!held) {
-            unloaded.push_back(impl_->entries.handle_at(index));
+AssetScope Assets::create_scope() { return AssetScope(impl_->scopes.emplace()); }
+
+bool Assets::release_scope(AssetScope scope) {
+    Scope *holder = impl_->scopes.get(scope.handle()); // reports a stale scope
+    if (holder == nullptr) {
+        return false;
+    }
+    for (const auto &[slot, count] : holder->references) {
+        Entry &entry = *impl_->entries.get(slot);
+        entry.references -= count;
+        if (entry.references == 0) {
+            impl_->by_key.erase({entry.id, entry.kind});
+            impl_->entries.erase(slot);
         }
     }
-    for (SlotHandle slot : unloaded) {
-        const Entry &entry = *impl_->entries.get(slot);
-        impl_->by_key.erase({entry.id, entry.kind});
-        impl_->entries.erase(slot);
+    if (scope == AssetScope::Global || scope == AssetScope::Scene) {
+        holder->references.clear();
+    } else {
+        impl_->scopes.erase(scope.handle());
     }
+    return true;
+}
+
+bool Assets::has_scope(AssetScope scope) const { return impl_->scopes.contains(scope.handle()); }
+
+ScopeProgress Assets::progress(AssetScope scope) const {
+    ScopeProgress result;
+    const Scope *holder = impl_->scopes.get(scope.handle()); // reports a stale scope
+    if (holder == nullptr) {
+        return result;
+    }
+    for (const auto &[slot, count] : holder->references) {
+        ++result.total;
+        switch (impl_->entries.get(slot)->state) {
+        case AssetState::Ready:
+            ++result.ready;
+            break;
+        case AssetState::Failed:
+            ++result.failed;
+            break;
+        case AssetState::Loading:
+        case AssetState::Unloaded:
+            ++result.loading;
+            break;
+        }
+    }
+    return result;
 }
 
 void Assets::pump() {
@@ -421,8 +473,12 @@ std::string_view Assets::slot_error(SlotHandle slot) const {
 }
 
 std::uint32_t Assets::slot_reference_count(SlotHandle slot, AssetScope scope) const {
-    const Entry *entry = impl_->find(slot);
-    return entry != nullptr ? entry->references[scope_index(scope)] : 0;
+    if (!impl_->scopes.contains(scope.handle())) {
+        return 0;
+    }
+    const ScopeReferences &references = impl_->scopes.get(scope.handle())->references;
+    auto found = references.find(slot);
+    return found != references.end() ? found->second : 0;
 }
 
 std::size_t Assets::loaded_count() const { return impl_->entries.size(); }

@@ -96,9 +96,13 @@ class ViewTree {
     bool set_layer(NodeHandle node, std::int32_t layer);
     bool set_sprite(NodeHandle node, const SpriteDrawable &sprite);
     bool set_text(NodeHandle node, const TextStyle &style, std::string_view text);
+    // A sprite's tint or a text's colour; with no drawable, the tint a sprite set later replaces.
+    bool set_tint(NodeHandle node, Color tint);
     bool clear_drawable(NodeHandle node);
 
     std::optional<Transform> local_transform(NodeHandle node) const;
+    std::optional<float> opacity(NodeHandle node) const; // the node's own, not multiplied down
+    std::optional<Color> tint(NodeHandle node) const;    // as set_tint() sets it
     // Brings changed subtrees up to date first.
     std::optional<Transform> world_transform(NodeHandle node);
     std::optional<float> world_opacity(NodeHandle node);
