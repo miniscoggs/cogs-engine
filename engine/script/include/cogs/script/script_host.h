@@ -61,6 +61,8 @@ class ScriptHost {
     void collect_full();
 
     std::size_t memory_bytes() const; // what Lua has allocated, as it counts it
+    // Errors logged so far: failed loads and calls, and failures inside a labelled guard().
+    std::uint64_t error_count() const;
 
   private:
     friend struct ScriptHostAccess;

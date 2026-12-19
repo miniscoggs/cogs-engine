@@ -87,6 +87,14 @@ struct PointerEvent {
     bool is_touch = false;
 };
 
+// One entry of InputFrame::events(): an action's edge or a pointer event.
+struct InputEvent {
+    enum class Kind : std::uint8_t { ActionPressed, ActionReleased, Pointer };
+    Kind kind = Kind::Pointer;
+    ActionId action = no_action; // for the action kinds
+    std::uint32_t pointer = 0;   // for Pointer, an index into InputFrame::pointer_events()
+};
+
 // Everything input did since the last frame: built by Input once per frame, read by the app.
 class InputFrame {
   public:
@@ -96,6 +104,9 @@ class InputFrame {
     bool released(ActionId action) const { return this->action(action).released; }
     // in arrival order; a pointer's consecutive moves within a frame are merged into the last
     std::span<const PointerEvent> pointer_events() const { return pointer_events_; }
+    // Action edges and pointer events together, in arrival order. A merged pointer move keeps the
+    // place of the first move it absorbed.
+    std::span<const InputEvent> events() const { return events_; }
 
     // Keeps held states and drops edges and pointer events, so a second tick does not see them.
     void clear_edges();
@@ -105,6 +116,7 @@ class InputFrame {
 
     std::vector<ActionState> actions_;
     std::vector<PointerEvent> pointer_events_;
+    std::vector<InputEvent> events_;
 };
 
 // Turns SDL events into one InputFrame per frame. The mouse SDL synthesises from a touch or a pen

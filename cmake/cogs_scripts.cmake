@@ -168,3 +168,32 @@ function(cogs_add_script_replay_test name)
         WORKING_DIRECTORY "${PROJECT_SOURCE_DIR}")
     set_tests_properties(${name} PROPERTIES PASS_REGULAR_EXPRESSION "final state hash ${arg_HASH}")
 endfunction()
+
+# cogs_add_scripted_app(<target> PROJECT <tsconfig> ASSETS <dir> SOURCES <main.cpp>...) adds a
+# game executable: the sources (usually one file with COGS_SCRIPTED_APP_MAIN), linked with
+# ScriptedApp, and the project's bundle as ${CMAKE_BINARY_DIR}/scripts/<target>/<target>.lua. It
+# defines COGS_APP_BUNDLE and COGS_APP_ASSETS_DIR for the sources: the build and source trees
+# natively, the preloaded /scripts/<target> and /assets on web, where the executable is an .html.
+function(cogs_add_scripted_app target)
+    cmake_parse_arguments(PARSE_ARGV 1 arg "" "PROJECT;ASSETS" "SOURCES")
+    if(NOT arg_PROJECT OR NOT arg_ASSETS OR NOT arg_SOURCES)
+        message(FATAL_ERROR "cogs_add_scripted_app(${target}) needs PROJECT, ASSETS and SOURCES")
+    endif()
+    cmake_path(ABSOLUTE_PATH arg_ASSETS BASE_DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}"
+        NORMALIZE OUTPUT_VARIABLE assets_dir)
+    add_executable(${target} ${arg_SOURCES})
+    target_link_libraries(${target} PRIVATE cogs_game_app)
+    cogs_target_warnings(${target})
+    cogs_copy_runtime_dlls(${target})
+    cogs_add_scripts(${target} PROJECT "${arg_PROJECT}" OUTPUT_NAME ${target})
+    if(EMSCRIPTEN)
+        cogs_preload_directory(${target} "${assets_dir}" /assets)
+        target_compile_definitions(${target} PRIVATE
+            COGS_APP_BUNDLE="/scripts/${target}/${target}.lua" COGS_APP_ASSETS_DIR="/assets")
+        set_target_properties(${target} PROPERTIES SUFFIX ".html")
+    else()
+        target_compile_definitions(${target} PRIVATE
+            COGS_APP_BUNDLE="${CMAKE_BINARY_DIR}/scripts/${target}/${target}.lua"
+            COGS_APP_ASSETS_DIR="${assets_dir}")
+    endif()
+endfunction()

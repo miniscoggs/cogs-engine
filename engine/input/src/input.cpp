@@ -83,6 +83,7 @@ void InputFrame::clear_edges() {
         state.released = false;
     }
     pointer_events_.clear();
+    events_.clear();
 }
 
 Input::Input(ActionMap map) { set_action_map(std::move(map)); }
@@ -91,6 +92,7 @@ void Input::set_action_map(ActionMap map) {
     map_ = std::move(map);
     pending_.actions_.assign(map_.action_count(), ActionState{});
     pending_.pointer_events_.clear();
+    pending_.events_.clear();
     reset_sources();
     touches_.clear();
 }
@@ -203,6 +205,8 @@ void Input::pointer_event(std::uint32_t id, PointerKind kind, PointerPosition po
             }
         }
     }
+    pending_.events_.push_back(
+        {InputEvent::Kind::Pointer, no_action, static_cast<std::uint32_t>(events.size())});
     events.push_back({id, kind, position, is_touch});
 }
 
@@ -254,6 +258,11 @@ void Input::update_actions() {
             down = down || (binding.action == action && source_down(binding));
         }
         ActionState &state = pending_.actions_[action];
+        if (down != state.held) {
+            pending_.events_.push_back({down ? InputEvent::Kind::ActionPressed
+                                             : InputEvent::Kind::ActionReleased,
+                                        static_cast<ActionId>(action), 0});
+        }
         state.pressed = state.pressed || (down && !state.held);
         state.released = state.released || (!down && state.held);
         state.held = down;
@@ -263,6 +272,7 @@ void Input::update_actions() {
 void Input::end_frame(InputFrame &frame) {
     frame.actions_ = pending_.actions_;
     frame.pointer_events_ = pending_.pointer_events_;
+    frame.events_ = pending_.events_;
     pending_.clear_edges();
 }
 

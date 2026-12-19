@@ -1,0 +1,87 @@
+#pragma once
+
+// Private to engine/game: the state behind a GameRuntime, shared by the runtime and its natives.
+
+#include "cogs/game/game_runtime.h"
+
+#include <cstdint>
+#include <string>
+#include <unordered_set>
+#include <vector>
+
+struct lua_State;
+
+namespace cogs::game {
+
+// What a packed handle names, kept in bits 24 to 31 of the integer a script sees.
+enum class HandleKind : std::uint8_t { Null, Node, Tween, Texture, Font, Sound, Scope, Voice };
+
+inline constexpr std::uint64_t packed_index_mask = 0xFFFFFF; // a slot index takes 24 bits
+
+// A handle's value as a script sees it: the generation in the high half, then the kind, then the
+// slot index, which must fit packed_index_mask. Null stays 0.
+inline std::int64_t pack_handle(HandleKind kind, std::uint64_t value) {
+    if (value == 0) {
+        return 0;
+    }
+    return static_cast<std::int64_t>((value & 0xFFFFFFFF00000000u) |
+                                     (static_cast<std::uint64_t>(kind) << 24) |
+                                     (value & packed_index_mask));
+}
+
+enum class EventType : std::uint8_t {
+    ActionPressed,
+    ActionReleased,
+    PointerDown,
+    PointerMove,
+    PointerUp,
+    Resize,
+    Backgrounded,
+    Foregrounded,
+};
+
+struct QueuedEvent {
+    EventType type = EventType::Resize;
+    input::ActionId action = input::no_action;
+    std::uint32_t pointer_id = 0;
+    bool touch = false;
+    view::Vec2 screen; // pointer in screen-root coordinates, or a resize's window pixels
+    view::Vec2 world;  // pointer in world coordinates
+};
+
+struct RuntimeState {
+    RuntimeState(assets::Assets &assets_in, audio::Audio &audio_in, const GameRuntimeOptions &options_in)
+        : assets(assets_in), audio(audio_in), options(options_in),
+          clock(60, options_in.max_ticks_per_frame) {}
+
+    assets::Assets &assets;
+    audio::Audio &audio;
+    GameRuntimeOptions options;
+    script::ScriptHost script;
+    view::ViewTree tree;
+    view::Tweens tweens;
+    GameClock clock;
+    GameSetup setup;
+    bool loading = false; // inside load(), when startGame may configure and bind
+
+    std::vector<std::string> action_names; // by ActionId, from set_action_map()
+    std::vector<bool> held_actions;        // by ActionId, from the last queue_input()
+    std::vector<QueuedEvent> events;       // for the next frame()
+    bool backgrounded = false;
+
+    int frame_ref = -2; // LUA_NOREF: the frame function startGame gave
+    int batch_ref = -2; // the table handed to it every frame, made on first use
+    std::uint32_t batch_ticks = 0;
+    double batch_alpha = 0.0;
+    double batch_delta = 0.0;
+    std::uint64_t ticks_handed = 0;
+
+    std::vector<std::string> scene_stack;
+    bool quit_requested = false;
+    std::unordered_set<std::string> reported_functions; // lenient handles log once per function
+};
+
+// Registers every native in the global cogs_native table of the runtime's script host.
+void register_natives(RuntimeState &impl, lua_State *state);
+
+} // namespace cogs::game

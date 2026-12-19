@@ -1,0 +1,855 @@
+// The functions in cogs_native that packages/engine/src/native.d.ts declares, past log and guard
+// (which the ScriptHost registers). Plain Lua C functions: setters return nothing, creating
+// returns a handle, reading a value is a query. Each finds its runtime through its one upvalue.
+
+#include "runtime_impl.h"
+
+#include <SDL3/SDL_keyboard.h>
+#include <SDL3/SDL_log.h>
+#include <SDL3/SDL_mouse.h>
+
+#include <lauxlib.h>
+#include <lua.h>
+
+#include <array>
+#include <cstdio>
+#include <optional>
+#include <string_view>
+#include <utility>
+
+namespace cogs::game {
+
+namespace {
+
+using view::NodeHandle;
+using view::TweenHandle;
+
+constexpr std::array<const char *, 8> kind_names = {"null",  "node",        "tween", "texture",
+                                                    "font",  "sound",       "asset scope",
+                                                    "voice"};
+
+RuntimeState &runtime(lua_State *state) {
+    return *static_cast<RuntimeState *>(lua_touserdata(state, lua_upvalueindex(1)));
+}
+
+void push_handle(lua_State *state, HandleKind kind, std::uint64_t value) {
+    if ((value & 0xFFFFFFFFu) > packed_index_mask) {
+        luaL_error(state, "more than %d %ss are alive at once",
+                   static_cast<int>(packed_index_mask + 1),
+                   kind_names[static_cast<std::size_t>(kind)]);
+    }
+    lua_pushinteger(state, pack_handle(kind, value));
+}
+
+struct Unpacked {
+    HandleKind kind = HandleKind::Null;
+    std::uint64_t value = 0;
+};
+
+Unpacked unpack(lua_Integer packed) {
+    auto bits = static_cast<std::uint64_t>(packed);
+    auto kind = static_cast<std::uint8_t>((bits >> 24) & 0xFFu);
+    if (bits == 0 || kind >= kind_names.size()) {
+        return {bits == 0 ? HandleKind::Null : static_cast<HandleKind>(0xFF), 0};
+    }
+    return {static_cast<HandleKind>(kind), (bits & 0xFFFFFFFF00000000u) | (bits & packed_index_mask)};
+}
+
+const char *kind_name(HandleKind kind) {
+    auto index = static_cast<std::size_t>(kind);
+    return index < kind_names.size() ? kind_names[index] : "unknown";
+}
+
+// A wrong or stale handle: raises a script error naming the function when strict, else logs once
+// per function. Returns only when lenient, and then the caller does nothing.
+void reject(lua_State *state, RuntimeState &impl, const char *function, const char *problem) {
+    if (impl.options.strict_handles) {
+        luaL_error(state, "cogs_native.%s: %s", function, problem);
+    }
+    if (impl.reported_functions.insert(function).second) {
+        SDL_Log("script: cogs_native.%s: %s; ignored (logged once)", function, problem);
+    }
+}
+
+// The handle of `kind` at `index`, or nothing (having rejected it) when it is of another kind.
+// `allow_null` lets the null handle through, as null.
+std::optional<std::uint64_t> handle_arg(lua_State *state, RuntimeState &impl, int index,
+                                        HandleKind kind, const char *function,
+                                        bool allow_null = false) {
+    Unpacked handle = unpack(luaL_checkinteger(state, index));
+    if (handle.kind == kind || (allow_null && handle.kind == HandleKind::Null)) {
+        return handle.value;
+    }
+    char problem[96];
+    std::snprintf(problem, sizeof(problem), "argument %d is a %s handle, not a %s", index,
+                  kind_name(handle.kind), kind_name(kind));
+    reject(state, impl, function, problem);
+    return std::nullopt;
+}
+
+std::optional<NodeHandle> node_arg(lua_State *state, RuntimeState &impl, int index,
+                                   const char *function) {
+    std::optional<std::uint64_t> value = handle_arg(state, impl, index, HandleKind::Node, function);
+    if (!value) {
+        return std::nullopt;
+    }
+    NodeHandle node = NodeHandle::from_value(*value);
+    if (!impl.tree.contains(node)) {
+        char problem[64];
+        std::snprintf(problem, sizeof(problem), "argument %d is a destroyed node", index);
+        reject(state, impl, function, problem);
+        return std::nullopt;
+    }
+    return node;
+}
+
+std::optional<assets::AssetScope> scope_arg(lua_State *state, RuntimeState &impl, int index,
+                                            const char *function) {
+    std::optional<std::uint64_t> value =
+        handle_arg(state, impl, index, HandleKind::Scope, function);
+    if (!value) {
+        return std::nullopt;
+    }
+    assets::AssetScope scope(Handle<assets::AssetScopeTag>::from_value(*value));
+    if (!impl.assets.has_scope(scope)) {
+        char problem[64];
+        std::snprintf(problem, sizeof(problem), "argument %d is a released asset scope", index);
+        reject(state, impl, function, problem);
+        return std::nullopt;
+    }
+    return scope;
+}
+
+template <typename T>
+std::optional<assets::AssetHandle<T>> asset_arg(lua_State *state, RuntimeState &impl,
+                                                int index, HandleKind kind, const char *function,
+                                                bool allow_null = false) {
+    std::optional<std::uint64_t> value = handle_arg(state, impl, index, kind, function, allow_null);
+    if (!value) {
+        return std::nullopt;
+    }
+    return assets::AssetHandle<T>::from_slot(Handle<assets::AssetSlotTag>::from_value(*value));
+}
+
+float number_arg(lua_State *state, int index) {
+    return static_cast<float>(luaL_checknumber(state, index));
+}
+
+// An option by name, raising an error that lists the names when it is none of them.
+template <typename T, std::size_t N>
+T option_arg(lua_State *state, int index, const std::array<std::pair<const char *, T>, N> &names,
+             const char *function) {
+    std::string_view name = luaL_checkstring(state, index);
+    for (const auto &[option_name, option] : names) {
+        if (name == option_name) {
+            return option;
+        }
+    }
+    luaL_error(state, "cogs_native.%s: argument %d, '%s', is not a known option", function, index,
+               lua_tostring(state, index));
+    return names[0].second;
+}
+
+constexpr std::array<std::pair<const char *, view::ViewRoot>, 2> root_names = {{
+    {"world", view::ViewRoot::World},
+    {"screen", view::ViewRoot::Screen},
+}};
+
+constexpr std::array<std::pair<const char *, view::HorizontalAnchor>, 3> horizontal_names = {{
+    {"left", view::HorizontalAnchor::Left},
+    {"centre", view::HorizontalAnchor::Centre},
+    {"right", view::HorizontalAnchor::Right},
+}};
+
+constexpr std::array<std::pair<const char *, view::VerticalAnchor>, 3> vertical_names = {{
+    {"top", view::VerticalAnchor::Top},
+    {"middle", view::VerticalAnchor::Middle},
+    {"bottom", view::VerticalAnchor::Bottom},
+}};
+
+constexpr std::array<std::pair<const char *, view::TweenProperty>, 5> property_names = {{
+    {"position", view::TweenProperty::Position},
+    {"rotation", view::TweenProperty::Rotation},
+    {"scale", view::TweenProperty::Scale},
+    {"opacity", view::TweenProperty::Opacity},
+    {"tint", view::TweenProperty::Tint},
+}};
+
+constexpr std::array<std::pair<const char *, view::Easing>, 13> easing_names = {{
+    {"linear", view::Easing::Linear},
+    {"quadIn", view::Easing::QuadIn},
+    {"quadOut", view::Easing::QuadOut},
+    {"quadInOut", view::Easing::QuadInOut},
+    {"cubicIn", view::Easing::CubicIn},
+    {"cubicOut", view::Easing::CubicOut},
+    {"cubicInOut", view::Easing::CubicInOut},
+    {"backIn", view::Easing::BackIn},
+    {"backOut", view::Easing::BackOut},
+    {"backInOut", view::Easing::BackInOut},
+    {"bounceIn", view::Easing::BounceIn},
+    {"bounceOut", view::Easing::BounceOut},
+    {"bounceInOut", view::Easing::BounceInOut},
+}};
+
+constexpr std::array<std::pair<const char *, PauseReason>, 4> pause_reason_names = {{
+    {"tactical", PauseReason::Tactical},
+    {"menu", PauseReason::Menu},
+    {"background", PauseReason::Background},
+    {"debug", PauseReason::Debug},
+}};
+
+constexpr std::array<std::pair<const char *, std::uint32_t>, 3> mouse_button_names = {{
+    {"mouse:left", SDL_BUTTON_LEFT},
+    {"mouse:middle", SDL_BUTTON_MIDDLE},
+    {"mouse:right", SDL_BUTTON_RIGHT},
+}};
+
+// ---- node
+
+int node_root(lua_State *state) {
+    RuntimeState &impl = runtime(state);
+    view::ViewRoot root = option_arg(state, 1, root_names, "node_root");
+    push_handle(state, HandleKind::Node, impl.tree.root(root).value());
+    return 1;
+}
+
+int node_create(lua_State *state) {
+    RuntimeState &impl = runtime(state);
+    std::optional<NodeHandle> parent = node_arg(state, impl, 1, "node_create");
+    push_handle(state, HandleKind::Node, parent ? impl.tree.create(*parent).value() : 0);
+    return 1;
+}
+
+int node_destroy(lua_State *state) {
+    RuntimeState &impl = runtime(state);
+    if (std::optional<NodeHandle> node = node_arg(state, impl, 1, "node_destroy")) {
+        impl.tweens.cancel_node(*node);
+        impl.tree.destroy(*node);
+    }
+    return 0;
+}
+
+int node_set_parent(lua_State *state) {
+    RuntimeState &impl = runtime(state);
+    std::optional<NodeHandle> node = node_arg(state, impl, 1, "node_set_parent");
+    std::optional<NodeHandle> parent = node_arg(state, impl, 2, "node_set_parent");
+    if (node && parent) {
+        impl.tree.set_parent(*node, *parent);
+    }
+    return 0;
+}
+
+int node_set_position(lua_State *state) {
+    RuntimeState &impl = runtime(state);
+    if (std::optional<NodeHandle> node = node_arg(state, impl, 1, "node_set_position")) {
+        impl.tree.set_position(*node, {number_arg(state, 2), number_arg(state, 3)});
+    }
+    return 0;
+}
+
+int node_set_rotation(lua_State *state) {
+    RuntimeState &impl = runtime(state);
+    if (std::optional<NodeHandle> node = node_arg(state, impl, 1, "node_set_rotation")) {
+        impl.tree.set_rotation(*node, number_arg(state, 2));
+    }
+    return 0;
+}
+
+int node_set_scale(lua_State *state) {
+    RuntimeState &impl = runtime(state);
+    if (std::optional<NodeHandle> node = node_arg(state, impl, 1, "node_set_scale")) {
+        impl.tree.set_scale(*node, {number_arg(state, 2), number_arg(state, 3)});
+    }
+    return 0;
+}
+
+int node_set_visible(lua_State *state) {
+    RuntimeState &impl = runtime(state);
+    if (std::optional<NodeHandle> node = node_arg(state, impl, 1, "node_set_visible")) {
+        luaL_checktype(state, 2, LUA_TBOOLEAN);
+        impl.tree.set_visible(*node, lua_toboolean(state, 2) != 0);
+    }
+    return 0;
+}
+
+int node_set_opacity(lua_State *state) {
+    RuntimeState &impl = runtime(state);
+    if (std::optional<NodeHandle> node = node_arg(state, impl, 1, "node_set_opacity")) {
+        impl.tree.set_opacity(*node, number_arg(state, 2));
+    }
+    return 0;
+}
+
+int node_set_layer(lua_State *state) {
+    RuntimeState &impl = runtime(state);
+    if (std::optional<NodeHandle> node = node_arg(state, impl, 1, "node_set_layer")) {
+        impl.tree.set_layer(*node, static_cast<std::int32_t>(luaL_checkinteger(state, 2)));
+    }
+    return 0;
+}
+
+int node_set_tint(lua_State *state) {
+    RuntimeState &impl = runtime(state);
+    if (std::optional<NodeHandle> node = node_arg(state, impl, 1, "node_set_tint")) {
+        impl.tree.set_tint(*node, {luaL_checknumber(state, 2), luaL_checknumber(state, 3),
+                                   luaL_checknumber(state, 4), luaL_checknumber(state, 5)});
+    }
+    return 0;
+}
+
+// node_set_sprite(node, texture or 0, width, height, pivot_x, pivot_y), keeping the node's tint
+int node_set_sprite(lua_State *state) {
+    RuntimeState &impl = runtime(state);
+    std::optional<NodeHandle> node = node_arg(state, impl, 1, "node_set_sprite");
+    std::optional<assets::AssetHandle<assets::Texture>> texture = asset_arg<assets::Texture>(
+        state, impl, 2, HandleKind::Texture, "node_set_sprite", true);
+    if (!node || !texture) {
+        return 0;
+    }
+    view::SpriteDrawable sprite;
+    sprite.texture = *texture;
+    sprite.size = {number_arg(state, 3), number_arg(state, 4)};
+    sprite.pivot = {number_arg(state, 5), number_arg(state, 6)};
+    if (std::optional<render::Color> tint = impl.tree.tint(*node)) {
+        sprite.tint = *tint;
+    }
+    impl.tree.set_sprite(*node, sprite);
+    return 0;
+}
+
+// node_set_text(node, font, size, text, horizontal, vertical), keeping the node's tint as colour
+int node_set_text(lua_State *state) {
+    RuntimeState &impl = runtime(state);
+    std::optional<NodeHandle> node = node_arg(state, impl, 1, "node_set_text");
+    std::optional<assets::AssetHandle<assets::Font>> font =
+        asset_arg<assets::Font>(state, impl, 2, HandleKind::Font, "node_set_text");
+    if (!node || !font) {
+        return 0;
+    }
+    view::TextStyle style;
+    style.font = *font;
+    style.size = number_arg(state, 3);
+    std::size_t length = 0;
+    const char *text = luaL_checklstring(state, 4, &length);
+    style.horizontal = option_arg(state, 5, horizontal_names, "node_set_text");
+    style.vertical = option_arg(state, 6, vertical_names, "node_set_text");
+    if (std::optional<render::Color> tint = impl.tree.tint(*node)) {
+        style.color = *tint;
+    }
+    impl.tree.set_text(*node, style, std::string_view(text, length));
+    return 0;
+}
+
+int node_clear_drawable(lua_State *state) {
+    RuntimeState &impl = runtime(state);
+    if (std::optional<NodeHandle> node = node_arg(state, impl, 1, "node_clear_drawable")) {
+        impl.tree.clear_drawable(*node);
+    }
+    return 0;
+}
+
+// node_alive(node): false once destroyed; never an error for a stale node
+int node_alive(lua_State *state) {
+    RuntimeState &impl = runtime(state);
+    std::optional<std::uint64_t> value =
+        handle_arg(state, impl, 1, HandleKind::Node, "node_alive", true);
+    lua_pushboolean(state, value && impl.tree.contains(NodeHandle::from_value(*value)) ? 1 : 0);
+    return 1;
+}
+
+int node_position(lua_State *state) {
+    RuntimeState &impl = runtime(state);
+    std::optional<NodeHandle> node = node_arg(state, impl, 1, "node_position");
+    view::Transform transform = node ? impl.tree.local_transform(*node).value_or(view::Transform{})
+                                     : view::Transform{};
+    lua_pushnumber(state, transform.position.x);
+    lua_pushnumber(state, transform.position.y);
+    return 2;
+}
+
+int node_world_position(lua_State *state) {
+    RuntimeState &impl = runtime(state);
+    std::optional<NodeHandle> node = node_arg(state, impl, 1, "node_world_position");
+    view::Transform transform = node ? impl.tree.world_transform(*node).value_or(view::Transform{})
+                                     : view::Transform{};
+    lua_pushnumber(state, transform.position.x);
+    lua_pushnumber(state, transform.position.y);
+    return 2;
+}
+
+int node_rotation(lua_State *state) {
+    RuntimeState &impl = runtime(state);
+    std::optional<NodeHandle> node = node_arg(state, impl, 1, "node_rotation");
+    view::Transform transform = node ? impl.tree.local_transform(*node).value_or(view::Transform{})
+                                     : view::Transform{};
+    lua_pushnumber(state, transform.rotation);
+    return 1;
+}
+
+int node_scale(lua_State *state) {
+    RuntimeState &impl = runtime(state);
+    std::optional<NodeHandle> node = node_arg(state, impl, 1, "node_scale");
+    view::Transform transform = node ? impl.tree.local_transform(*node).value_or(view::Transform{})
+                                     : view::Transform{};
+    lua_pushnumber(state, transform.scale.x);
+    lua_pushnumber(state, transform.scale.y);
+    return 2;
+}
+
+int node_opacity(lua_State *state) {
+    RuntimeState &impl = runtime(state);
+    std::optional<NodeHandle> node = node_arg(state, impl, 1, "node_opacity");
+    lua_pushnumber(state, node ? impl.tree.opacity(*node).value_or(1.0f) : 1.0f);
+    return 1;
+}
+
+// ---- tween
+
+// tween_to(node, property, a, b, c, d, duration, delay, easing): a and b are x and y for a
+// position or scale, a alone a rotation or opacity, and r, g, b, a a tint
+int tween_to(lua_State *state) {
+    RuntimeState &impl = runtime(state);
+    std::optional<NodeHandle> node = node_arg(state, impl, 1, "tween_to");
+    view::TweenProperty property = option_arg(state, 2, property_names, "tween_to");
+    view::TweenValue target = {number_arg(state, 3), number_arg(state, 4), number_arg(state, 5),
+                               number_arg(state, 6)};
+    view::TweenTiming timing;
+    timing.duration = number_arg(state, 7);
+    timing.delay = number_arg(state, 8);
+    timing.easing = option_arg(state, 9, easing_names, "tween_to");
+    TweenHandle tween = node ? impl.tweens.to(impl.tree, *node, property, target, timing)
+                             : TweenHandle();
+    push_handle(state, HandleKind::Tween, tween.value());
+    return 1;
+}
+
+int tween_timer(lua_State *state) {
+    RuntimeState &impl = runtime(state);
+    push_handle(state, HandleKind::Tween, impl.tweens.timer(number_arg(state, 1)).value());
+    return 1;
+}
+
+// tween_cancel(tween): a tween that has finished is quietly left alone
+int tween_cancel(lua_State *state) {
+    RuntimeState &impl = runtime(state);
+    std::optional<std::uint64_t> value =
+        handle_arg(state, impl, 1, HandleKind::Tween, "tween_cancel", true);
+    if (value && *value != 0) {
+        TweenHandle tween = TweenHandle::from_value(*value);
+        if (impl.tweens.active(impl.tree, tween)) {
+            impl.tweens.cancel(tween);
+        }
+    }
+    return 0;
+}
+
+int tween_active(lua_State *state) {
+    RuntimeState &impl = runtime(state);
+    std::optional<std::uint64_t> value =
+        handle_arg(state, impl, 1, HandleKind::Tween, "tween_active", true);
+    bool active = value && *value != 0 &&
+                  impl.tweens.active(impl.tree, TweenHandle::from_value(*value));
+    lua_pushboolean(state, active ? 1 : 0);
+    return 1;
+}
+
+// ---- asset
+
+int asset_scope(lua_State *state) {
+    constexpr std::array<std::pair<const char *, assets::AssetScope>, 2> scope_names = {{
+        {"global", assets::AssetScope::Global},
+        {"scene", assets::AssetScope::Scene},
+    }};
+    assets::AssetScope scope = option_arg(state, 1, scope_names, "asset_scope");
+    push_handle(state, HandleKind::Scope, scope.handle().value());
+    return 1;
+}
+
+int asset_create_scope(lua_State *state) {
+    RuntimeState &impl = runtime(state);
+    push_handle(state, HandleKind::Scope, impl.assets.create_scope().handle().value());
+    return 1;
+}
+
+int asset_release_scope(lua_State *state) {
+    RuntimeState &impl = runtime(state);
+    if (std::optional<assets::AssetScope> scope = scope_arg(state, impl, 1, "asset_release_scope")) {
+        impl.assets.release_scope(*scope);
+    }
+    return 0;
+}
+
+template <typename T> int load_asset(lua_State *state, HandleKind kind, const char *function) {
+    RuntimeState &impl = runtime(state);
+    std::size_t length = 0;
+    const char *path = luaL_checklstring(state, 1, &length);
+    std::optional<assets::AssetScope> scope = scope_arg(state, impl, 2, function);
+    assets::AssetHandle<T> handle;
+    if (scope) {
+        handle = impl.assets.load<T>(AssetId(std::string_view(path, length)), *scope);
+    }
+    push_handle(state, kind, handle.slot().value());
+    return 1;
+}
+
+int asset_load_texture(lua_State *state) {
+    return load_asset<assets::Texture>(state, HandleKind::Texture, "asset_load_texture");
+}
+
+int asset_load_font(lua_State *state) {
+    return load_asset<assets::Font>(state, HandleKind::Font, "asset_load_font");
+}
+
+int asset_load_sound(lua_State *state) {
+    return load_asset<assets::Sound>(state, HandleKind::Sound, "asset_load_sound");
+}
+
+// asset_state(texture, font or sound): "loading", "ready", "failed" or "unloaded"
+int asset_state(lua_State *state) {
+    RuntimeState &impl = runtime(state);
+    Unpacked handle = unpack(luaL_checkinteger(state, 1));
+    auto slot = Handle<assets::AssetSlotTag>::from_value(handle.value);
+    assets::AssetState asset_state = assets::AssetState::Unloaded;
+    switch (handle.kind) {
+    case HandleKind::Texture:
+        asset_state = impl.assets.state(assets::AssetHandle<assets::Texture>::from_slot(slot));
+        break;
+    case HandleKind::Font:
+        asset_state = impl.assets.state(assets::AssetHandle<assets::Font>::from_slot(slot));
+        break;
+    case HandleKind::Sound:
+        asset_state = impl.assets.state(assets::AssetHandle<assets::Sound>::from_slot(slot));
+        break;
+    default: {
+        char problem[80];
+        std::snprintf(problem, sizeof(problem), "argument 1 is a %s handle, not an asset",
+                      kind_name(handle.kind));
+        reject(state, impl, "asset_state", problem);
+        break;
+    }
+    }
+    constexpr std::array<const char *, 4> state_names = {"loading", "ready", "failed", "unloaded"};
+    lua_pushstring(state, state_names[static_cast<std::size_t>(asset_state)]);
+    return 1;
+}
+
+int asset_texture_size(lua_State *state) {
+    RuntimeState &impl = runtime(state);
+    std::optional<assets::AssetHandle<assets::Texture>> texture = asset_arg<assets::Texture>(
+        state, impl, 1, HandleKind::Texture, "asset_texture_size");
+    bool ready = texture && impl.assets.state(*texture) == assets::AssetState::Ready;
+    const assets::Texture *loaded = ready ? &impl.assets.get(*texture) : nullptr;
+    lua_pushinteger(state, loaded != nullptr ? loaded->width : 0);
+    lua_pushinteger(state, loaded != nullptr ? loaded->height : 0);
+    return 2;
+}
+
+int asset_scope_progress(lua_State *state) {
+    RuntimeState &impl = runtime(state);
+    std::optional<assets::AssetScope> scope = scope_arg(state, impl, 1, "asset_scope_progress");
+    assets::ScopeProgress progress = scope ? impl.assets.progress(*scope) : assets::ScopeProgress{};
+    lua_pushinteger(state, static_cast<lua_Integer>(progress.total));
+    lua_pushinteger(state, static_cast<lua_Integer>(progress.ready));
+    lua_pushinteger(state, static_cast<lua_Integer>(progress.failed));
+    lua_pushinteger(state, static_cast<lua_Integer>(progress.loading));
+    return 4;
+}
+
+// ---- audio
+
+int audio_play(lua_State *state) {
+    RuntimeState &impl = runtime(state);
+    std::optional<assets::AssetHandle<assets::Sound>> sound =
+        asset_arg<assets::Sound>(state, impl, 1, HandleKind::Sound, "audio_play");
+    auto volume = static_cast<float>(luaL_optnumber(state, 2, 1.0));
+    audio::VoiceHandle voice;
+    if (sound) {
+        voice = impl.audio.play(impl.assets.get(*sound), volume);
+    }
+    push_handle(state, HandleKind::Voice, voice.value());
+    return 1;
+}
+
+// audio_stop(voice): a voice that has finished is quietly left alone
+int audio_stop(lua_State *state) {
+    RuntimeState &impl = runtime(state);
+    std::optional<std::uint64_t> value =
+        handle_arg(state, impl, 1, HandleKind::Voice, "audio_stop", true);
+    audio::VoiceHandle voice = value ? audio::VoiceHandle::from_value(*value) : audio::VoiceHandle();
+    if (impl.audio.is_playing(voice)) {
+        impl.audio.stop(voice);
+    }
+    return 0;
+}
+
+int audio_playing(lua_State *state) {
+    RuntimeState &impl = runtime(state);
+    std::optional<std::uint64_t> value =
+        handle_arg(state, impl, 1, HandleKind::Voice, "audio_playing", true);
+    bool playing = value && impl.audio.is_playing(audio::VoiceHandle::from_value(*value));
+    lua_pushboolean(state, playing ? 1 : 0);
+    return 1;
+}
+
+// ---- clock
+
+int clock_pause(lua_State *state) {
+    runtime(state).clock.pause(option_arg(state, 1, pause_reason_names, "clock_pause"));
+    return 0;
+}
+
+int clock_resume(lua_State *state) {
+    runtime(state).clock.resume(option_arg(state, 1, pause_reason_names, "clock_resume"));
+    return 0;
+}
+
+int clock_paused(lua_State *state) {
+    RuntimeState &impl = runtime(state);
+    bool paused = lua_isnoneornil(state, 1)
+                      ? impl.clock.paused()
+                      : impl.clock.paused_for(
+                            option_arg(state, 1, pause_reason_names, "clock_paused"));
+    lua_pushboolean(state, paused ? 1 : 0);
+    return 1;
+}
+
+int clock_set_time_scale(lua_State *state) {
+    runtime(state).clock.set_time_scale(luaL_checknumber(state, 1));
+    return 0;
+}
+
+int clock_time_scale(lua_State *state) {
+    lua_pushnumber(state, runtime(state).clock.time_scale());
+    return 1;
+}
+
+int clock_step(lua_State *state) {
+    runtime(state).clock.request_step();
+    return 0;
+}
+
+int clock_play_time(lua_State *state) {
+    lua_pushnumber(state, static_cast<double>(runtime(state).clock.play_time_ns()) /
+                              nanoseconds_per_second);
+    return 1;
+}
+
+// ---- input
+
+// input_bind(action, source): source is a key name as SDL names it (eg "Space", "A", "Left"),
+// "mouse:left", "mouse:middle", "mouse:right", "touch" or "drag". Only while the bundle loads.
+int input_bind(lua_State *state) {
+    RuntimeState &impl = runtime(state);
+    const char *action = luaL_checkstring(state, 1);
+    std::string_view source = luaL_checkstring(state, 2);
+    if (!impl.loading) {
+        return luaL_error(state, "cogs_native.input_bind: actions are bound only by startGame");
+    }
+    GameSetup::Binding binding;
+    binding.action = action;
+    bool known = true;
+    if (source == "touch") {
+        binding.source = input::InputSource::Touch;
+    } else if (source == "drag") {
+        binding.source = input::InputSource::PointerDrag;
+    } else if (source.starts_with("mouse:")) {
+        binding.source = input::InputSource::MouseButton;
+        known = false;
+        for (const auto &[name, button] : mouse_button_names) {
+            if (source == name) {
+                binding.code = button;
+                known = true;
+            }
+        }
+    } else {
+        SDL_Scancode scancode = SDL_GetScancodeFromName(lua_tostring(state, 2));
+        binding.code = static_cast<std::uint32_t>(scancode);
+        known = scancode != SDL_SCANCODE_UNKNOWN;
+    }
+    if (!known) {
+        return luaL_error(state, "cogs_native.input_bind: '%s' is not a key name, mouse button, "
+                                 "touch or drag", lua_tostring(state, 2));
+    }
+    impl.setup.bindings.push_back(std::move(binding));
+    return 0;
+}
+
+int input_held(lua_State *state) {
+    RuntimeState &impl = runtime(state);
+    std::string_view action = luaL_checkstring(state, 1);
+    bool held = false;
+    for (std::size_t id = 0; id < impl.action_names.size(); ++id) {
+        if (impl.action_names[id] == action) {
+            held = id < impl.held_actions.size() && impl.held_actions[id];
+        }
+    }
+    lua_pushboolean(state, held ? 1 : 0);
+    return 1;
+}
+
+// ---- app
+
+// app_configure(title, design_width, design_height, tick_rate): only while the bundle loads;
+// tick_rate 0 is a turn-based game, which gets no ticks
+int app_configure(lua_State *state) {
+    RuntimeState &impl = runtime(state);
+    const char *title = luaL_checkstring(state, 1);
+    view::Vec2 design_size = {number_arg(state, 2), number_arg(state, 3)};
+    lua_Integer tick_rate = luaL_checkinteger(state, 4);
+    if (!impl.loading) {
+        return luaL_error(state, "cogs_native.app_configure: only startGame configures the app");
+    }
+    if (design_size.x <= 0.0f || design_size.y <= 0.0f || tick_rate < 0 || tick_rate > 1000) {
+        return luaL_error(state, "cogs_native.app_configure: the design size must be positive and "
+                                 "the tick rate 0 to 1000");
+    }
+    impl.setup.title = title;
+    impl.setup.design_size = design_size;
+    impl.setup.tick_rate = static_cast<std::uint32_t>(tick_rate);
+    impl.tree.set_design_size(design_size);
+    if (tick_rate > 0) {
+        impl.clock = GameClock(static_cast<std::uint32_t>(tick_rate),
+                               impl.options.max_ticks_per_frame);
+    }
+    return 0;
+}
+
+// app_start(frame): the function the engine calls once a frame with the frame batch
+int app_start(lua_State *state) {
+    RuntimeState &impl = runtime(state);
+    luaL_checktype(state, 1, LUA_TFUNCTION);
+    if (!impl.loading) {
+        return luaL_error(state, "cogs_native.app_start: only startGame starts the app");
+    }
+    lua_settop(state, 1);
+    int reference = luaL_ref(state, LUA_REGISTRYINDEX);
+    luaL_unref(state, LUA_REGISTRYINDEX, impl.frame_ref);
+    impl.frame_ref = reference;
+    impl.setup.started = true;
+    return 0;
+}
+
+int app_set_camera(lua_State *state) {
+    RuntimeState &impl = runtime(state);
+    float zoom = number_arg(state, 3);
+    if (!(zoom > 0.0f)) {
+        return luaL_error(state, "cogs_native.app_set_camera: zoom must be above 0");
+    }
+    impl.tree.set_camera({{number_arg(state, 1), number_arg(state, 2)}, zoom});
+    return 0;
+}
+
+int app_quit(lua_State *state) {
+    runtime(state).quit_requested = true;
+    return 0;
+}
+
+// ---- debug
+
+// debug_scene_stack(names): the scene ids from the bottom of the stack up, for the exit report
+int debug_scene_stack(lua_State *state) {
+    RuntimeState &impl = runtime(state);
+    luaL_checktype(state, 1, LUA_TTABLE);
+    std::vector<std::string> names;
+    lua_Integer count = luaL_len(state, 1);
+    for (lua_Integer index = 1; index <= count; ++index) {
+        lua_geti(state, 1, index);
+        std::size_t length = 0;
+        const char *name = luaL_checklstring(state, -1, &length);
+        names.emplace_back(name, length);
+        lua_pop(state, 1);
+    }
+    impl.scene_stack = std::move(names);
+    return 0;
+}
+
+int debug_node_count(lua_State *state) {
+    lua_pushinteger(state, static_cast<lua_Integer>(runtime(state).tree.size() - 2));
+    return 1;
+}
+
+int debug_error_count(lua_State *state) {
+    lua_pushinteger(state, static_cast<lua_Integer>(runtime(state).script.error_count()));
+    return 1;
+}
+
+constexpr luaL_Reg natives[] = {
+    {"node_root", node_root},
+    {"node_create", node_create},
+    {"node_destroy", node_destroy},
+    {"node_set_parent", node_set_parent},
+    {"node_set_position", node_set_position},
+    {"node_set_rotation", node_set_rotation},
+    {"node_set_scale", node_set_scale},
+    {"node_set_visible", node_set_visible},
+    {"node_set_opacity", node_set_opacity},
+    {"node_set_layer", node_set_layer},
+    {"node_set_tint", node_set_tint},
+    {"node_set_sprite", node_set_sprite},
+    {"node_set_text", node_set_text},
+    {"node_clear_drawable", node_clear_drawable},
+    {"node_alive", node_alive},
+    {"node_position", node_position},
+    {"node_world_position", node_world_position},
+    {"node_rotation", node_rotation},
+    {"node_scale", node_scale},
+    {"node_opacity", node_opacity},
+    {"tween_to", tween_to},
+    {"tween_timer", tween_timer},
+    {"tween_cancel", tween_cancel},
+    {"tween_active", tween_active},
+    {"asset_scope", asset_scope},
+    {"asset_create_scope", asset_create_scope},
+    {"asset_release_scope", asset_release_scope},
+    {"asset_load_texture", asset_load_texture},
+    {"asset_load_font", asset_load_font},
+    {"asset_load_sound", asset_load_sound},
+    {"asset_state", asset_state},
+    {"asset_texture_size", asset_texture_size},
+    {"asset_scope_progress", asset_scope_progress},
+    {"audio_play", audio_play},
+    {"audio_stop", audio_stop},
+    {"audio_playing", audio_playing},
+    {"clock_pause", clock_pause},
+    {"clock_resume", clock_resume},
+    {"clock_paused", clock_paused},
+    {"clock_set_time_scale", clock_set_time_scale},
+    {"clock_time_scale", clock_time_scale},
+    {"clock_step", clock_step},
+    {"clock_play_time", clock_play_time},
+    {"input_bind", input_bind},
+    {"input_held", input_held},
+    {"app_configure", app_configure},
+    {"app_start", app_start},
+    {"app_set_camera", app_set_camera},
+    {"app_quit", app_quit},
+    {"debug_scene_stack", debug_scene_stack},
+    {"debug_node_count", debug_node_count},
+    {"debug_error_count", debug_error_count},
+};
+
+int run_register(lua_State *state) {
+    auto *impl = static_cast<RuntimeState *>(lua_touserdata(state, 1));
+    if (lua_getglobal(state, "cogs_native") != LUA_TTABLE) {
+        return luaL_error(state, "the script host has no cogs_native table");
+    }
+    for (const luaL_Reg &native : natives) {
+        lua_pushlightuserdata(state, impl);
+        lua_pushcclosure(state, native.func, 1);
+        lua_setfield(state, -2, native.name);
+    }
+    return 0;
+}
+
+} // namespace
+
+void register_natives(RuntimeState &impl, lua_State *state) {
+    lua_pushcfunction(state, run_register);
+    lua_pushlightuserdata(state, &impl);
+    if (lua_pcall(state, 1, 0, 0) != LUA_OK) {
+        SDL_Log("game: cannot register the natives: %s", lua_tostring(state, -1));
+        lua_pop(state, 1);
+    }
+}
+
+} // namespace cogs::game

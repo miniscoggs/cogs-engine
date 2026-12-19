@@ -121,6 +121,12 @@ class PlaygroundApp : public cogs::App {
 
     void render(double alpha) override {
         ++summary_.frames;
+        if (renderer_.state() == cogs::render::RendererState::Failed) {
+            // nothing can draw again, eg the device was lost or never came on web
+            SDL_Log("playground: the renderer failed; quitting");
+            request_quit(cogs::AppResult::Failure);
+            return;
+        }
         assets_.pump();
         audio_.pump();
         scene_->draw(alpha);

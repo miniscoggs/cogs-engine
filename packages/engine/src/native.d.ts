@@ -1,8 +1,88 @@
 /** @noSelfInFile */
 
 // The functions the engine's C++ side puts in the global table cogs_native. Only @cogs/engine
-// calls them; games go through its public API.
+// calls them; games go through its public API. engine/game reads the function names from this
+// file, and a debug build checks them against the ones it registers, so keep one declaration per
+// line in the form `function name(`.
+//
+// Engine objects cross as integers that pack a slot, its generation and the kind of object, so
+// passing the wrong kind is caught. A destroyed node, or the wrong kind of handle, raises an error
+// naming the function in a debug build; a release build logs it once and does nothing.
 declare namespace cogs_native {
+    type NodeHandle = number & { readonly __cogsHandle: "node" };
+    type TweenHandle = number & { readonly __cogsHandle: "tween" };
+    type TextureHandle = number & { readonly __cogsHandle: "texture" };
+    type FontHandle = number & { readonly __cogsHandle: "font" };
+    type SoundHandle = number & { readonly __cogsHandle: "sound" };
+    type AssetScopeHandle = number & { readonly __cogsHandle: "assetScope" };
+    type VoiceHandle = number & { readonly __cogsHandle: "voice" };
+    /** The null handle, eg a sprite with no texture. */
+    type NullHandle = 0;
+
+    type RootName = "world" | "screen";
+    type HorizontalAnchor = "left" | "centre" | "right";
+    type VerticalAnchor = "top" | "middle" | "bottom";
+    type TweenProperty = "position" | "rotation" | "scale" | "opacity" | "tint";
+    type Easing =
+        | "linear"
+        | "quadIn"
+        | "quadOut"
+        | "quadInOut"
+        | "cubicIn"
+        | "cubicOut"
+        | "cubicInOut"
+        | "backIn"
+        | "backOut"
+        | "backInOut"
+        | "bounceIn"
+        | "bounceOut"
+        | "bounceInOut";
+    type AssetState = "loading" | "ready" | "failed" | "unloaded";
+    type PauseReason = "tactical" | "menu" | "background" | "debug";
+
+    /** One input or window event, in a table reused from frame to frame: only its type's fields are current. */
+    interface FrameEvent {
+        type:
+            | "actionPressed"
+            | "actionReleased"
+            | "pointerDown"
+            | "pointerMove"
+            | "pointerUp"
+            | "resize"
+            | "backgrounded"
+            | "foregrounded";
+        /** The action, for actionPressed and actionReleased. */
+        action: string;
+        /** The pointer: 0 for the mouse, touches from 1. */
+        id: number;
+        touch: boolean;
+        /** A pointer in screen-root coordinates. */
+        x: number;
+        y: number;
+        /** A pointer in world coordinates. */
+        worldX: number;
+        worldY: number;
+        /** A resize's new window size in pixels. */
+        width: number;
+        height: number;
+    }
+
+    /** What the engine hands the frame function once a frame, in one reused table. */
+    interface FrameBatch {
+        /** Fixed ticks to run this frame; always 0 for a turn-based game. */
+        ticks: number;
+        /** How far real time is between the last tick and the next, in [0, 1). */
+        alpha: number;
+        /** Unscaled real seconds since the last frame. */
+        delta: number;
+        /** Tweens that finished this frame, in creation order: the first finishedCount entries. */
+        finished: TweenHandle[];
+        finishedCount: number;
+        /** Input and window events in arrival order: the first eventCount entries. */
+        events: FrameEvent[];
+        eventCount: number;
+    }
+
     /** Writes one line to the engine's log. */
     function log(message: string): void;
 
@@ -11,4 +91,145 @@ declare namespace cogs_native {
      * its traceback, with bundle lines mapped to TypeScript files. Does not log.
      */
     function guard(fn: () => void): string | undefined;
+    /**
+     * Calls fn(...args) protected and returns whether it returned. A failure is logged under label
+     * with its TypeScript traceback and counted in the app's script errors.
+     */
+    function guard<Args extends unknown[]>(label: string, fn: (...args: Args) => void, ...args: Args): boolean;
+
+    // node: the view tree
+
+    /** The root of the world tree, drawn under the camera, or of the screen tree over it. */
+    function node_root(root: RootName): NodeHandle;
+    /** A node appended as parent's last child. */
+    function node_create(parent: NodeHandle): NodeHandle;
+    /** Destroys the node, its subtree and their tweens. */
+    function node_destroy(node: NodeHandle): void;
+    function node_set_parent(node: NodeHandle, parent: NodeHandle): void;
+    function node_set_position(node: NodeHandle, x: number, y: number): void;
+    /** Radians, clockwise on screen. */
+    function node_set_rotation(node: NodeHandle, radians: number): void;
+    function node_set_scale(node: NodeHandle, x: number, y: number): void;
+    function node_set_visible(node: NodeHandle, visible: boolean): void;
+    function node_set_opacity(node: NodeHandle, opacity: number): void;
+    /** Layers order drawing within a root; ties go to tree order. */
+    function node_set_layer(node: NodeHandle, layer: number): void;
+    /** A sprite's tint or a text's colour, straight alpha, each 0 to 1. */
+    function node_set_tint(node: NodeHandle, r: number, g: number, b: number, a: number): void;
+    /** Draws a sprite at the node; texture 0 draws the tint alone. The pivot is the sprite's point at the node, 0 to 1. */
+    function node_set_sprite(
+        node: NodeHandle,
+        texture: TextureHandle | NullHandle,
+        width: number,
+        height: number,
+        pivotX: number,
+        pivotY: number,
+    ): void;
+    /** Draws text at the node, in the font at size (its em size), anchored by the given edges. */
+    function node_set_text(
+        node: NodeHandle,
+        font: FontHandle,
+        size: number,
+        text: string,
+        horizontal: HorizontalAnchor,
+        vertical: VerticalAnchor,
+    ): void;
+    function node_clear_drawable(node: NodeHandle): void;
+    /** False once the node is destroyed; never an error. */
+    function node_alive(node: NodeHandle): boolean;
+    function node_position(node: NodeHandle): LuaMultiReturn<[number, number]>;
+    /** The node's position in its root's coordinates. */
+    function node_world_position(node: NodeHandle): LuaMultiReturn<[number, number]>;
+    function node_rotation(node: NodeHandle): number;
+    function node_scale(node: NodeHandle): LuaMultiReturn<[number, number]>;
+    function node_opacity(node: NodeHandle): number;
+
+    // tween: animations on real time
+
+    /**
+     * Animates a node's property towards a target: a and b are x and y for a position or scale, a
+     * alone a rotation or opacity, and a to d the r, g, b and a of a tint. Replaces any tween on the
+     * same property. Seconds for duration and delay.
+     */
+    function tween_to(
+        node: NodeHandle,
+        property: TweenProperty,
+        a: number,
+        b: number,
+        c: number,
+        d: number,
+        duration: number,
+        delay: number,
+        easing: Easing,
+    ): TweenHandle;
+    /** A tween with no node, finishing after seconds. */
+    function tween_timer(seconds: number): TweenHandle;
+    /** Stops a tween without reporting it finished; one already finished is left alone. */
+    function tween_cancel(tween: TweenHandle): void;
+    function tween_active(tween: TweenHandle): boolean;
+
+    // asset: loading by path into scopes
+
+    function asset_scope(name: "global" | "scene"): AssetScopeHandle;
+    function asset_create_scope(): AssetScopeHandle;
+    /** Drops the scope's references; a created scope is then gone. */
+    function asset_release_scope(scope: AssetScopeHandle): void;
+    function asset_load_texture(path: string, scope: AssetScopeHandle): TextureHandle;
+    function asset_load_font(path: string, scope: AssetScopeHandle): FontHandle;
+    function asset_load_sound(path: string, scope: AssetScopeHandle): SoundHandle;
+    function asset_state(asset: TextureHandle | FontHandle | SoundHandle): AssetState;
+    /** A Ready texture's size in pixels, else 0, 0. */
+    function asset_texture_size(texture: TextureHandle): LuaMultiReturn<[number, number]>;
+    /** total, ready, failed and loading, counting each asset the scope holds once. */
+    function asset_scope_progress(scope: AssetScopeHandle): LuaMultiReturn<[number, number, number, number]>;
+
+    // audio
+
+    /** Starts a sound; 0 when it cannot play, eg with no audio device or a sound not yet ready. */
+    function audio_play(sound: SoundHandle, volume?: number): VoiceHandle | NullHandle;
+    /** Stops a voice; one already finished is left alone. */
+    function audio_stop(voice: VoiceHandle | NullHandle): void;
+    function audio_playing(voice: VoiceHandle | NullHandle): boolean;
+
+    // clock: the game clock behind pause reasons and a time scale
+
+    function clock_pause(reason: PauseReason): void;
+    function clock_resume(reason: PauseReason): void;
+    /** Whether any reason holds, or the given one. */
+    function clock_paused(reason?: PauseReason): boolean;
+    function clock_set_time_scale(scale: number): void;
+    function clock_time_scale(): number;
+    /** While paused, the next frame runs exactly one tick. */
+    function clock_step(): void;
+    /** Unscaled, unpaused real seconds of play. */
+    function clock_play_time(): number;
+
+    // input
+
+    /**
+     * Binds an action to a source: an SDL key name (eg "Space", "A", "Left"), "mouse:left",
+     * "mouse:middle", "mouse:right", "touch" or "drag". Only while startGame runs.
+     */
+    function input_bind(action: string, source: string): void;
+    function input_held(action: string): boolean;
+
+    // app
+
+    /** Only while startGame runs. A tick rate of 0 is a turn-based game. */
+    function app_configure(title: string, designWidth: number, designHeight: number, tickRate: number): void;
+    /** Registers the function the engine calls once a frame. Only while startGame runs. */
+    function app_start(frame: (batch: FrameBatch) => void): void;
+    /** Where the world camera looks: the world point at the design area's centre, and design pixels per world unit. */
+    function app_set_camera(x: number, y: number, zoom: number): void;
+    /** Quits with success after this frame. */
+    function app_quit(): void;
+
+    // debug
+
+    /** The scene ids from the bottom of the stack up, for the app's exit report. */
+    function debug_scene_stack(names: readonly string[]): void;
+    /** Live nodes, the two roots not counted. */
+    function debug_node_count(): number;
+    /** Script errors logged so far. */
+    function debug_error_count(): number;
 }

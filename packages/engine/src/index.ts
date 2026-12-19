@@ -18,6 +18,32 @@ function log(message: string): void {
 }
 
 export { log };
+export { AppGame, assets, audio, clock, input, startGame } from "./app";
+export type {
+    AppConfig,
+    AppFrame,
+    AppInputEvent,
+    AssetScopeHandle,
+    AssetsProgress,
+    FontHandle,
+    NodeHandle,
+    SoundHandle,
+    TextureHandle,
+    TweenHandle,
+    VoiceHandle,
+} from "./app";
+export { createNode, createSprite, createText, setCamera, ViewNode, ViewTween, wait } from "./view";
+export type {
+    ViewColor,
+    ViewEasing,
+    ViewNodeOptions,
+    ViewParent,
+    ViewSpriteOptions,
+    ViewTextOptions,
+    ViewTweenOptions,
+    ViewTweenTarget,
+    ViewVec2,
+} from "./view";
 export {
     checkPlain,
     clonePlain,

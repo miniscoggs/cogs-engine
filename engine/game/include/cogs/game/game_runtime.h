@@ -1,0 +1,119 @@
+#pragma once
+
+#include "cogs/assets/assets.h"
+#include "cogs/audio/audio.h"
+#include "cogs/core/game_clock.h"
+#include "cogs/input/input.h"
+#include "cogs/script/script_host.h"
+#include "cogs/view/tweens.h"
+#include "cogs/view/view_tree.h"
+
+#include <cstddef>
+#include <cstdint>
+#include <memory>
+#include <optional>
+#include <string>
+#include <string_view>
+#include <vector>
+
+namespace cogs::game {
+
+#ifdef NDEBUG
+inline constexpr bool strict_handles_by_default = false;
+#else
+inline constexpr bool strict_handles_by_default = true;
+#endif
+
+struct GameRuntimeOptions {
+    // How a native treats a wrong or stale handle: true raises a script error naming the
+    // function, false logs once per function and does nothing. Debug builds are strict.
+    bool strict_handles = strict_handles_by_default;
+    std::uint64_t collect_budget_ns = 1'000'000; // the garbage collector's share of each frame
+    std::uint32_t max_ticks_per_frame = 8;
+};
+
+// What startGame asked for while the bundle loaded.
+struct GameSetup {
+    bool started = false; // startGame ran and gave a frame function
+    std::string title;
+    view::Vec2 design_size{1280.0f, 720.0f};
+    std::uint32_t tick_rate = 0; // 0 for a turn-based game, which has no clock
+
+    struct Binding {
+        std::string action;
+        input::InputSource source = input::InputSource::Key;
+        std::uint32_t code = 0;
+    };
+    std::vector<Binding> bindings; // by key name, mouse button or touch
+};
+
+struct RuntimeState; // private to engine/game
+
+// What one frame() did.
+struct FrameReport {
+    std::uint32_t ticks = 0; // ticks handed to the script
+    bool called = false;     // the script's frame function ran, whether or not it failed
+};
+
+// A game's script with the engine services it drives: a ScriptHost whose cogs_native table holds
+// the node, tween, asset, audio, clock, input, app and debug functions packages/engine wraps, the
+// view tree and tweens they change, and the game clock. Assets and audio belong to the caller, so
+// tests can run all of it without a window or GPU; drawing the tree is the caller's too.
+//
+// Each frame the caller queues input and window events, then calls frame(), which advances the
+// clock and tweens and calls the script's frame function once with everything in one table.
+// Handles cross into Lua as integers that also carry their kind, so a node handle given where a
+// texture is wanted is caught.
+class GameRuntime {
+  public:
+    GameRuntime(assets::Assets &assets, audio::Audio &audio,
+                const GameRuntimeOptions &options = {});
+    ~GameRuntime();
+    GameRuntime(const GameRuntime &) = delete;
+    GameRuntime &operator=(const GameRuntime &) = delete;
+
+    // Runs a bundle, which is expected to call startGame. False, having logged, when it failed
+    // to load or did not start a game.
+    bool load(std::string_view source, std::string_view chunk_name,
+              std::optional<script::SourceMap> map = std::nullopt);
+    // Reads `bundle_path` and, when there is one, its .map beside it; sources in the map resolve
+    // against the bundle's directory.
+    bool load_file(const std::string &bundle_path);
+
+    const GameSetup &setup() const;
+    // input::default_action_map() with the game's bindings added.
+    input::ActionMap action_map() const;
+    // Names the ids queue_input() will see; call with the map the app uses.
+    void set_action_map(const input::ActionMap &map);
+
+    // Queues the frame's input events, in arrival order, with pointers in both roots'
+    // coordinates for a window of `window` pixels.
+    void queue_input(const input::InputFrame &frame, view::Vec2 window);
+    void queue_resize(view::Vec2 window);
+    // Holds or lifts the clock's Background pause reason, queueing the event when it changes.
+    void set_backgrounded(bool backgrounded);
+
+    // Advances the clock and tweens by real_delta_ns, calls the script's frame function with the
+    // queued events, then steps the garbage collector within its budget.
+    FrameReport frame(std::uint64_t real_delta_ns);
+
+    view::ViewTree &tree();
+    view::Tweens &tweens();
+    GameClock &clock();
+    script::ScriptHost &script();
+
+    std::size_t node_count() const; // live nodes, the two roots not counted
+    std::uint64_t error_count() const;
+    const std::vector<std::string> &scene_stack() const; // as the script last reported it
+    bool quit_requested() const;
+
+    // The natives registered in cogs_native that native.d.ts does not declare, and those it
+    // declares that are not registered. A debug build logs both when the runtime starts.
+    std::vector<std::string> undeclared_natives();
+    std::vector<std::string> missing_natives();
+
+  private:
+    std::unique_ptr<RuntimeState> impl_;
+};
+
+} // namespace cogs::game

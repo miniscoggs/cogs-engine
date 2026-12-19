@@ -37,6 +37,8 @@ Code and configuration that was written on Windows but only runs on macOS or in 
 - `ci.yml` caches: `.cache/cpm` keyed on the hash of `cmake/*.cmake` and every `CMakeLists.txt` (with a per-OS prefix fallback) and `.cache/dawn` keyed on `cmake/dawn_version.cmake`; jobs on one OS share a key, so whichever finishes first saves it. Check a second run restores both and skips the downloads.
 - `ci.yml` artifacts: the native playground mounts `assets/` by the absolute source path it was built at, so the uploaded `.exe` (with its DLLs) or macOS binary is for inspection and size, not for running elsewhere; the web artifact (`.html`, `.js`, `.wasm`, `.data`) is self-contained.
 - `dawn.yml` release: check that a second dispatch at the same pins fails cleanly (the tag exists) rather than half-publishing.
+- `engine/game` `ScriptedApp` backgrounding: `SDL_EVENT_WINDOW_MINIMIZED`, `WINDOW_HIDDEN` and `DID_ENTER_BACKGROUND` hold the clock's `background` pause reason and `WINDOW_RESTORED`, `WINDOW_SHOWN` and `DID_ENTER_FOREGROUND` lift it; none has been tried in a running app. Check that minimising on Windows, a browser tab going hidden and a mobile app going to the background send these, and that touch presses on the debug overlay's panel stay away from the game (the finger coordinates are scaled by the window's pixel size, which has only been reasoned about).
+- `cogs_add_scripted_app` on web: `tests/scripted_app` links to an `.html` with Emscripten's default shell and the preloaded bundle and assets, but has not been opened in a browser.
 
 ## Resolved
 

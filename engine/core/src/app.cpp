@@ -149,7 +149,9 @@ SDL_AppResult AppHost::init(void **appstate, AppFactory make_app, int argc, char
 
 SDL_AppResult AppHost::event(void *appstate, SDL_Event *event) {
     App &app = *static_cast<HostState *>(appstate)->app;
-    app.input_.handle_event(*event);
+    if (!app.claims_input(*event)) {
+        app.input_.handle_event(*event);
+    }
     return to_sdl(app.event(*event));
 }
 
@@ -184,6 +186,9 @@ SDL_AppResult AppHost::iterate(void *appstate) {
     }
     state.app->iterate();
     ++state.frames_run;
+    if (state.app->quit_failed_) {
+        return SDL_APP_FAILURE;
+    }
     std::uint64_t exit_after = state.app->config_.command_line.exit_after_frames();
     bool frames_done = exit_after > 0 && state.frames_run >= exit_after;
     return state.app->quit_requested_ || frames_done ? SDL_APP_SUCCESS : SDL_APP_CONTINUE;

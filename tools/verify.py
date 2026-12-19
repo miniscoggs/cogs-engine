@@ -51,6 +51,7 @@ OVERLAY_PATTERN = re.compile(r"playground: overlay drawn (\d+) frames, panel (\d
 IMGUI_MARKER = b"imgui"
 SHADER_REBUILD_CHECK = REPO_ROOT / "tools" / "tests" / "check_shader_rebuild.py"
 GENERATED_ASSETS_CHECK = REPO_ROOT / "tools" / "assets" / "gen_test_assets.py"
+SCRIPTED_APP = "scripted_fixture_app"  # tests/scripted_app, a game executable from a bundle
 SCRIPTED_SMOKE = REPO_ROOT / "tools" / "tests" / "smoke.py"
 WORKFLOW_LINT = REPO_ROOT / "tools" / "lint_workflows.py"
 PACKAGE_LOCK = REPO_ROOT / "package-lock.json"
@@ -173,8 +174,40 @@ def run_overlay_smoke(preset, executable, environment):
         raise VerifyError(f"{preset} overlay smoke: the playground did not draw the overlay")
 
 
+def run_scripted_app_smoke(preset, environment):
+    """Runs the scripted app fixture, a game built as games are, which must draw, quit cleanly and
+    end its report with a JSON summary showing no script or WebGPU errors."""
+    app_dir = REPO_ROOT / "build" / preset / "tests" / "scripted_app"
+    if is_web(preset):
+        # needs a browser canvas, so only the outputs are checked
+        names = [f"{SCRIPTED_APP}.{suffix}" for suffix in ("html", "js", "wasm", "data")]
+        missing = [name for name in names if not (app_dir / name).is_file()]
+        if missing:
+            raise VerifyError(f"{preset} scripted app smoke: missing {', '.join(missing)}")
+        print(f"\n== {preset} scripted app smoke: found {', '.join(names)}", flush=True)
+        return
+    executable = app_dir / (f"{SCRIPTED_APP}.exe" if IS_WINDOWS else SCRIPTED_APP)
+    label = f"{preset} scripted app smoke"
+    command = [str(executable), "--frames", "20", "--exit", "--software"]
+    output = run(label, command, environment, SMOKE_TIMEOUT_SECONDS, capture_output=True)
+    if DEVICE_ERRORS_TEXT in output:
+        raise VerifyError(f"{label}: the app reported WebGPU errors")
+    lines = output.strip().splitlines()
+    try:
+        summary = json.loads(lines[-1]) if lines else None
+    except json.JSONDecodeError:
+        summary = None
+    if not isinstance(summary, dict):
+        raise VerifyError(f"{label}: the last line is not the JSON summary")
+    if summary.get("script_errors") != 0 or summary.get("gpu_errors") != 0:
+        raise VerifyError(f"{label}: the summary reports errors: {lines[-1]}")
+    if not summary.get("frames_drawn") or not summary.get("sprites"):
+        raise VerifyError(f"{label}: the app drew nothing: {lines[-1]}")
+
+
 def run_smoke_checks(preset, environment):
     """Runs the built playground for a few frames; every later smoke check is added here."""
+    run_scripted_app_smoke(preset, environment)
     playground_dir = REPO_ROOT / "build" / preset / "apps" / "playground"
     if is_web(preset):
         check_web_outputs(preset, playground_dir)

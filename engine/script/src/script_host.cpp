@@ -34,6 +34,7 @@ struct HostState {
     std::optional<SourceMap> source_map;
     std::string pending_traceback; // written by the message handler during a protected call
     bool generational = true;
+    std::uint64_t error_count = 0;
 
     static HostState &of(lua_State *state) {
         void *user_data = nullptr;
@@ -89,7 +90,9 @@ struct HostState {
         return resized;
     }
 
-    ScriptError error(std::string label, std::string message, std::string traceback) const {
+    // Maps, logs and counts a failure.
+    ScriptError error(std::string label, std::string message, std::string traceback) {
+        ++error_count;
         if (source_map) {
             message = source_map->rewrite(message, chunk_name);
             traceback = source_map->rewrite(traceback, chunk_name);
@@ -164,24 +167,49 @@ int print_to_log(lua_State *state) {
     return 0;
 }
 
+// The message of the error a failed lua_pcall left on the stack top.
+std::string failure_message(lua_State *state, int status) {
+    if (status == LUA_ERRMEM) {
+        return "not enough memory";
+    }
+    if (lua_type(state, -1) == LUA_TSTRING) {
+        return lua_tostring(state, -1);
+    }
+    return "a native function threw something other than a Lua error";
+}
+
 // cogs_native.guard(fn): calls fn protected; nothing when it returns, else one string, the error's
 // message, a newline and its traceback, with the loaded chunk's lines rewritten to TypeScript.
-// Unlike the host's own calls it does not log: the caller decides what a failure means.
+// It does not log: the caller decides what a failure means.
+// cogs_native.guard(label, fn, ...): calls fn(...) protected and returns whether it returned; a
+// failure is logged under `label` with its TypeScript traceback and counted, as the host's own
+// calls are.
 int guard(lua_State *state) {
+    HostState &impl = HostState::of(state);
+    if (lua_type(state, 1) == LUA_TSTRING) {
+        luaL_checktype(state, 2, LUA_TFUNCTION);
+        int argument_count = lua_gettop(state) - 2;
+        lua_pushcfunction(state, message_handler);
+        lua_insert(state, 2); // label, handler, fn, arguments
+        impl.pending_traceback.clear();
+        int status = lua_pcall(state, argument_count, 0, 2);
+        if (status != LUA_OK) {
+            impl.error(lua_tostring(state, 1), failure_message(state, status),
+                       std::move(impl.pending_traceback));
+        }
+        lua_pushboolean(state, status == LUA_OK ? 1 : 0);
+        return 1;
+    }
     luaL_checktype(state, 1, LUA_TFUNCTION);
     lua_settop(state, 1);
     lua_pushcfunction(state, message_handler);
     lua_insert(state, 1); // handler, fn
-    HostState &impl = HostState::of(state);
     impl.pending_traceback.clear();
     int status = lua_pcall(state, 0, 0, 1);
     if (status == LUA_OK) {
         return 0;
     }
-    std::string message = status == LUA_ERRMEM ? "not enough memory"
-                          : lua_type(state, -1) == LUA_TSTRING
-                              ? lua_tostring(state, -1)
-                              : "a native function threw something other than a Lua error";
+    std::string message = failure_message(state, status);
     std::string traceback = std::move(impl.pending_traceback);
     if (impl.source_map) {
         message = impl.source_map->rewrite(message, impl.chunk_name);
@@ -343,14 +371,7 @@ std::optional<ScriptError> protected_run(HostState &impl, const std::string &lab
         lua_remove(state, handler_index);
         return std::nullopt;
     }
-    std::string message;
-    if (status == LUA_ERRMEM) {
-        message = "not enough memory";
-    } else if (lua_type(state, -1) == LUA_TSTRING) {
-        message = lua_tostring(state, -1);
-    } else {
-        message = "a native function threw something other than a Lua error";
-    }
+    std::string message = failure_message(state, status);
     lua_settop(state, handler_index - 1);
     return impl.error(label, std::move(message), std::move(impl.pending_traceback));
 }
@@ -432,6 +453,26 @@ std::size_t ScriptHost::memory_bytes() const {
            static_cast<std::size_t>(lua_gc(impl_->state, LUA_GCCOUNTB));
 }
 
+std::uint64_t ScriptHost::error_count() const { return impl_->error_count; }
+
 lua_State *ScriptHostAccess::state(ScriptHost &host) { return host.impl_->state; }
+
+std::optional<ScriptError> ScriptHostAccess::call(ScriptHost &host, std::string_view label,
+                                                  int argument_count) {
+    HostState &impl = *host.impl_;
+    lua_State *state = impl.state;
+    int handler_index = lua_gettop(state) - argument_count; // where the function is now
+    lua_pushcfunction(state, message_handler);
+    lua_insert(state, handler_index);
+    impl.pending_traceback.clear();
+    int status = lua_pcall(state, argument_count, 0, handler_index);
+    if (status == LUA_OK) {
+        lua_settop(state, handler_index - 1);
+        return std::nullopt;
+    }
+    std::string message = failure_message(state, status);
+    lua_settop(state, handler_index - 1);
+    return impl.error(std::string(label), std::move(message), std::move(impl.pending_traceback));
+}
 
 } // namespace cogs::script

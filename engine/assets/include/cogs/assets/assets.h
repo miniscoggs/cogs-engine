@@ -69,6 +69,11 @@ template <typename T> class AssetHandle {
     bool is_null() const { return slot_.is_null(); }
     friend bool operator==(AssetHandle, AssetHandle) = default;
 
+    // The slot as a plain handle and back, eg to cross into a script as an integer. from_slot()
+    // only for a slot that slot() gave on a handle of the same asset type.
+    Handle<AssetSlotTag> slot() const { return slot_; }
+    static AssetHandle from_slot(Handle<AssetSlotTag> slot) { return AssetHandle(slot); }
+
   private:
     friend class Assets;
     explicit AssetHandle(Handle<AssetSlotTag> slot) : slot_(slot) {}

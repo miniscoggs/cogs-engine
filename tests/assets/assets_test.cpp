@@ -439,7 +439,9 @@ TEST_CASE("created scopes hold assets like the fixed ones, and releasing one end
     CHECK_FALSE(fixture.assets.release_scope(outgoing));
     CHECK(fixture.assets.progress(outgoing).total == 0);
     CHECK(fixture.assets.reference_count(shared, outgoing) == 0);
+#if COGS_SLOT_MAP_DEBUG // stale handles are reported only in debug builds
     CHECK(StaleScopeCapture::count > 0);
+#endif
     CHECK(fixture.assets.loaded_count() == 1);
 
     CHECK(fixture.assets.release_scope(incoming));

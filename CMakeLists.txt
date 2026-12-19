@@ -37,6 +37,7 @@ add_subdirectory(engine/assets)
 add_subdirectory(engine/script)
 add_subdirectory(engine/view)
 add_subdirectory(engine/debug)
+add_subdirectory(engine/game)
 
 add_subdirectory(apps/headless)
 

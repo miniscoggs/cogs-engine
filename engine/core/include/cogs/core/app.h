@@ -66,6 +66,9 @@ class App {
     App &operator=(const App &) = delete;
 
     virtual AppResult init() { return AppResult::Continue; }
+    // Called first for every event: true when something drawn over the game, eg the debug
+    // overlay's panel, takes it, so input() never sees it. event() is still called.
+    virtual bool claims_input(const SDL_Event & /*event*/) { return false; }
     // The default quits when the platform asks to, eg the last window closing.
     virtual AppResult event(const SDL_Event &event);
     virtual void tick() {} // advance the simulation by tick_seconds(), reading input()
@@ -89,7 +92,11 @@ class App {
     // Replaces the actions, eg once a script has bound its own; held actions release, without
     // edges, and input() is empty until the next batch closes.
     void set_action_map(input::ActionMap map);
-    void request_quit() { quit_requested_ = true; } // the host quits with success after this frame
+    // The host quits after this frame, with success unless `result` is Failure.
+    void request_quit(AppResult result = AppResult::Success) {
+        quit_requested_ = true;
+        quit_failed_ = quit_failed_ || result == AppResult::Failure;
+    }
 
   private:
     friend struct AppHost;
@@ -106,6 +113,7 @@ class App {
     input::Input input_{config_.actions};
     input::InputFrame input_frame_;
     bool quit_requested_ = false;
+    bool quit_failed_ = false;
 };
 
 } // namespace cogs

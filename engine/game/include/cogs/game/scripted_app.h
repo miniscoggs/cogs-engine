@@ -1,0 +1,68 @@
+#pragma once
+
+#include "cogs/assets/assets.h"
+#include "cogs/assets/renderer_texture_loader.h"
+#include "cogs/assets/vfs.h"
+#include "cogs/audio/audio.h"
+#include "cogs/core/app.h"
+#include "cogs/debug/debug_host.h"
+#include "cogs/game/game_runtime.h"
+#include "cogs/render/renderer.h"
+#include "cogs/render/sprite_batch.h"
+
+#include <SDL3/SDL_touch.h>
+
+#include <cstdint>
+#include <memory>
+#include <string>
+#include <vector>
+
+namespace cogs::game {
+
+struct ScriptedAppConfig {
+    std::string bundle_path; // the game's Lua bundle; its .map beside it names TypeScript lines
+    std::string assets_dir;  // mounted as the game's assets
+};
+
+// An App that runs a TypeScript game: it owns the renderer, assets, audio and a GameRuntime (the
+// view tree, tweens, game clock and script), so a game's executable is COGS_SCRIPTED_APP_MAIN with
+// a bundle and an assets folder. It takes the launch flags every Cogs app does (--frames, --exit,
+// --software, --capture, --overlay, --simulate) and ends with an exit report whose last line is
+// one JSON summary.
+class ScriptedApp : public App {
+  public:
+    explicit ScriptedApp(ScriptedAppConfig config);
+    ~ScriptedApp() override;
+
+    AppResult init() override;
+    bool claims_input(const SDL_Event &event) override;
+    AppResult event(const SDL_Event &event) override;
+    void frame(std::uint64_t real_delta_ns) override;
+    void render(double alpha) override;
+    void quit() override;
+
+  private:
+    view::Vec2 window_pixels() const;
+    bool over_overlay(float x, float y) const;
+
+    ScriptedAppConfig app_config_;
+    std::string name_; // the bundle's file name without .lua, which prefixes the report lines
+    render::Renderer renderer_;
+    debug::DebugHost debug_; // after renderer_, so it is destroyed first
+    assets::Vfs vfs_;
+    assets::RendererTextureLoader texture_loader_{renderer_};
+    assets::Assets assets_{vfs_, texture_loader_};
+    audio::Audio audio_;
+    render::SpriteBatch sprites_{frame_arena()};
+    std::unique_ptr<GameRuntime> runtime_; // after the services it uses, so it goes first
+    bool gpu_created_ = false;
+    // mouse buttons (bit n-1 for button n) and fingers whose press began on the overlay's panel,
+    // and buttons whose press began on the game: each keeps its pointer until released
+    std::uint32_t overlay_buttons_ = 0;
+    std::uint32_t game_buttons_ = 0;
+    std::vector<SDL_FingerID> overlay_fingers_;
+    std::uint64_t frames_ = 0;
+    std::uint64_t frames_drawn_ = 0;
+};
+
+} // namespace cogs::game

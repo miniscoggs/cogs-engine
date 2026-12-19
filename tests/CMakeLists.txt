@@ -10,7 +10,7 @@ CPMAddPackage(
 add_executable(cogs_tests main.cpp assets/assets_test.cpp assets/vfs_test.cpp audio/decode_test.cpp
     core/app_config_test.cpp core/asset_id_test.cpp core/game_clock_test.cpp
     core/input_script_test.cpp core/memory_test.cpp core/slot_map_test.cpp core/time_test.cpp
-    core/version_test.cpp input/input_test.cpp render/sprite_batch_test.cpp
+    core/version_test.cpp game/game_runtime_test.cpp input/input_test.cpp render/sprite_batch_test.cpp
     render/text_layout_test.cpp script/script_host_test.cpp script/source_map_test.cpp
     view/tweens_test.cpp view/view_tree_test.cpp)
 if(NOT EMSCRIPTEN)
@@ -21,7 +21,7 @@ if(NOT EMSCRIPTEN)
     target_sources(cogs_tests PRIVATE core/app_frame_test.cpp)
 endif()
 target_link_libraries(cogs_tests PRIVATE cogs_core cogs_assets cogs_audio cogs_input cogs_render
-    cogs_script_private cogs_view doctest::doctest)
+    cogs_script_private cogs_view cogs_game doctest::doctest)
 cogs_target_warnings(cogs_tests)
 
 # files the tests read through the VFS, the fixtures and the project's generated assets: where
@@ -49,6 +49,14 @@ if(EMSCRIPTEN)
 else()
     target_compile_definitions(cogs_tests PRIVATE
         COGS_TEST_SCRIPTS_DIR="${CMAKE_BINARY_DIR}/scripts/fixture")
+endif()
+# the scripted app fixture: a game started with startGame, for GameRuntime's tests
+cogs_add_scripts(cogs_tests PROJECT fixtures/scripted_app/tsconfig.json OUTPUT_NAME scripted_app)
+if(EMSCRIPTEN)
+    target_compile_definitions(cogs_tests PRIVATE COGS_TEST_SCRIPTED_APP_DIR="/scripts/scripted_app")
+else()
+    target_compile_definitions(cogs_tests PRIVATE
+        COGS_TEST_SCRIPTED_APP_DIR="${CMAKE_BINARY_DIR}/scripts/scripted_app")
 endif()
 
 if(EMSCRIPTEN)
@@ -97,3 +105,4 @@ cogs_add_script_replay_test(game_fixture_replay PROJECT fixtures/games/tsconfig.
     REPLAY fixtures/games/replays/runner.json HASH ae2df7d7a3070f06)
 
 add_subdirectory(gpu)
+add_subdirectory(scripted_app)
