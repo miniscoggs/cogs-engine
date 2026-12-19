@@ -397,6 +397,21 @@ describe("scene director lifecycle", () => {
         expect(fake.paused.has("menu")).toBe(false);
     });
 
+    it("holds the menu pause reason while the first scenes load onto an empty stack", () => {
+        const director = makeDirector([recordingScene("game")]);
+        fake.setAssetState("game/picture", "loading");
+        wanted = ["game"];
+        director.reconcile();
+        expect(director.stackIds).toEqual([]);
+        expect(fake.paused.has("menu")).toBe(true);
+        runFrames(director, 0.2);
+        expect(fake.paused.has("menu")).toBe(true);
+        fake.setAssetState("game/picture", "ready");
+        runFrames(director, 0.2);
+        expect(director.stackIds).toEqual(["game"]);
+        expect(fake.paused.has("menu")).toBe(false);
+    });
+
     it("exits everything on shutdown, keeping view memories", () => {
         const director = makeDirector([
             recordingScene("a", { keepAlive: true, viewMemory: () => ({ seen: true }) }),

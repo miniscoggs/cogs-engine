@@ -36,6 +36,7 @@ NATIVE_PRESET_PREFIXES = {"Windows": "windows-msvc", "Darwin": "macos"}
 WEB_PRESET_PREFIX = "web"
 PNG_SIGNATURE = b"\x89PNG\r\n\x1a\n"
 SMOKE_TIMEOUT_SECONDS = 120  # a playground that never quits must fail the gate, not hang it
+SOFTWARE_FLAGS = ["--software"] if IS_WINDOWS else []  # only D3D12 has a CPU adapter, WARP
 DEVICE_ERRORS_TEXT = "WebGPU errors"  # in the count the playground prints on quit, if not zero
 # the playground's exit report; SDL allocates as soon as it starts, so a zero core peak means the
 # SDL allocator hook is not counting
@@ -164,11 +165,13 @@ def check_png(preset, path):
 
 
 def run_capture_smoke(preset, executable, environment):
-    # the software adapter and capture path, as headless runs and screenshots use them
+    # the capture path, on the software adapter where there is one, as headless runs and
+    # screenshots use them
     capture = REPO_ROOT / "build" / preset / "smoke" / "frame.png"
     capture.parent.mkdir(parents=True, exist_ok=True)
     capture.unlink(missing_ok=True)
-    command = [str(executable), "--frames", "30", "--exit", "--software", "--capture", str(capture)]
+    command = [str(executable), "--frames", "30", "--exit", *SOFTWARE_FLAGS, "--capture",
+               str(capture)]
     run_playground(f"{preset} capture smoke", command, environment)
     check_png(preset, capture)
 
@@ -195,7 +198,7 @@ def run_scripted_app_smoke(preset, environment, app, app_dir, label):
         print(f"\n== {label}: found {', '.join(names)}", flush=True)
         return
     executable = app_dir / (f"{app}.exe" if IS_WINDOWS else app)
-    command = [str(executable), "--frames", "20", "--exit", "--software"]
+    command = [str(executable), "--frames", "20", "--exit", *SOFTWARE_FLAGS]
     output = run(label, command, environment, SMOKE_TIMEOUT_SECONDS, capture_output=True)
     if DEVICE_ERRORS_TEXT in output:
         raise VerifyError(f"{label}: the app reported WebGPU errors")

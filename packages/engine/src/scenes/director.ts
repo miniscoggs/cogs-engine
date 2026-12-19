@@ -175,6 +175,7 @@ class SceneDirector<State, Action extends GameAction, Event> {
                 this.reconcileOnce();
                 passes++;
             } while (this.dirty && this.transition === undefined && passes < MAX_PASSES);
+            this.syncPause();
         } finally {
             this.depth--;
         }
@@ -701,9 +702,13 @@ class SceneDirector<State, Action extends GameAction, Event> {
         this.reportStack();
     }
 
-    /** Holds the clock's menu reason exactly while an overlay is on the stack. */
+    /**
+     * Holds the clock's menu reason exactly while an overlay is on the stack, or the stack is empty
+     * with its first scenes on the way, so no tick runs before a scene can show it.
+     */
     private syncPause(): void {
-        const wanted = this.stack.some((live) => live.definition.overlay === true);
+        const arriving = this.stack.length === 0 && this.pending;
+        const wanted = arriving || this.stack.some((live) => live.definition.overlay === true);
         if (wanted && !this.menuHeld) {
             cogs_native.clock_pause("menu");
         } else if (!wanted && this.menuHeld) {

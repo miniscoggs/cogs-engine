@@ -78,7 +78,10 @@ interface SceneDefinition<State, Action extends GameAction, Event, Assets extend
     preload?: readonly string[];
     /** How the scene arrives, and leaves when popped. Default none. */
     transition?: SceneTransition;
-    /** An overlay holds the clock's `menu` pause reason while it is on the stack. */
+    /**
+     * An overlay holds the clock's `menu` pause reason while it is on the stack. The director also
+     * holds it while an empty stack waits for its first scenes.
+     */
     overlay?: boolean;
 }
 
