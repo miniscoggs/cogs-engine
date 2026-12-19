@@ -10,6 +10,7 @@ set(CMAKE_EXPORT_COMPILE_COMMANDS ON)
 
 option(COGS_BUILD_TESTS "Build the Cogs test executables" ON)
 option(COGS_BUILD_PLAYGROUND "Build the playground app" ON)
+option(COGS_BUILD_DEMO "Build the Cog Catcher demo game" ON)
 option(COGS_DEBUG_HOST "Build the debug overlay module (cogs_debug)" ON)
 option(COGS_DEV_TOOLS "Build the development tools module (cogs_dev: hot reload)" OFF)
 if(EMSCRIPTEN AND COGS_DEV_TOOLS)
@@ -51,6 +52,10 @@ add_subdirectory(apps/headless)
 
 if(COGS_BUILD_PLAYGROUND)
     add_subdirectory(apps/playground)
+endif()
+
+if(COGS_BUILD_DEMO)
+    add_subdirectory(apps/demo)
 endif()
 
 if(COGS_BUILD_TESTS)

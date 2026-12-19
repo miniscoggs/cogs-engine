@@ -1,4 +1,4 @@
-"""Generates the playground's and the tests' assets: shapes drawn in code and a synthesised click.
+"""Generates the apps' and the tests' assets: shapes drawn in code and a synthesised click.
 
     python tools/assets/gen_test_assets.py           writes them under assets/
     python tools/assets/gen_test_assets.py --check   fails if the committed files differ
@@ -32,6 +32,19 @@ COG_TEETH = 10
 BACKGROUND_WIDTH = 256
 BACKGROUND_HEIGHT = 144
 BACKGROUND_GRID = 16
+
+# the demo's catcher: a tray, wider at the top, with a lighter rim
+CATCHER_WIDTH = 160
+CATCHER_HEIGHT = 48
+CATCHER_RIM = 10  # rows
+CATCHER_COLOUR = (96, 168, 196)  # steel blue
+CATCHER_RIM_COLOUR = (164, 214, 232)
+
+PAUSE_SIZE = 64
+PAUSE_COLOUR = (236, 236, 240)
+
+SPARK_SIZE = 32
+SPARK_COLOUR = (255, 236, 170)  # warm white
 
 CLICK_RATE = 48000
 CLICK_SECONDS = 0.06
@@ -165,6 +178,69 @@ def cog():
     return image
 
 
+def supersampled(width, height, inside, colour_at):
+    """An image whose alpha is the share of each pixel's subsamples inside a shape; inside takes
+    pixel coordinates, colour_at a pixel's row and column."""
+    image = Image(width, height)
+    step = 1.0 / SUPERSAMPLES
+    for y in range(height):
+        for x in range(width):
+            covered = sum(
+                inside(x + (sub_x + 0.5) * step, y + (sub_y + 0.5) * step)
+                for sub_y in range(SUPERSAMPLES)
+                for sub_x in range(SUPERSAMPLES)
+            )
+            alpha = round(255 * covered / (SUPERSAMPLES * SUPERSAMPLES))
+            image.set(x, y, colour_at(x, y) + (alpha,))
+    return image
+
+
+def inside_catcher(x, y):
+    """A trapezoid narrowing by a sixth of the width each side, its bottom corners rounded."""
+    depth = y / CATCHER_HEIGHT
+    inset = CATCHER_WIDTH / 6 * depth
+    if y < 0 or y > CATCHER_HEIGHT or x < inset or x > CATCHER_WIDTH - inset:
+        return False
+    corner = 12
+    bottom = CATCHER_HEIGHT - corner
+    for centre_x in (inset + corner, CATCHER_WIDTH - inset - corner):
+        beyond = x < centre_x if centre_x < CATCHER_WIDTH / 2 else x > centre_x
+        if y > bottom and beyond:
+            return math.hypot(x - centre_x, y - bottom) <= corner
+    return True
+
+
+def catcher():
+    return supersampled(CATCHER_WIDTH, CATCHER_HEIGHT, inside_catcher,
+                        lambda x, y: CATCHER_RIM_COLOUR if y < CATCHER_RIM else CATCHER_COLOUR)
+
+
+def inside_pause(x, y):
+    """A disc with two upright bars cut out of it."""
+    half = PAUSE_SIZE / 2
+    if math.hypot(x - half, y - half) > half - 1:
+        return False
+    in_bar_rows = PAUSE_SIZE * 0.3 <= y <= PAUSE_SIZE * 0.7
+    in_bar = PAUSE_SIZE * 0.34 <= x <= PAUSE_SIZE * 0.45 or PAUSE_SIZE * 0.55 <= x <= PAUSE_SIZE * 0.66
+    return not (in_bar_rows and in_bar)
+
+
+def pause_icon():
+    return supersampled(PAUSE_SIZE, PAUSE_SIZE, inside_pause, lambda x, y: PAUSE_COLOUR)
+
+
+def spark():
+    # a soft glow: alpha falls with the square of the distance from the centre
+    image = Image(SPARK_SIZE, SPARK_SIZE)
+    half = SPARK_SIZE / 2
+    for y in range(SPARK_SIZE):
+        for x in range(SPARK_SIZE):
+            distance = math.hypot(x + 0.5 - half, y + 0.5 - half) / half
+            alpha = round(255 * max(0.0, 1.0 - distance) ** 2)
+            image.set(x, y, SPARK_COLOUR + (alpha,))
+    return image
+
+
 def background():
     image = Image(BACKGROUND_WIDTH, BACKGROUND_HEIGHT)
     for y in range(BACKGROUND_HEIGHT):
@@ -201,6 +277,9 @@ def outputs():
         "sprites/cog.png": cog(),
         "sprites/background.png": background(),
         "sprites/quadrants.png": quadrants(),
+        "sprites/catcher.png": catcher(),
+        "sprites/pause.png": pause_icon(),
+        "sprites/spark.png": spark(),
     }
     for name, image in pngs.items():
         yield name, encode_png(image), lambda data, image=image: decode_png(data) == (

@@ -216,7 +216,12 @@ void ScriptedApp::frame(std::uint64_t real_delta_ns) {
     assets_.pump();
     audio_.pump();
     runtime_->queue_input(input(), window_pixels());
-    runtime_->frame(real_delta_ns);
+    bool paused = runtime_->clock().paused();
+    FrameReport report = runtime_->frame(real_delta_ns);
+    if (paused) {
+        ++paused_frames_;
+        paused_ticks_ += report.ticks;
+    }
     if (runtime_->quit_requested()) {
         request_quit();
     }
@@ -277,8 +282,8 @@ void ScriptedApp::quit() {
     }
     scenes += "]";
     std::printf("%s: %" PRIu64 " script errors, %zu nodes, %" PRIu64 " ticks, %" PRIu64
-                " frames (%" PRIu64 " drawn) in %.3f s\n",
-                name, script_errors, nodes, ticks, frames_, frames_drawn_,
+                " frames (%" PRIu64 " drawn, %" PRIu64 " paused) in %.3f s\n",
+                name, script_errors, nodes, ticks, frames_, frames_drawn_, paused_frames_,
                 static_cast<double>(clock().elapsed_ns()) / nanoseconds_per_second);
     hot_reload_.reset();
     runtime_.reset(); // closes the script before the services it used go
@@ -296,10 +301,12 @@ void ScriptedApp::quit() {
     }
     // one JSON line, last of all, for tools that read the run
     std::printf("{\"app\":%s,\"frames\":%" PRIu64 ",\"frames_drawn\":%" PRIu64 ",\"ticks\":%" PRIu64
+                ",\"paused_frames\":%" PRIu64 ",\"paused_ticks\":%" PRIu64
                 ",\"draw_calls\":%u,\"sprites\":%u,\"script_errors\":%" PRIu64
                 ",\"nodes\":%zu,\"scenes\":%s,\"gpu_errors\":%" PRIu64 ",\"memory_peak_bytes\":{",
-                json_string(name_).c_str(), frames_, frames_drawn_, ticks, last_frame.draw_calls,
-                last_frame.sprites, script_errors, nodes, scenes.c_str(), gpu_errors);
+                json_string(name_).c_str(), frames_, frames_drawn_, ticks, paused_frames_,
+                paused_ticks_, last_frame.draw_calls, last_frame.sprites, script_errors, nodes,
+                scenes.c_str(), gpu_errors);
     for (std::size_t index = 0; index < mem_category_count; ++index) {
         std::printf("%s\"%s\":%" PRIu64, index == 0 ? "" : ",",
                     mem_category_name(static_cast<MemCategory>(index)),

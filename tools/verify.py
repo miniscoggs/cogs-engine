@@ -7,7 +7,8 @@
                                            the generated assets check, that no ImGui is in a
                                            release playground and no hot reload in a release
                                            scripted app, the scripted f1_smoke scene and
-                                           an actionlint pass over .github/workflows
+                                           demo runs, and an actionlint pass over
+                                           .github/workflows
     python tools/verify.py --preset NAME   one preset
 
 Every mode first runs `npm ci` when node_modules does not match package-lock.json, then the
@@ -55,6 +56,7 @@ DEV_TOOLS_MARKER = b"cogs-dev: hot reload"
 SHADER_REBUILD_CHECK = REPO_ROOT / "tools" / "tests" / "check_shader_rebuild.py"
 GENERATED_ASSETS_CHECK = REPO_ROOT / "tools" / "assets" / "gen_test_assets.py"
 SCRIPTED_APP = "scripted_fixture_app"  # tests/scripted_app, a game executable from a bundle
+DEMO_APP = "demo"  # apps/demo, Cog Catcher
 SCRIPTED_SMOKE = REPO_ROOT / "tools" / "tests" / "smoke.py"
 WORKFLOW_LINT = REPO_ROOT / "tools" / "lint_workflows.py"
 PACKAGE_LOCK = REPO_ROOT / "package-lock.json"
@@ -177,20 +179,19 @@ def run_overlay_smoke(preset, executable, environment):
         raise VerifyError(f"{preset} overlay smoke: the playground did not draw the overlay")
 
 
-def run_scripted_app_smoke(preset, environment):
-    """Runs the scripted app fixture, a game built as games are, which must draw, quit cleanly and
-    end its report with a JSON summary showing no script or WebGPU errors."""
-    app_dir = REPO_ROOT / "build" / preset / "tests" / "scripted_app"
+def run_scripted_app_smoke(preset, environment, app, app_dir, label):
+    """Runs a scripted app, a game built from a bundle, which must draw, quit cleanly and end its
+    report with a JSON summary showing no script or WebGPU errors."""
+    label = f"{preset} {label}"
     if is_web(preset):
         # needs a browser canvas, so only the outputs are checked
-        names = [f"{SCRIPTED_APP}.{suffix}" for suffix in ("html", "js", "wasm", "data")]
+        names = [f"{app}.{suffix}" for suffix in ("html", "js", "wasm", "data")]
         missing = [name for name in names if not (app_dir / name).is_file()]
         if missing:
-            raise VerifyError(f"{preset} scripted app smoke: missing {', '.join(missing)}")
-        print(f"\n== {preset} scripted app smoke: found {', '.join(names)}", flush=True)
+            raise VerifyError(f"{label}: missing {', '.join(missing)}")
+        print(f"\n== {label}: found {', '.join(names)}", flush=True)
         return
-    executable = app_dir / (f"{SCRIPTED_APP}.exe" if IS_WINDOWS else SCRIPTED_APP)
-    label = f"{preset} scripted app smoke"
+    executable = app_dir / (f"{app}.exe" if IS_WINDOWS else app)
     command = [str(executable), "--frames", "20", "--exit", "--software"]
     output = run(label, command, environment, SMOKE_TIMEOUT_SECONDS, capture_output=True)
     if DEVICE_ERRORS_TEXT in output:
@@ -210,7 +211,11 @@ def run_scripted_app_smoke(preset, environment):
 
 def run_smoke_checks(preset, environment):
     """Runs the built playground for a few frames; every later smoke check is added here."""
-    run_scripted_app_smoke(preset, environment)
+    build_dir = REPO_ROOT / "build" / preset
+    run_scripted_app_smoke(preset, environment, SCRIPTED_APP, build_dir / "tests" / "scripted_app",
+                           "scripted app smoke")
+    run_scripted_app_smoke(preset, environment, DEMO_APP, build_dir / "apps" / "demo",
+                           "demo smoke")
     playground_dir = REPO_ROOT / "build" / preset / "apps" / "playground"
     if is_web(preset):
         check_web_outputs(preset, playground_dir)

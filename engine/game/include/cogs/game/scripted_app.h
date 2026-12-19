@@ -69,6 +69,9 @@ class ScriptedApp : public App {
     std::vector<SDL_FingerID> overlay_fingers_;
     std::uint64_t frames_ = 0;
     std::uint64_t frames_drawn_ = 0;
+    // frames that began with the clock paused, and the ticks they ran (none unless stepped)
+    std::uint64_t paused_frames_ = 0;
+    std::uint64_t paused_ticks_ = 0;
 };
 
 } // namespace cogs::game

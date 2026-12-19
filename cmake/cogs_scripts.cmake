@@ -169,15 +169,16 @@ function(cogs_add_script_replay_test name)
     set_tests_properties(${name} PROPERTIES PASS_REGULAR_EXPRESSION "final state hash ${arg_HASH}")
 endfunction()
 
-# cogs_add_scripted_app(<target> PROJECT <tsconfig> ASSETS <dir> SOURCES <main.cpp>...) adds a
-# game executable: the sources (usually one file with COGS_SCRIPTED_APP_MAIN), linked with
-# ScriptedApp, and the project's bundle as ${CMAKE_BINARY_DIR}/scripts/<target>/<target>.lua. It
-# defines COGS_APP_BUNDLE and COGS_APP_ASSETS_DIR for the sources: the build and source trees
-# natively, the preloaded /scripts/<target> and /assets on web, where the executable is an .html.
+# cogs_add_scripted_app(<target> PROJECT <tsconfig> ASSETS <dir> SOURCES <main.cpp>...
+# [SHELL <shell.html>]) adds a game executable: the sources (usually one file with
+# COGS_SCRIPTED_APP_MAIN), linked with ScriptedApp, and the project's bundle as
+# ${CMAKE_BINARY_DIR}/scripts/<target>/<target>.lua. It defines COGS_APP_BUNDLE and
+# COGS_APP_ASSETS_DIR for the sources: the build and source trees natively, the preloaded
+# /scripts/<target> and /assets on web, where the executable is an .html (from SHELL when given).
 # Natively it also writes ${CMAKE_BINARY_DIR}/dev/<target>.json, which tools/dev.py reads to find
 # the project, the bundle and the executable.
 function(cogs_add_scripted_app target)
-    cmake_parse_arguments(PARSE_ARGV 1 arg "" "PROJECT;ASSETS" "SOURCES")
+    cmake_parse_arguments(PARSE_ARGV 1 arg "" "PROJECT;ASSETS;SHELL" "SOURCES")
     if(NOT arg_PROJECT OR NOT arg_ASSETS OR NOT arg_SOURCES)
         message(FATAL_ERROR "cogs_add_scripted_app(${target}) needs PROJECT, ASSETS and SOURCES")
     endif()
@@ -193,6 +194,12 @@ function(cogs_add_scripted_app target)
         target_compile_definitions(${target} PRIVATE
             COGS_APP_BUNDLE="/scripts/${target}/${target}.lua" COGS_APP_ASSETS_DIR="/assets")
         set_target_properties(${target} PROPERTIES SUFFIX ".html")
+        if(arg_SHELL)
+            cmake_path(ABSOLUTE_PATH arg_SHELL BASE_DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}"
+                NORMALIZE OUTPUT_VARIABLE shell_file)
+            target_link_options(${target} PRIVATE "--shell-file=${shell_file}")
+            set_property(TARGET ${target} APPEND PROPERTY LINK_DEPENDS "${shell_file}")
+        endif()
     else()
         set(bundle "${CMAKE_BINARY_DIR}/scripts/${target}/${target}.lua")
         target_compile_definitions(${target} PRIVATE

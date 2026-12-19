@@ -41,6 +41,8 @@ Code and configuration that was written on Windows but only runs on macOS or in 
 - `tools/dev.py` on macOS: run only on Windows. It builds `macos-debug`, then launches the app and `node .../tstl.js --watch` directly; check the watcher is stopped when the app quits and on Ctrl+C.
 - `engine/dev` file polling: the change check compares size and modification time from `SDL_GetPathInfo`; on Windows these have 100 ns resolution. Check an edit on macOS (APFS, nanosecond times) is picked up, including two saves within the same second.
 - `cogs_add_scripted_app` on web: `tests/scripted_app` links to an `.html` with Emscripten's default shell and the preloaded bundle and assets, but has not been opened in a browser.
+- `apps/demo` on web: built with its own `shell.html` through `cogs_add_scripted_app`'s `SHELL` option, which has only been linked, not opened in a browser. Check the page is titled Cog Catcher and fills the window.
+- `apps/demo` on a touch screen: a tap is both a `confirm` and a `pointerDown`, so the control code treats a second restart or resume from one tap as harmless (`apps/demo/src/control/input.ts`). Only mouse clicks have run. Check one tap moves the catcher to that lane, a tap on the pause button opens the pause overlay without also moving, a tap anywhere resumes, and a tap after game over starts one new game.
 
 ## Resolved
 

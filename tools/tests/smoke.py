@@ -1,13 +1,22 @@
 #!/usr/bin/env python3
-"""Run the playground's f1_smoke scene with scripted input and check what it did.
+"""Run the playground's f1_smoke scene and the Cog Catcher demo with scripted input and check
+what they did.
 
     python tools/tests/smoke.py [--preset windows-msvc-debug]
 
-Runs the built playground for 180 frames on the software adapter with SDL's dummy audio driver,
-playing tests/fixtures/f1_smoke.sim, and writes build/f1_smoke.png and build/f1_smoke.log. Fails
-unless it exits 0 having played one voice for the scripted confirm, applied the scripted pointer
-press, drawn in at most the gate's draw calls with no GPU errors, and written the capture. The
-preset must already be built; tools/verify.py --full runs this after its presets pass.
+Both run on the software adapter with SDL's dummy audio driver. The preset must already be built;
+tools/verify.py --full runs this after its presets pass.
+
+f1_smoke: the playground for 180 frames playing tests/fixtures/f1_smoke.sim, writing
+build/f1_smoke.png and build/f1_smoke.log. Fails unless it exits 0 having played one voice for
+the scripted confirm, applied the scripted pointer press, drawn in at most the gate's draw calls
+with no GPU errors, and written the capture.
+
+demo: the demo three times playing tests/fixtures/demo.sim, which skips the splash, moves, pauses
+for 120 frames and resumes. Each run stops at a different frame and writes its last frame and
+output as build/demo_<shot>.png and .log: on the splash, during the pause, and back in gameplay.
+Each must exit 0 with no script or GPU errors and the expected scene stack; no tick may run on a
+paused frame, and the gameplay run must have spent the pause paused.
 """
 
 import argparse
@@ -19,7 +28,7 @@ import sys
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
-from toolchain_env import ToolError  # noqa: E402
+from toolchain_env import IS_WINDOWS, ToolError  # noqa: E402
 from verify import (  # noqa: E402
     MAX_PLAYGROUND_DRAW_CALLS,
     NATIVE_PRESET_PREFIXES,
@@ -37,15 +46,26 @@ AUDIO_DRIVER_TEXT = "playground: audio dummy"
 # what the script does: one confirm and one pointer press
 EXPECTED_COUNTS = {"confirms": 1, "voices_played": 1, "pointer_moves": 1, "gpu_errors": 0}
 
+DEMO_SCRIPT = REPO_ROOT / "tests" / "fixtures" / "demo.sim"
+DEMO_CONFIRM_FRAME = 30  # demo.sim's confirm that skips the splash
+DEMO_PAUSE_FRAMES = (180, 300)  # its pause press and the confirm that resumes
+# frames between the pause press and the overlay holding the clock, at most
+DEMO_PAUSE_LATENCY = 30
+# each run: its frame count and the stack it must end on
+DEMO_SHOTS = {
+    "splash": (25, ["splash"]),
+    "pause": (260, ["gameplay", "pause"]),
+    "gameplay": (360, ["gameplay"]),
+}
 
-def run_scene(preset):
-    """Runs the scripted scene, logging its output; returns the output."""
-    command = [str(playground_binary(preset)), "--scene", "f1_smoke", "--frames", str(FRAMES),
-               "--exit", "--software", "--capture", str(CAPTURE), "--simulate", str(SCRIPT)]
+
+def run_app(label, command, capture, log):
+    """Runs an app on the software adapter with silent audio, writing its output to log; returns
+    the output."""
     environment = dict(os.environ, SDL_AUDIO_DRIVER="dummy")  # SDL3's name for SDL_AUDIODRIVER
-    CAPTURE.parent.mkdir(parents=True, exist_ok=True)
-    CAPTURE.unlink(missing_ok=True)
-    print(f"== f1_smoke: {' '.join(command)}", flush=True)
+    capture.parent.mkdir(parents=True, exist_ok=True)
+    capture.unlink(missing_ok=True)
+    print(f"== {label}: {' '.join(command)}", flush=True)
     try:
         completed = subprocess.run(command, cwd=REPO_ROOT, env=environment,
                                    stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
@@ -54,27 +74,27 @@ def run_scene(preset):
     except subprocess.TimeoutExpired as expired:
         output, exit_code = expired.stdout or b"", None
     text = output.decode("utf-8", errors="replace")
-    LOG.write_text(text, encoding="utf-8")
+    log.write_text(text, encoding="utf-8")
     print(text, end="", flush=True)
     if exit_code is None:
-        raise ToolError(f"f1_smoke had not exited after {SMOKE_TIMEOUT_SECONDS} s and was stopped")
+        raise ToolError(f"{label} had not exited after {SMOKE_TIMEOUT_SECONDS} s and was stopped")
     if exit_code != 0:
-        raise ToolError(f"f1_smoke exited with code {exit_code}")
+        raise ToolError(f"{label} exited with code {exit_code}")
     return text
 
 
-def run_summary(output):
-    """The playground's last line of output is its JSON run summary."""
+def run_summary(label, output):
+    """An app's last line of output is its JSON run summary."""
     lines = [line for line in output.splitlines() if line.startswith("{")]
     if not lines:
-        raise ToolError("f1_smoke printed no JSON summary")
+        raise ToolError(f"{label} printed no JSON summary")
     try:
         return json.loads(lines[-1])
     except json.JSONDecodeError as error:
-        raise ToolError(f"f1_smoke's summary is not JSON: {error}")
+        raise ToolError(f"{label}'s summary is not JSON: {error}")
 
 
-def check_summary(summary):
+def check_f1_summary(summary):
     failures = [f"{key} is {summary.get(key)}, expected {expected}"
                 for key, expected in EXPECTED_COUNTS.items() if summary.get(key) != expected]
     if summary.get("frames") != FRAMES:
@@ -88,24 +108,71 @@ def check_summary(summary):
         raise ToolError("f1_smoke: " + "; ".join(failures))
 
 
-def smoke(preset):
-    output = run_scene(preset)
+def smoke_f1(preset):
+    command = [str(playground_binary(preset)), "--scene", "f1_smoke", "--frames", str(FRAMES),
+               "--exit", "--software", "--capture", str(CAPTURE), "--simulate", str(SCRIPT)]
+    output = run_app("f1_smoke", command, CAPTURE, LOG)
     if AUDIO_DRIVER_TEXT not in output:  # else the voice count proves nothing about a device
         raise ToolError("f1_smoke did not open SDL's dummy audio driver")
-    summary = run_summary(output)
-    check_summary(summary)
+    summary = run_summary("f1_smoke", output)
+    check_f1_summary(summary)
     check_png("f1_smoke", CAPTURE)
     print(f"== f1_smoke: ok, {json.dumps(summary)}", flush=True)
 
 
+def demo_binary(preset):
+    demo_dir = REPO_ROOT / "build" / preset / "apps" / "demo"
+    return demo_dir / ("demo.exe" if IS_WINDOWS else "demo")
+
+
+def check_demo_summary(shot, summary, frames, scenes):
+    failures = []
+    if summary.get("frames") != frames:
+        failures.append(f"ran {summary.get('frames')} frames, expected {frames}")
+    for key in ("script_errors", "gpu_errors", "paused_ticks"):
+        if summary.get(key) != 0:
+            failures.append(f"{key} is {summary.get(key)}, expected 0")
+    if summary.get("scenes") != scenes:
+        failures.append(f"ended on scenes {summary.get('scenes')}, expected {scenes}")
+    if summary.get("sprites", 0) == 0:
+        failures.append("drew no sprites")
+    if shot == "splash" and summary.get("ticks") != 0:
+        failures.append(f"ran {summary.get('ticks')} ticks on the splash, expected none")
+    if shot == "gameplay":
+        if summary.get("ticks", 0) == 0:
+            failures.append("ran no ticks")
+        # the splash holds the clock until the confirm, the overlay for most of the pause
+        pause_start, pause_end = DEMO_PAUSE_FRAMES
+        least = DEMO_CONFIRM_FRAME + pause_end - pause_start - DEMO_PAUSE_LATENCY
+        if summary.get("paused_frames", 0) < least:
+            failures.append(f"was paused {summary.get('paused_frames')} frames, expected at "
+                            f"least {least}")
+    if failures:
+        raise ToolError(f"demo {shot}: " + "; ".join(failures))
+
+
+def smoke_demo(preset):
+    for shot, (frames, scenes) in DEMO_SHOTS.items():
+        label = f"demo {shot}"
+        capture = REPO_ROOT / "build" / f"demo_{shot}.png"
+        log = REPO_ROOT / "build" / f"demo_{shot}.log"
+        command = [str(demo_binary(preset)), "--frames", str(frames), "--exit", "--software",
+                   "--capture", str(capture), "--simulate", str(DEMO_SCRIPT)]
+        summary = run_summary(label, run_app(label, command, capture, log))
+        check_demo_summary(shot, summary, frames, scenes)
+        check_png(label, capture)
+        print(f"== {label}: ok, {json.dumps(summary)}", flush=True)
+
+
 def main():
     native_prefix = NATIVE_PRESET_PREFIXES.get(platform.system())
-    parser = argparse.ArgumentParser(description="Run the playground's scripted f1_smoke scene.")
+    parser = argparse.ArgumentParser(description="Run the scripted f1_smoke scene and demo.")
     parser.add_argument("--preset", default=f"{native_prefix}-debug" if native_prefix else None,
                         required=native_prefix is None, help="a built native preset")
     arguments = parser.parse_args()
     try:
-        smoke(arguments.preset)
+        smoke_f1(arguments.preset)
+        smoke_demo(arguments.preset)
     except ToolError as error:
         print(f"\nsmoke: FAILED: {error}", file=sys.stderr)
         return 1

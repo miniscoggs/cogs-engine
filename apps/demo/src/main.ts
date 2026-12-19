@@ -1,16 +1,18 @@
-// The demo's bundle entry: the rules, for the headless runner's replays.
+// Cog Catcher's entry: starts the game with its scenes, the app's screens and its key bindings.
 
-import { replayStateText } from "@cogs/engine";
+import { startGame } from "@cogs/engine";
 
+import { DEMO_ACTIONS, screens, startScreens } from "./control";
 import { cogCatcherGame } from "./rules/cog_catcher";
+import { DESIGN_SIZE } from "./view/layout";
+import { gameplay, pause, sceneStack, splash } from "./view";
 
-/**
- * Plays a saved Cog Catcher replay and returns its final state as text, for the runner to hash.
- *
- * @param text - The replay's JSON text.
- */
-function runReplay(text: string): string {
-    return replayStateText(cogCatcherGame, text);
-}
-
-export { runReplay };
+startGame({
+    title: "Cog Catcher",
+    designSize: DESIGN_SIZE,
+    actions: DEMO_ACTIONS,
+    game: cogCatcherGame,
+    scenes: [splash, gameplay, pause],
+    start: (app) => startScreens(app.host.ticks > 0),
+    controller: () => sceneStack(screens),
+});
