@@ -7,8 +7,9 @@
                                            the generated assets check, that no ImGui is in a
                                            release playground and no hot reload in a release
                                            scripted app, the scripted f1_smoke scene and
-                                           demo runs, and an actionlint pass over
-                                           .github/workflows
+                                           demo runs, the demo played in headless Edge
+                                           (skipped without Edge) and an actionlint pass
+                                           over .github/workflows
     python tools/verify.py --preset NAME   one preset
 
 Every mode first runs `npm ci` when node_modules does not match package-lock.json, then the
@@ -58,6 +59,8 @@ GENERATED_ASSETS_CHECK = REPO_ROOT / "tools" / "assets" / "gen_test_assets.py"
 SCRIPTED_APP = "scripted_fixture_app"  # tests/scripted_app, a game executable from a bundle
 DEMO_APP = "demo"  # apps/demo, Cog Catcher
 SCRIPTED_SMOKE = REPO_ROOT / "tools" / "tests" / "smoke.py"
+WEB_SMOKE = REPO_ROOT / "tools" / "tests" / "web_smoke.py"
+WEB_SMOKE_SKIPPED = 2  # web_smoke.py's exit code when Edge is not installed
 WORKFLOW_LINT = REPO_ROOT / "tools" / "lint_workflows.py"
 PACKAGE_LOCK = REPO_ROOT / "package-lock.json"
 INSTALLED_LOCK = REPO_ROOT / "node_modules" / ".package-lock.json"  # npm's record of the install
@@ -318,6 +321,21 @@ def run_full_checks(presets):
     if not is_web(presets[0]):
         run("scripted smoke", [sys.executable, str(SCRIPTED_SMOKE), "--preset", presets[0]],
             dict(os.environ))
+    run_web_smoke(presets)
+
+
+def run_web_smoke(presets):
+    """Plays the web demo in headless Edge when the web debug preset is among those verified and
+    Edge is installed; says so and goes on when it is not."""
+    if "web-debug" not in presets:
+        return
+    command = [sys.executable, str(WEB_SMOKE), "--preset", "web-debug"]
+    print(f"\n== web smoke: {' '.join(command)}", flush=True)
+    code = subprocess.run(command, cwd=REPO_ROOT, timeout=SMOKE_TIMEOUT_SECONDS * 2).returncode
+    if code == WEB_SMOKE_SKIPPED:
+        print("== web smoke: skipped, Microsoft Edge not found", flush=True)
+    elif code != 0:
+        raise VerifyError(f"web smoke failed with exit code {code}")
 
 
 def presets_to_verify(arguments):

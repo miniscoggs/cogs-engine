@@ -36,7 +36,7 @@ jobs:
         shell: bash
         run: python tools/verify.py --preset ${{ matrix.preset }}
 
-      - name: Scripted f1_smoke scene
+      - name: Scripted f1_smoke scene and demo
         if: runner.os == 'Windows'
         shell: bash
         run: python tools/tests/smoke.py --preset ${{ matrix.preset }}
@@ -56,14 +56,26 @@ jobs:
             !build/${{ matrix.preset }}/apps/playground/playground_scenes.lib
           if-no-files-found: error
 
-      - name: Upload the f1_smoke capture and log
+      - name: Upload the demo
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: demo-${{ matrix.preset }}
+          path: |
+            build/${{ matrix.preset }}/apps/demo/demo*
+            build/${{ matrix.preset }}/apps/demo/*.dll
+            !build/${{ matrix.preset }}/apps/demo/demo.ilk
+          if-no-files-found: error
+
+      - name: Upload the smoke captures and logs
         if: always() && runner.os == 'Windows'
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: f1-smoke-${{ matrix.preset }}
+          name: smoke-${{ matrix.preset }}
           path: |
             build/f1_smoke.png
             build/f1_smoke.log
+            build/demo_*.png
+            build/demo_*.log
           if-no-files-found: warn
 
   release-sizes:

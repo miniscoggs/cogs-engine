@@ -1,6 +1,6 @@
 #pragma once
 
-// Foundation 1's done-when scene: a background, 50 cogs orbiting on three layers, a text line
+// Foundation 1's main scene: a background, 50 cogs orbiting on three layers, a text line
 // with the tick count, a click on confirm, a chime on cancel, P pauses, a pointer press moves the
 // nearest cog under it, and quit closes.
 

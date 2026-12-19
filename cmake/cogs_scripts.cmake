@@ -194,6 +194,8 @@ function(cogs_add_scripted_app target)
         target_compile_definitions(${target} PRIVATE
             COGS_APP_BUNDLE="/scripts/${target}/${target}.lua" COGS_APP_ASSETS_DIR="/assets")
         set_target_properties(${target} PROPERTIES SUFFIX ".html")
+        # the page may write files (an input script for --simulate) before the program starts
+        target_link_options(${target} PRIVATE "-sEXPORTED_RUNTIME_METHODS=FS")
         if(arg_SHELL)
             cmake_path(ABSOLUTE_PATH arg_SHELL BASE_DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}"
                 NORMALIZE OUTPUT_VARIABLE shell_file)

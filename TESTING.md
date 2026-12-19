@@ -1,6 +1,6 @@
 # Testing Cogs by hand
 
-How to build Foundation 1, run the playground on Windows and in Chrome, and what you should see and hear. Every command runs from the repo root in a plain PowerShell (no Developer Prompt and no `emsdk_env` needed; the scripts find Visual Studio and `C:\emsdk` themselves).
+How to build and run both apps, the Foundation 1 playground and the Cog Catcher demo, on Windows and in Chrome, and what you should see and hear. Every command runs from the repo root in a plain PowerShell (no Developer Prompt and no `emsdk_env` needed; the scripts find Visual Studio and `C:\emsdk` themselves).
 
 ## One command proves the local build
 
@@ -8,11 +8,37 @@ How to build Foundation 1, run the playground on Windows and in Chrome, and what
 python tools/verify.py --full
 ```
 
-It configures, builds and tests all four Windows and web presets (`windows-msvc-debug`, `windows-msvc-release`, `web-debug`, `web-release`), runs every unit and GPU test (GPU tests draw on WARP, the CPU adapter, and assert on pixels), runs the playground several times and checks what it reports, checks no Dear ImGui code is in the release builds, lints the GitHub workflows and plays the scripted `f1_smoke` scene. It ends with `verify: ok (...)` and exit code 0. From empty build folders it took about 2 minutes on this machine, with dependencies already downloaded into `.cache/` (a fresh clone's first run downloads them as well).
+It configures, builds and tests all four Windows and web presets (`windows-msvc-debug`, `windows-msvc-release`, `web-debug`, `web-release`), runs every unit and GPU test (GPU tests draw on WARP, the CPU adapter, and assert on pixels), runs the playground and the demo several times and checks what they report, checks no Dear ImGui code is in the release builds and no hot reload code is in a release scripted app, lints the GitHub workflows, plays the scripted `f1_smoke` scene and the demo's scripted runs, and plays the demo in headless Microsoft Edge (skipped, with a printed line, when Edge is not installed). It ends with `verify: ok (...)` and exit code 0. With dependencies already downloaded into `.cache/` it takes several minutes from empty build folders (a fresh clone's first run downloads them as well).
 
-Shorter loops while working: `python tools/verify.py` (native debug and `web-debug`), `--quick` (native debug only), `--preset <name>` (one preset).
+`npm ci` runs first when `node_modules` does not match `package-lock.json`, then the script typecheck, lint and the lint rules' own tests. Shorter loops while working: `python tools/verify.py` (native debug and `web-debug`), `--quick` (native debug only), `--preset <name>` (one preset).
 
 The first configure downloads the pinned Dawn package, so it needs a network connection. A local Dawn build in `.cache/dawn/local` (`python tools/dawn/build.py`) is used instead when present.
+
+## Running Cog Catcher (the demo)
+
+Cog Catcher is a scripted game: its rules, view and control are TypeScript in `apps/demo/src`, built into a Lua bundle by `verify.py`.
+
+On Windows, after a verify run, start `build\windows-msvc-debug\apps\demo\demo.exe` (or `windows-msvc-release`) from this checkout. It takes the playground's flags (`--frames N --exit`, `--software`, `--capture <file.png>`, `--overlay`, `--simulate <file>`) and prints a JSON summary last.
+
+In Chrome:
+
+```
+python tools/verify.py --preset web-debug
+cd build/web-debug/apps/demo
+python -m http.server 8000
+```
+
+Open <http://localhost:8000/demo.html>. The page is titled Cog Catcher and fills the window.
+
+## What to check in the demo
+
+1. **Splash.** The title fades in over a turning cog with "Press Space or tap to start". Nothing falls until you confirm (Space, Enter, or a click or tap); it also moves on by itself after a moment.
+2. **Gameplay by keyboard.** Cogs fall in three lanes. **Left/A** and **Right/D** slide the catcher one lane; catching raises the score at top left, a miss costs a life. Play on until the lives run out and a "Game over" panel appears; Space starts one new game.
+3. **Gameplay by touch or mouse.** Click or tap a lane: the catcher goes to that lane. On a phone in Chrome a tap on the pause button opens the pause overlay without also moving the catcher. (Touch has only been exercised by unit tests; see below.)
+4. **Pausing.** **P** or **Escape**, or the pause button, shows the pause overlay and every cog stops mid-fall. Any confirm resumes exactly where it was. Switching to another browser tab pauses too and resumes when you return.
+5. **Hot reload (Windows, debug).** Run `python tools/dev.py demo`. When the splash shows, open `apps/demo/src/view/splash.ts` and change `"Press Space or tap to start"` to `"Press Space to begin"`, then save. Within a second the splash text changes in the running window with no restart. Now confirm into gameplay, let the score reach at least 1, and change `"Game over"` in `apps/demo/src/view/gameplay.ts` to `"All done"`: the game keeps its score and cog positions. Close the window; the watcher stops with it.
+6. **A deliberate syntax error.** With `tools/dev.py demo` running, delete a closing bracket in `splash.ts` and save. The watcher prints the TypeScript error, the window keeps running the old version, and the next good save (put the bracket back) reloads.
+7. **The headless tests.** `ctest --preset windows-msvc-debug --output-on-failure` runs the engine's tests, then the demo's rules and greedy-bot tests (`demo_script_tests`) in Lua on `cogs_headless`, and the fixture game's saved replay (`game_fixture_replay`), which must reach the same final-state hash. Each prints `FAIL <file.ts:line>` lines on failure. To run one by hand: `build\windows-msvc-debug\apps\headless\cogs_headless.exe test build\windows-msvc-debug\scripts\demo_script_tests\demo_script_tests.lua`.
 
 ## Running the playground on Windows
 
@@ -39,7 +65,7 @@ python -m http.server 8000
 
 Open <http://localhost:8000/playground.html> in Chrome (WebGPU needs `localhost` or HTTPS, so opening the file directly does not work). Use `web-release` the same way for the release build. Click the page once before testing keys and sound: the browser keeps audio suspended until a first click or key. Stop the server with Ctrl+C.
 
-## What to check, feature by feature
+## What to check in the playground, feature by feature
 
 The `f1_smoke` scene opens a 1280x720 window titled "Cogs playground".
 
@@ -52,20 +78,22 @@ The `f1_smoke` scene opens a 1280x720 window titled "Cogs playground".
 7. **Debug overlay (debug builds only).** **F1** toggles a panel at the top right: the adapter's name, frame time and fps, a graph of the last 240 frame times, ticks this frame and dropped time, the scene's `3 draw calls` and about 75 sprites (background, 50 cogs and the text's glyphs, shadow included) and memory now/peak per category. Release builds ignore F1. In Chrome, F1 may open the browser's help instead (not yet checked).
 8. **Escape quits.** The window closes and, from a shell, the playground prints its report: the confirm count, `texture sprites/cog ready 128x128`, `font fonts/inter ready`, both sounds ready, `audio wasapi, N sounds played`, `last frame 3 draw calls`, memory by category and, last, one JSON line. No `WebGPU errors` line should appear. Closing the window does the same. In Chrome, Escape stops the loop and the report goes to the DevTools console.
 
-## The scripted smoke run and its capture
+## The scripted smoke runs and their captures
 
-`python tools/verify.py --full` ends by running `python tools/tests/smoke.py`, which you can also run on its own once `windows-msvc-debug` is built. It plays `tests/fixtures/f1_smoke.sim` (a confirm at frame 60, a click at window pixel 640,400 at frame 90) for 180 frames on WARP with silent audio, and fails unless exactly one sound played, one cog moved and nothing reported a GPU error.
+`python tools/verify.py --full` ends by running `python tools/tests/smoke.py` and `python tools/tests/web_smoke.py`. You can run them on their own once `windows-msvc-debug` (and `web-debug`) are built. All play an input script with no one at the keyboard.
 
-- `build/f1_smoke.png` is its last frame: the grid background, the three rings of cogs, `Cogs · tick 177`-ish in the top left, and one small cog sitting just below and left of the centre, the one the scripted click moved.
-- `build/f1_smoke.log` is the playground's full output for that run, JSON summary last.
+- **f1_smoke:** `tests/fixtures/f1_smoke.sim` (a confirm at frame 60, a click at window pixel 640,400 at frame 90) for 180 frames on WARP with silent audio. It fails unless exactly one sound played, one cog moved and nothing reported a GPU error. `build/f1_smoke.png` is its last frame: the grid background, the three rings of cogs, `Cogs · tick 177`-ish in the top left, and one small cog just below and left of the centre. `build/f1_smoke.log` is the full output, JSON summary last.
+- **demo:** `tests/fixtures/demo.sim` three times, stopping on the splash, during the pause and back in gameplay, each writing `build/demo_<shot>.png` and `.log`. Each must end on its expected scene stack with no script or GPU errors and no tick run while paused.
+- **web demo:** `web_smoke.py` serves `build/web-debug/apps/demo`, opens it in headless Edge with `?args=--frames 360 --exit --simulate /input.sim&sim=demo.sim&report=1`, and checks the JSON summary the page posts back (360 frames, no errors, ended on gameplay, ticks run, paused for a while).
 - Each preset's plain capture smoke also leaves `build/<preset>/smoke/frame.png`.
 
 ## Not yet tested
 
-These have not run anywhere yet; `docs/BRINGUP.md` lists exactly what to check first for each.
+These cannot be checked on this machine; `docs/BRINGUP.md` lists exactly what to check first for each.
 
-- **macOS native.** The `macos-*` presets, the Metal surface, Core Audio, and Retina pixel density have never been compiled or run.
-- **CI.** `.github/workflows/ci.yml` and `dawn.yml` have only been linted; they first run once the repo is on GitHub.
+- **macOS native.** The `macos-*` presets, the Metal surface, Core Audio and Retina pixel density, and Lua and sol2 compiled by Apple Clang 14 with C++ exceptions on arm64 and x86_64.
+- **CI.** `.github/workflows/ci.yml` and `dawn.yml` have only been linted; they first run once the repo is on GitHub, including the demo's smoke run and upload.
 - **The downloaded Dawn.** Native builds use the local `.cache/dawn/local`; the release-download path in `cmake/cogs_dawn.cmake` waits for the Dawn workflow to publish packages and their hashes.
-- **Touch on a real device.** A tap as `confirm` and as a pointer press is unit-tested only; check it on a phone or touch screen in Chrome.
-- **Web overlay and web audio by ear.** The overlay is built into `web-debug` but has not been drawn in a browser, and no sound has been heard on web yet; the steps above are the first check.
+- **Touch on a real device.** A tap as `confirm` and as a pointer press is unit-tested only; on a phone or touch screen in Chrome check one tap moves the catcher to that lane, a tap on the pause button opens the pause overlay without also moving, a tap anywhere resumes and a tap after game over starts one new game.
+- **Web audio and the overlay by ear and eye.** The overlay is built into `web-debug` but has not been drawn in a browser, and no sound has been heard on web yet.
+- **Hot reload on macOS.** File polling and the watcher's shutdown have run on Windows only.

@@ -12,8 +12,37 @@
 <body>
     <!-- SDL3 binds its window to the element with id "canvas" -->
     <canvas id="canvas" oncontextmenu="event.preventDefault()" tabindex="-1"></canvas>
+    <pre id="log" hidden></pre>
     <script>
-        var Module = { canvas: document.getElementById("canvas") };
+        // Launch arguments for tests: ?args=--frames%20360%20--exit and ?sim=demo.sim (a script
+        // fetched into the program's file system as /input.sim, for --simulate /input.sim), and
+        // ?report=1 posts the program's output to /result when its summary line prints.
+        var query = new URLSearchParams(location.search);
+        if (query.get("report")) {
+            setInterval(function () {
+                fetch("/progress", { method: "POST", body: document.getElementById("log").textContent });
+            }, 3000);
+        }
+        var Module = {
+            canvas: document.getElementById("canvas"),
+            arguments: (query.get("args") || "").split(" ").filter(Boolean),
+            print: function (text) {
+                console.log(text);
+                document.getElementById("log").append(text + "\n");
+                // the run summary is the program's last line
+                if (query.get("report") && text.startsWith("{\"app\"")) {
+                    fetch("/result", { method: "POST", body: document.getElementById("log").textContent });
+                }
+            },
+            printErr: function (text) { console.error(text); document.getElementById("log").append(text + "\n"); },
+            preRun: [function () {
+                if (!query.get("sim")) { return; }
+                Module.addRunDependency("sim");
+                fetch(query.get("sim")).then(function (response) { return response.text(); })
+                    .then(function (text) { Module.FS.writeFile("/input.sim", text); })
+                    .finally(function () { Module.removeRunDependency("sim"); });
+            }]
+        };
     </script>
     {{{ SCRIPT }}}
 </body>
