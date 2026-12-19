@@ -25,7 +25,13 @@ const fixtureDir = join(testsDir, "fixture");
 const typedTester = new RuleTester({
     languageOptions: {
         parser: tseslint.parser,
-        parserOptions: { project: "./tsconfig.json", tsconfigRootDir: fixtureDir },
+        // with CI=true set the parser otherwise assumes a single run and types the fixture file
+        // as it is on disk, not the code of each case, so the type-aware rules see no types
+        parserOptions: {
+            project: "./tsconfig.json",
+            tsconfigRootDir: fixtureDir,
+            disallowAutomaticSingleRunInference: true,
+        },
     },
 });
 const typedFile = join(fixtureDir, "file.ts");
