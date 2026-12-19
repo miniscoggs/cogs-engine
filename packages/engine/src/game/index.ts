@@ -4,6 +4,7 @@ export { GameHost } from "./host";
 export type {
     GameFailure,
     GameHostOptions,
+    GameHostSaved,
     GameLoggedAction,
     GameReplay,
     GameStampedEvent,

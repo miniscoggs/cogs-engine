@@ -79,7 +79,7 @@ class ReportCapture {
     ReportCapture(const ReportCapture &) = delete;
     ReportCapture &operator=(const ReportCapture &) = delete;
 
-    static inline int count = 0;
+    [[maybe_unused]] static inline int count = 0; // read only when COGS_SLOT_MAP_DEBUG
 
   private:
     static void record(const cogs::StaleHandleReport &) { ++count; }

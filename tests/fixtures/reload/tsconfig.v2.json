@@ -1,0 +1,4 @@
+{
+  "extends": "./tsconfig.json",
+  "tstl": { "luaBundleEntry": "src/v2.ts" }
+}

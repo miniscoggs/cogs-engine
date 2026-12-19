@@ -51,6 +51,22 @@ function runReplay<State, Action extends GameAction, Event, Observation, Player>
     if (replay.stateVersion !== game.stateVersion) {
         error(`runReplay: the replay has stateVersion ${replay.stateVersion}, the game ${game.stateVersion}`, 2);
     }
+    return playReplay(game, replay, options).result;
+}
+
+/**
+ * Plays a recording back through a fresh host, as {@link runReplay} does, whatever its
+ * stateVersion, and returns the host too so play can carry on from where the replay ended.
+ *
+ * @param game - The game to play the actions through.
+ * @param replay - The recording.
+ * @param options - See {@link GameReplayOptions}.
+ */
+function playReplay<State, Action extends GameAction, Event, Observation, Player>(
+    game: Game<State, Action, Event, Observation, Player>,
+    replay: GameReplay<Action>,
+    options: GameReplayOptions = {},
+): { host: GameHost<State, Action, Event, Observation, Player>; result: GameReplayResult<State, Action, Event> } {
     const host = new GameHost(game, replay.seed);
     const result: GameReplayResult<State, Action, Event> = {
         state: host.state,
@@ -83,12 +99,12 @@ function runReplay<State, Action extends GameAction, Event, Observation, Player>
     for (const entry of replay.actions) {
         if (!runTicksTo(entry.tick ?? 0) || !record(host.dispatch(entry.action, entry.playTime))) {
             result.state = host.state;
-            return result;
+            return { host, result };
         }
     }
     runTicksTo(replay.ticks ?? 0);
     result.state = host.state;
-    return result;
+    return { host, result };
 }
 
 /**
@@ -159,5 +175,5 @@ function replayStateText<State, Action extends GameAction, Event, Observation, P
     return serialisePlain(result.state, "state");
 }
 
-export { parseReplay, replayStateText, runReplay, serialiseReplay };
+export { parseReplay, playReplay, replayStateText, runReplay, serialiseReplay };
 export type { GameReplayOptions, GameReplayResult };

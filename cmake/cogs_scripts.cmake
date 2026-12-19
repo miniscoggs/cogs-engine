@@ -174,6 +174,8 @@ endfunction()
 # ScriptedApp, and the project's bundle as ${CMAKE_BINARY_DIR}/scripts/<target>/<target>.lua. It
 # defines COGS_APP_BUNDLE and COGS_APP_ASSETS_DIR for the sources: the build and source trees
 # natively, the preloaded /scripts/<target> and /assets on web, where the executable is an .html.
+# Natively it also writes ${CMAKE_BINARY_DIR}/dev/<target>.json, which tools/dev.py reads to find
+# the project, the bundle and the executable.
 function(cogs_add_scripted_app target)
     cmake_parse_arguments(PARSE_ARGV 1 arg "" "PROJECT;ASSETS" "SOURCES")
     if(NOT arg_PROJECT OR NOT arg_ASSETS OR NOT arg_SOURCES)
@@ -192,8 +194,13 @@ function(cogs_add_scripted_app target)
             COGS_APP_BUNDLE="/scripts/${target}/${target}.lua" COGS_APP_ASSETS_DIR="/assets")
         set_target_properties(${target} PROPERTIES SUFFIX ".html")
     else()
+        set(bundle "${CMAKE_BINARY_DIR}/scripts/${target}/${target}.lua")
         target_compile_definitions(${target} PRIVATE
-            COGS_APP_BUNDLE="${CMAKE_BINARY_DIR}/scripts/${target}/${target}.lua"
-            COGS_APP_ASSETS_DIR="${assets_dir}")
+            COGS_APP_BUNDLE="${bundle}" COGS_APP_ASSETS_DIR="${assets_dir}")
+        cmake_path(ABSOLUTE_PATH arg_PROJECT BASE_DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}"
+            NORMALIZE OUTPUT_VARIABLE project_file)
+        file(GENERATE OUTPUT "${CMAKE_BINARY_DIR}/dev/${target}.json" CONTENT
+"{\"project\": \"${project_file}\", \"bundle\": \"${bundle}\", \"executable\": \"$<TARGET_FILE:${target}>\"}
+")
     endif()
 endfunction()

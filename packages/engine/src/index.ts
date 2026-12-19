@@ -70,6 +70,7 @@ export {
 export type {
     GameFailure,
     GameHostOptions,
+    GameHostSaved,
     GameLoggedAction,
     GameReplay,
     GameReplayOptions,

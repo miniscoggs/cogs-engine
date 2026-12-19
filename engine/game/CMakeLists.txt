@@ -28,4 +28,7 @@ cogs_target_warnings(cogs_game)
 # ScriptedApp: the runtime in a window, with the renderer and the debug overlay
 add_library(cogs_game_app STATIC src/scripted_app.cpp)
 target_link_libraries(cogs_game_app PUBLIC cogs_game cogs_render cogs_debug)
+if(COGS_DEV_TOOLS)
+    target_link_libraries(cogs_game_app PRIVATE cogs_dev) # hot reload, defines COGS_DEV_TOOLS
+endif()
 cogs_target_warnings(cogs_game_app)

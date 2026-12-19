@@ -1,8 +1,9 @@
 // Builds one script project into a Lua bundle and its source map with TypeScriptToLua.
 //
-//     node tools/build_script_bundle.mjs <tsconfig.json> <output directory> <bundle name>
+//     node tools/build_script_bundle.mjs [--map-only] <tsconfig.json> <output directory> <bundle name>
 //
 // Writes <output directory>/<bundle name>.lua and .lua.map; exits non-zero on any type error.
+// --map-only rewrites the sources of a map TSTL already wrote there, eg from `tstl --watch`.
 // TSTL writes each bundled file's map source relative to where that file alone would have been
 // emitted, so the sources are rewritten relative to the map itself.
 
@@ -59,21 +60,14 @@ function locateSource(source, outputDir, rootDir) {
     throw new Error(`cannot locate the source map's source ${source}`);
 }
 
-function main() {
-    const [projectArgument, outputArgument, bundleName] = process.argv.slice(2);
-    if (!projectArgument || !outputArgument || !bundleName) {
-        console.error("usage: build_script_bundle.mjs <tsconfig.json> <output directory> <name>");
-        return 2;
-    }
-    const projectFile = resolve(projectArgument);
-    const outputDir = resolve(outputArgument);
-    const tstl = join(repoRoot, "node_modules", "typescript-to-lua", "dist", "tstl.js");
-    const result = spawnSync(process.execPath, [tstl, "-p", projectFile, "--outDir", outputDir,
-        "--luaBundle", `${bundleName}.lua`], { stdio: "inherit" });
-    if (result.status !== 0) {
-        return result.status ?? 1;
-    }
-
+/**
+ * Rewrites the sources of a bundle's map, as TSTL wrote them, relative to the map itself.
+ *
+ * @param projectFile - The absolute tsconfig.json the bundle was built from.
+ * @param outputDir - The absolute directory holding the bundle and its map.
+ * @param bundleName - The bundle's name without .lua.
+ */
+function rewriteMapSources(projectFile, outputDir, bundleName) {
     const mapFile = join(outputDir, `${bundleName}.lua.map`);
     const map = JSON.parse(readFileSync(mapFile, "utf8"));
     const rootDir = resolve(projectRootDir(projectFile));
@@ -82,6 +76,27 @@ function main() {
         return relative(outputDir, located).split(sep).join("/");
     });
     writeFileSync(mapFile, JSON.stringify(map));
+}
+
+function main() {
+    const argumentsGiven = process.argv.slice(2);
+    const mapOnly = argumentsGiven[0] === "--map-only";
+    const [projectArgument, outputArgument, bundleName] = argumentsGiven.slice(mapOnly ? 1 : 0);
+    if (!projectArgument || !outputArgument || !bundleName) {
+        console.error("usage: build_script_bundle.mjs [--map-only] <tsconfig.json> <output directory> <name>");
+        return 2;
+    }
+    const projectFile = resolve(projectArgument);
+    const outputDir = resolve(outputArgument);
+    if (!mapOnly) {
+        const tstl = join(repoRoot, "node_modules", "typescript-to-lua", "dist", "tstl.js");
+        const result = spawnSync(process.execPath, [tstl, "-p", projectFile, "--outDir", outputDir,
+            "--luaBundle", `${bundleName}.lua`], { stdio: "inherit" });
+        if (result.status !== 0) {
+            return result.status ?? 1;
+        }
+    }
+    rewriteMapSources(projectFile, outputDir, bundleName);
     return 0;
 }
 

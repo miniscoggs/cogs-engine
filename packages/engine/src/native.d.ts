@@ -217,8 +217,13 @@ declare namespace cogs_native {
 
     /** Only while startGame runs. A tick rate of 0 is a turn-based game. */
     function app_configure(title: string, designWidth: number, designHeight: number, tickRate: number): void;
-    /** Registers the function the engine calls once a frame. Only while startGame runs. */
-    function app_start(frame: (batch: FrameBatch) => void): void;
+    /**
+     * Registers the function the engine calls once a frame, and the one that saves the game as
+     * plain-data text for a hot reload to carry over. Only while startGame runs.
+     */
+    function app_start(frame: (batch: FrameBatch) => void, save: () => string): void;
+    /** While startGame runs after a hot reload, what the previous script saved; else undefined. */
+    function app_carried_state(): string | undefined;
     /** Where the world camera looks: the world point at the design area's centre, and design pixels per world unit. */
     function app_set_camera(x: number, y: number, zoom: number): void;
     /** Quits with success after this frame. */

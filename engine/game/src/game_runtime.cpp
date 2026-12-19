@@ -150,6 +150,20 @@ int frame_entry(lua_State *state) {
     return 0;
 }
 
+// Run protected: the save function, keeping the text it returns.
+int save_entry(lua_State *state) {
+    auto &impl = *static_cast<RuntimeState *>(lua_touserdata(state, 1));
+    lua_rawgeti(state, LUA_REGISTRYINDEX, impl.save_ref);
+    lua_call(state, 0, 1);
+    std::size_t length = 0;
+    const char *text = lua_tolstring(state, -1, &length);
+    if (text == nullptr) {
+        return luaL_error(state, "the save function returned %s, not text", luaL_typename(state, -1));
+    }
+    impl.saved_text.assign(text, length);
+    return 0;
+}
+
 } // namespace
 
 GameRuntime::GameRuntime(assets::Assets &assets, audio::Audio &audio,
@@ -171,7 +185,11 @@ GameRuntime::GameRuntime(assets::Assets &assets, audio::Audio &audio,
 #endif
 }
 
-GameRuntime::~GameRuntime() = default;
+GameRuntime::~GameRuntime() {
+    for (assets::AssetScope scope : impl_->created_scopes) {
+        impl_->assets.release_scope(scope);
+    }
+}
 
 bool GameRuntime::load(std::string_view source, std::string_view chunk_name,
                        std::optional<script::SourceMap> map) {
@@ -179,6 +197,7 @@ bool GameRuntime::load(std::string_view source, std::string_view chunk_name,
     impl_->loading = true;
     bool loaded = impl_->script.load(source, chunk_name).ok();
     impl_->loading = false;
+    impl_->carried_state.reset();
     if (loaded && !impl_->setup.started) {
         SDL_Log("game: %.*s did not call startGame", static_cast<int>(chunk_name.size()),
                 chunk_name.data());
@@ -207,6 +226,45 @@ bool GameRuntime::load_file(const std::string &bundle_path) {
 }
 
 const GameSetup &GameRuntime::setup() const { return impl_->setup; }
+const GameRuntimeOptions &GameRuntime::options() const { return impl_->options; }
+
+std::optional<std::string> GameRuntime::save_state() {
+    RuntimeState &impl = *impl_;
+    if (impl.save_ref == LUA_NOREF) {
+        SDL_Log("game: the script registered no save function");
+        return std::nullopt;
+    }
+    lua_State *state = script::ScriptHostAccess::state(impl.script);
+    lua_pushcfunction(state, save_entry);
+    lua_pushlightuserdata(state, &impl);
+    if (script::ScriptHostAccess::call(impl.script, "save", 1)) {
+        return std::nullopt;
+    }
+    return std::move(impl.saved_text);
+}
+
+void GameRuntime::carry_state(std::string text) { impl_->carried_state = std::move(text); }
+
+void GameRuntime::continue_from(GameRuntime &previous) {
+    RuntimeState &impl = *impl_;
+    RuntimeState &old = *previous.impl_;
+    bool menu = impl.clock.paused_for(PauseReason::Menu);
+    impl.clock.continue_from(old.clock);
+    if (menu) {
+        impl.clock.pause(PauseReason::Menu);
+    } else {
+        impl.clock.resume(PauseReason::Menu);
+    }
+    impl.backgrounded = old.backgrounded;
+    impl.events.insert(impl.events.begin(), old.events.begin(), old.events.end());
+    old.events.clear();
+}
+
+void GameRuntime::share_assets(assets::AssetScope into) {
+    for (assets::AssetScope scope : impl_->created_scopes) {
+        impl_->assets.share_scope(scope, into);
+    }
+}
 
 input::ActionMap GameRuntime::action_map() const {
     input::ActionMap map = input::default_action_map();

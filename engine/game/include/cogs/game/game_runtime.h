@@ -68,7 +68,7 @@ class GameRuntime {
   public:
     GameRuntime(assets::Assets &assets, audio::Audio &audio,
                 const GameRuntimeOptions &options = {});
-    ~GameRuntime();
+    ~GameRuntime(); // also releases the asset scopes its script created and did not release
     GameRuntime(const GameRuntime &) = delete;
     GameRuntime &operator=(const GameRuntime &) = delete;
 
@@ -81,6 +81,21 @@ class GameRuntime {
     bool load_file(const std::string &bundle_path);
 
     const GameSetup &setup() const;
+    const GameRuntimeOptions &options() const;
+
+    // Hot reload, as engine/dev drives it: the old runtime saves the game, a new one takes the text
+    // through carry_state() before load(), then continue_from() the old one.
+    //
+    // The game as plain-data text from the save function startGame registered, called protected;
+    // nothing, having logged, when there is none or it failed.
+    std::optional<std::string> save_state();
+    // Hands text from save_state() to the next load(), for startGame to restore from.
+    void carry_state(std::string text);
+    // Takes over the previous runtime's clock (keeping this one's menu pause, which its scenes
+    // hold), its background state and the events it had queued.
+    void continue_from(GameRuntime &previous);
+    // Adds to `into` a reference to every asset held by the scopes this runtime's script created.
+    void share_assets(assets::AssetScope into);
     // input::default_action_map() with the game's bindings added.
     input::ActionMap action_map() const;
     // Names the ids queue_input() will see; call with the map the app uses.

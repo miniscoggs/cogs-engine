@@ -4,9 +4,18 @@
 #include "cogs/core/version.h"
 #include "cogs/render/render.h"
 
+#ifdef COGS_DEV_TOOLS
+#include "cogs/dev/hot_reload.h"
+#else
+namespace cogs::dev {
+class HotReload {}; // never made: hot reload is compiled out
+} // namespace cogs::dev
+#endif
+
 #include <SDL3/SDL_events.h>
 #include <SDL3/SDL_log.h>
 #include <SDL3/SDL_mouse.h>
+#include <SDL3/SDL_timer.h>
 #include <SDL3/SDL_video.h>
 
 #include <cinttypes>
@@ -79,13 +88,20 @@ AppResult ScriptedApp::init() {
         SDL_Log("%s: the game did not start", name_.c_str());
         return AppResult::Failure;
     }
+    adopt_setup();
+#ifdef COGS_DEV_TOOLS
+    hot_reload_ = std::make_unique<dev::HotReload>(assets_, audio_, app_config_.bundle_path);
+#endif
+    return AppResult::Continue;
+}
+
+void ScriptedApp::adopt_setup() {
     const GameSetup &setup = runtime_->setup();
     if (!setup.title.empty()) {
         SDL_SetWindowTitle(window(), setup.title.c_str());
     }
     set_action_map(runtime_->action_map());
     runtime_->set_action_map(action_map());
-    return AppResult::Continue;
 }
 
 bool ScriptedApp::over_overlay(float x, float y) const {
@@ -192,6 +208,11 @@ view::Vec2 ScriptedApp::window_pixels() const {
 }
 
 void ScriptedApp::frame(std::uint64_t real_delta_ns) {
+#ifdef COGS_DEV_TOOLS
+    if (hot_reload_->update(runtime_, SDL_GetTicksNS()) == dev::ReloadResult::Reloaded) {
+        adopt_setup();
+    }
+#endif
     assets_.pump();
     audio_.pump();
     runtime_->queue_input(input(), window_pixels());
@@ -259,6 +280,7 @@ void ScriptedApp::quit() {
                 " frames (%" PRIu64 " drawn) in %.3f s\n",
                 name, script_errors, nodes, ticks, frames_, frames_drawn_,
                 static_cast<double>(clock().elapsed_ns()) / nanoseconds_per_second);
+    hot_reload_.reset();
     runtime_.reset(); // closes the script before the services it used go
     audio_.shutdown();
     assets_.release_scope(assets::AssetScope::Scene);

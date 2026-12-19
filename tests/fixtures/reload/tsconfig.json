@@ -1,0 +1,14 @@
+{
+  "extends": "../../../tsconfig.base.json",
+  "compilerOptions": {
+    "paths": {
+      "@cogs/engine": ["../../../packages/engine/src/index.ts"],
+      "@cogs/engine/*": ["../../../packages/engine/src/*"]
+    }
+  },
+  "tstl": {
+    "luaBundle": "reload.lua",
+    "luaBundleEntry": "src/v1.ts"
+  },
+  "include": ["src"]
+}

@@ -150,6 +150,36 @@ describe("real-time host", () => {
     });
 });
 
+describe("saved host", () => {
+    it("resumes as if it had never stopped, through text", () => {
+        const host = new GameHost(runnerGame, 4);
+        playRunner(host, 14);
+        const saved = parsePlain(serialisePlain(host.save())) as ReturnType<typeof host.save>;
+        const resumed = GameHost.resume(runnerGame, saved);
+        expect(resumed.state).toEqual(host.state);
+        expect(resumed.ticks).toBe(14);
+        expect(resumed.log).toEqual(host.log);
+        const original = host.dispatch({ type: "boost", amount: 2 }, 1.5);
+        const carried = resumed.dispatch({ type: "boost", amount: 2 }, 1.5);
+        expect(carried).toEqual(original);
+        expect(runReplay(runnerGame, resumed.toReplay()).state).toEqual(resumed.state);
+    });
+
+    it("rolls back to the state it resumed from", () => {
+        const host = new GameHost(runnerGame, 4);
+        playRunner(host, 5);
+        const resumed = GameHost.resume(runnerGame, host.save());
+        const before = clonePlain(resumed.state);
+        expect(resumed.dispatch({ type: "stumble" }, 0.5).ok).toBe(false);
+        expect(resumed.state).toEqual(before);
+    });
+
+    it("refuses a saved host from another stateVersion", () => {
+        const saved = { ...new GameHost(runnerGame, 1).save(), stateVersion: 2 };
+        expect(() => GameHost.resume(runnerGame, saved)).toThrow("stateVersion 2");
+    });
+});
+
 describe("replay", () => {
     it("replays a turn-based game to an equal state and the same events", () => {
         const host = new GameHost(cardsGame, 23);

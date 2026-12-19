@@ -378,6 +378,19 @@ bool Assets::release_scope(AssetScope scope) {
     return true;
 }
 
+bool Assets::share_scope(AssetScope from, AssetScope into) {
+    const Scope *source = impl_->scopes.get(from.handle()); // reports a stale scope
+    Scope *target = impl_->scopes.get(into.handle());
+    if (source == nullptr || target == nullptr) {
+        return false;
+    }
+    for (const auto &[slot, count] : source->references) {
+        ++impl_->entries.get(slot)->references;
+        ++target->references[slot];
+    }
+    return true;
+}
+
 bool Assets::has_scope(AssetScope scope) const { return impl_->scopes.contains(scope.handle()); }
 
 ScopeProgress Assets::progress(AssetScope scope) const {

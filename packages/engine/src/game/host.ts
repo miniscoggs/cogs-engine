@@ -45,6 +45,18 @@ interface GameReplay<Action> {
     actions: GameLoggedAction<Action>[];
 }
 
+/** A host's whole progress as plain data, for {@link GameHost.resume}, eg across a hot reload. */
+interface GameHostSaved<State, Action> {
+    seed: number;
+    stateVersion: number;
+    state: State;
+    /** Ticks run; 0 for a turn-based game. */
+    ticks: number;
+    /** The last event's sequence number. */
+    sequence: number;
+    actions: GameLoggedAction<Action>[];
+}
+
 /** Options for a {@link GameHost}. */
 interface GameHostOptions {
     /** Real time only: ticks between snapshots, the furthest a rollback re-applies. One second's worth by default. */
@@ -120,6 +132,38 @@ class GameHost<State, Action extends GameAction, Event, Observation = State, Pla
             error("GameHost: snapshotInterval must be a whole number of ticks", 2);
         }
         this.snapshot = { state: clonePlain(this.currentState, "state"), tick: 0, logLength: 0 };
+    }
+
+    /**
+     * Makes a host that carries on from a saved one, as if it had never stopped: the same state,
+     * ticks, event numbering and action log. The saved stateVersion must be the game's.
+     *
+     * @param game - The game, which may be a newer version of the saved one's code.
+     * @param saved - From {@link GameHost.save}.
+     * @param options - See {@link GameHostOptions}.
+     *
+     * @example
+     * ```ts
+     * import { GameHost } from "@cogs/engine";
+     *
+     * const resumed = GameHost.resume(countGame, host.save());
+     * ```
+     */
+    static resume<State, Action extends GameAction, Event, Observation, Player>(
+        game: Game<State, Action, Event, Observation, Player>,
+        saved: GameHostSaved<State, Action>,
+        options: GameHostOptions = {},
+    ): GameHost<State, Action, Event, Observation, Player> {
+        if (saved.stateVersion !== game.stateVersion) {
+            error(`GameHost.resume: the saved game has stateVersion ${saved.stateVersion}, the game ${game.stateVersion}`, 2);
+        }
+        const host = new GameHost(game, saved.seed, options);
+        host.currentState = clonePlain(saved.state, "state");
+        host.tickCount = saved.ticks;
+        host.lastSequence = saved.sequence;
+        host.actionLog.push(...clonePlain(saved.actions, "log"));
+        host.snapshot = { state: clonePlain(host.currentState, "state"), tick: host.tickCount, logLength: host.actionLog.length };
+        return host;
     }
 
     /** The current state. Read it; change it only through dispatch and tick. */
@@ -201,6 +245,18 @@ class GameHost<State, Action extends GameAction, Event, Observation = State, Pla
         return replay;
     }
 
+    /** Returns the host's whole progress as plain data, for {@link GameHost.resume}. */
+    save(): GameHostSaved<State, Action> {
+        return {
+            seed: this.seed,
+            stateVersion: this.game.stateVersion,
+            state: clonePlain(this.currentState, "state"),
+            ticks: this.tickCount,
+            sequence: this.lastSequence,
+            actions: clonePlain(this.actionLog, "log"),
+        };
+    }
+
     /**
      * Applies an action or a tick with rollback, and stamps its events.
      *
@@ -262,4 +318,4 @@ class GameHost<State, Action extends GameAction, Event, Observation = State, Pla
 }
 
 export { GameHost };
-export type { GameFailure, GameHostOptions, GameLoggedAction, GameReplay, GameStampedEvent, GameStepResult };
+export type { GameFailure, GameHostOptions, GameHostSaved, GameLoggedAction, GameReplay, GameStampedEvent, GameStepResult };

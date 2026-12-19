@@ -78,9 +78,11 @@ function recordingScene(id: string, extra: Partial<AnySceneDefinition> = {}): Co
  * Makes a director over the given scenes, answering with wanted.
  *
  * @param scenes - The scenes.
+ * @param instantFirstChange - Builds the first stack with no transition.
  */
-function makeDirector(scenes: CounterScene[]): SceneDirector<CounterState, CounterAction, CounterEvent> {
+function makeDirector(scenes: CounterScene[], instantFirstChange = false): SceneDirector<CounterState, CounterAction, CounterEvent> {
     return new SceneDirector({
+        instantFirstChange,
         scenes,
         controller: () => wanted,
         state: () => state,
@@ -439,6 +441,18 @@ describe("scene transitions", () => {
         expect(calls).toEqual(["a.enter", "a.exit", "b.enter"]);
         director.input(pointerDown);
         expect(calls[calls.length - 1]).toBe("b.input");
+    });
+
+    it("builds the first stack at once when asked, as after a hot reload, then transitions as usual", () => {
+        const fading = { transition: { kind: "fade", duration: 1 } } as const;
+        const director = makeDirector([recordingScene("a", fading), recordingScene("b", fading)], true);
+        wanted = ["a"];
+        director.reconcile();
+        expect(director.transitioning).toBe(false);
+        expect(director.stackIds).toEqual(["a"]);
+        wanted = ["b"];
+        director.reconcile();
+        expect(director.transitioning).toBe(true);
     });
 
     it("crossfades, with both scenes live until the old one has faded out", () => {

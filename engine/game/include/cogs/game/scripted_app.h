@@ -17,6 +17,10 @@
 #include <string>
 #include <vector>
 
+namespace cogs::dev {
+class HotReload; // in debug desktop builds only (COGS_DEV_TOOLS)
+}
+
 namespace cogs::game {
 
 struct ScriptedAppConfig {
@@ -28,7 +32,7 @@ struct ScriptedAppConfig {
 // view tree, tweens, game clock and script), so a game's executable is COGS_SCRIPTED_APP_MAIN with
 // a bundle and an assets folder. It takes the launch flags every Cogs app does (--frames, --exit,
 // --software, --capture, --overlay, --simulate) and ends with an exit report whose last line is
-// one JSON summary.
+// one JSON summary. Built with COGS_DEV_TOOLS, it reloads the game when its bundle changes.
 class ScriptedApp : public App {
   public:
     explicit ScriptedApp(ScriptedAppConfig config);
@@ -42,6 +46,7 @@ class ScriptedApp : public App {
     void quit() override;
 
   private:
+    void adopt_setup(); // the window title and actions startGame asked for
     view::Vec2 window_pixels() const;
     bool over_overlay(float x, float y) const;
 
@@ -55,6 +60,7 @@ class ScriptedApp : public App {
     audio::Audio audio_;
     render::SpriteBatch sprites_{frame_arena()};
     std::unique_ptr<GameRuntime> runtime_; // after the services it uses, so it goes first
+    std::unique_ptr<dev::HotReload> hot_reload_; // null unless built with COGS_DEV_TOOLS
     bool gpu_created_ = false;
     // mouse buttons (bit n-1 for button n) and fingers whose press began on the overlay's panel,
     // and buttons whose press began on the game: each keeps its pointer until released

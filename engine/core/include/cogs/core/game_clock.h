@@ -36,6 +36,15 @@ class GameClock {
     // The next advance() while paused runs exactly one tick. Ignored, and dropped, while running.
     void request_step() { step_requested_ = true; }
 
+    // Takes over another clock's pause reasons, time scale, tick count and play time, eg across a
+    // script reload; this clock keeps its own tick rate and starts its next tick afresh.
+    void continue_from(const GameClock &previous) {
+        pause_reasons_ = previous.pause_reasons_;
+        time_scale_ = previous.time_scale_;
+        tick_count_ = previous.tick_count_;
+        play_time_ns_ = previous.play_time_ns_;
+    }
+
     std::uint64_t tick_count() const { return tick_count_; }     // ticks run so far
     std::uint64_t play_time_ns() const { return play_time_ns_; } // unscaled, unpaused real time
     double tick_seconds() const { return stepper_.tick_seconds(); }

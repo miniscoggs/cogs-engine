@@ -59,6 +59,19 @@ else()
         COGS_TEST_SCRIPTED_APP_DIR="${CMAKE_BINARY_DIR}/scripts/scripted_app")
 endif()
 
+# hot reload (debug desktop builds only): versions of one fixture game, swapped in by the test
+if(COGS_DEV_TOOLS)
+    target_sources(cogs_tests PRIVATE dev/hot_reload_test.cpp)
+    target_link_libraries(cogs_tests PRIVATE cogs_dev)
+    cogs_add_scripts(cogs_tests PROJECT fixtures/reload/tsconfig.json OUTPUT_NAME reload_v1)
+    foreach(version IN ITEMS v2 v3_replay v4_restart v5_rejects)
+        cogs_add_scripts(cogs_tests PROJECT fixtures/reload/tsconfig.${version}.json
+            OUTPUT_NAME reload_${version})
+    endforeach()
+    target_compile_definitions(cogs_tests PRIVATE COGS_TEST_RELOAD_DIR="${CMAKE_BINARY_DIR}/scripts"
+        COGS_TEST_BUILD_DIR="${CMAKE_BINARY_DIR}")
+endif()
+
 if(EMSCRIPTEN)
     # a failed REQUIRE throws, and Emscripten cannot catch exceptions unless asked to
     target_compile_options(cogs_tests PRIVATE -fwasm-exceptions)

@@ -5,7 +5,8 @@
     python tools/verify.py --quick         host native debug preset only
     python tools/verify.py --full          also the release presets, the shader rebuild check,
                                            the generated assets check, that no ImGui is in a
-                                           release playground, the scripted f1_smoke scene and
+                                           release playground and no hot reload in a release
+                                           scripted app, the scripted f1_smoke scene and
                                            an actionlint pass over .github/workflows
     python tools/verify.py --preset NAME   one preset
 
@@ -49,6 +50,8 @@ MAX_PLAYGROUND_DRAW_CALLS = 3
 OVERLAY_PATTERN = re.compile(r"playground: overlay drawn (\d+) frames, panel (\d+)x(\d+)")
 # any Dear ImGui code leaves this in a binary (eg "imgui_impl_sdl3"); release builds must have none
 IMGUI_MARKER = b"imgui"
+# every cogs_dev log line starts with this, so a binary holding hot reload code holds it
+DEV_TOOLS_MARKER = b"cogs-dev: hot reload"
 SHADER_REBUILD_CHECK = REPO_ROOT / "tools" / "tests" / "check_shader_rebuild.py"
 GENERATED_ASSETS_CHECK = REPO_ROOT / "tools" / "assets" / "gen_test_assets.py"
 SCRIPTED_APP = "scripted_fixture_app"  # tests/scripted_app, a game executable from a bundle
@@ -276,9 +279,31 @@ def check_no_imgui_in_release(presets):
         print(f"\n== {preset} release ImGui check: no ImGui in the playground", flush=True)
 
 
+def scripted_app_binary(preset):
+    app_dir = REPO_ROOT / "build" / preset / "tests" / "scripted_app"
+    if is_web(preset):
+        return app_dir / f"{SCRIPTED_APP}.wasm"
+    return app_dir / (f"{SCRIPTED_APP}.exe" if IS_WINDOWS else SCRIPTED_APP)
+
+
+def check_no_dev_tools_in_release(presets):
+    """A release scripted app (COGS_DEV_TOOLS=OFF) must carry no hot reload code; its native debug
+    twin, which must, proves the search finds it. Web builds never have it."""
+    for preset in [name for name in presets if name.endswith("-release")]:
+        debug_preset = preset.removesuffix("-release") + "-debug"
+        debug_binary = scripted_app_binary(debug_preset)
+        if not is_web(preset) and debug_binary.is_file() and \
+                DEV_TOOLS_MARKER not in debug_binary.read_bytes():
+            raise VerifyError(f"release dev tools check: {debug_binary} has no hot reload to find")
+        if DEV_TOOLS_MARKER in scripted_app_binary(preset).read_bytes():
+            raise VerifyError(f"release dev tools check: {preset}'s scripted app contains hot reload")
+        print(f"\n== {preset} release dev tools check: no hot reload in the scripted app", flush=True)
+
+
 def run_full_checks(presets):
     """Checks that only --full runs, once every preset has passed."""
     check_no_imgui_in_release(presets)
+    check_no_dev_tools_in_release(presets)
     # the first preset is the native debug one when there is a native one
     command = [sys.executable, str(SHADER_REBUILD_CHECK), "--preset", presets[0]]
     run("shader rebuild check", command, dict(os.environ))

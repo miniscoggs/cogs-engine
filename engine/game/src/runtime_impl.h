@@ -5,6 +5,7 @@
 #include "cogs/game/game_runtime.h"
 
 #include <cstdint>
+#include <optional>
 #include <string>
 #include <unordered_set>
 #include <vector>
@@ -70,6 +71,7 @@ struct RuntimeState {
     bool backgrounded = false;
 
     int frame_ref = -2; // LUA_NOREF: the frame function startGame gave
+    int save_ref = -2;  // the function startGame gave that saves the game as text
     int batch_ref = -2; // the table handed to it every frame, made on first use
     std::uint32_t batch_ticks = 0;
     double batch_alpha = 0.0;
@@ -80,6 +82,9 @@ struct RuntimeState {
     bool quit_requested = false;
     bool collect_full_requested = false; // a full collection replaces this frame's step
     std::unordered_set<std::string> reported_functions; // lenient handles log once per function
+    std::vector<assets::AssetScope> created_scopes;      // released when the runtime goes
+    std::optional<std::string> carried_state; // from carry_state(), for app_carried_state()
+    std::string saved_text;                   // what the save function last returned
 };
 
 // Registers every native in the global cogs_native table of the runtime's script host.

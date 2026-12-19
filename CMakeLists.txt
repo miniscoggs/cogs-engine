@@ -11,6 +11,11 @@ set(CMAKE_EXPORT_COMPILE_COMMANDS ON)
 option(COGS_BUILD_TESTS "Build the Cogs test executables" ON)
 option(COGS_BUILD_PLAYGROUND "Build the playground app" ON)
 option(COGS_DEBUG_HOST "Build the debug overlay module (cogs_debug)" ON)
+option(COGS_DEV_TOOLS "Build the development tools module (cogs_dev: hot reload)" OFF)
+if(EMSCRIPTEN AND COGS_DEV_TOOLS)
+    message(STATUS "COGS_DEV_TOOLS is desktop only; turning it off for web")
+    set(COGS_DEV_TOOLS OFF CACHE BOOL "Build the development tools module (cogs_dev: hot reload)" FORCE)
+endif()
 
 list(APPEND CMAKE_MODULE_PATH "${CMAKE_CURRENT_SOURCE_DIR}/cmake")
 
@@ -38,6 +43,9 @@ add_subdirectory(engine/script)
 add_subdirectory(engine/view)
 add_subdirectory(engine/debug)
 add_subdirectory(engine/game)
+if(COGS_DEV_TOOLS)
+    add_subdirectory(engine/dev)
+endif()
 
 add_subdirectory(apps/headless)
 

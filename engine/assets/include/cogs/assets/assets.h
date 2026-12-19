@@ -152,6 +152,9 @@ class Assets {
     // asset another scope holds stays as it is, loaded or loading. Global and Scene stay usable,
     // empty; any other scope is gone and its handle stale. False, having reported, when stale.
     bool release_scope(AssetScope scope);
+    // Adds to `into` one reference to every asset `from` holds, so they outlive `from`'s
+    // release, eg across a script reload. False, having reported, when either scope is stale.
+    bool share_scope(AssetScope from, AssetScope into);
     bool has_scope(AssetScope scope) const;
     // Zeros, having reported, for a stale scope.
     ScopeProgress progress(AssetScope scope) const;

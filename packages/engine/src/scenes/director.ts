@@ -28,6 +28,8 @@ interface SceneDirectorOptions<State, Action extends GameAction, Event> {
     log?: (this: void, message: string) => void;
     /** View memories saved earlier (eg across a reload), by scene id. */
     viewMemories?: Readonly<Record<string, unknown>>;
+    /** Builds the first stack with no transition, eg after a hot reload. */
+    instantFirstChange?: boolean;
 }
 
 type AnyDefinition<State, Action extends GameAction, Event> = SceneDefinition<State, Action, Event, SceneAssetSpecs, unknown>;
@@ -95,6 +97,7 @@ class SceneDirector<State, Action extends GameAction, Event> {
     private depth = 0;
     private dirty = false;
     private reportedStack = "";
+    private skipTransition: boolean;
 
     /**
      * Creates a director with an empty stack; the first reconcile builds it.
@@ -103,6 +106,7 @@ class SceneDirector<State, Action extends GameAction, Event> {
      */
     constructor(options: SceneDirectorOptions<State, Action, Event>) {
         this.options = options;
+        this.skipTransition = options.instantFirstChange === true;
         this.log = options.log ?? ((message: string) => cogs_native.log(message));
         for (const scene of options.scenes) {
             if (this.definitions.has(scene.id)) {
@@ -447,7 +451,8 @@ class SceneDirector<State, Action extends GameAction, Event> {
             topIncoming !== undefined
                 ? (this.kept.get(topIncoming)?.definition ?? this.prepared.get(topIncoming)?.definition)
                 : this.stack[this.stack.length - 1]?.definition;
-        const transition: SceneTransition = deciding?.transition ?? { kind: "none" };
+        const transition: SceneTransition = (this.skipTransition ? undefined : deciding?.transition) ?? { kind: "none" };
+        this.skipTransition = false;
         if (transition.kind === "fade") {
             const { width, height } = this.options.designSize;
             const cover = createSprite("screen", {

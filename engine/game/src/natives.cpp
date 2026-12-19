@@ -467,7 +467,9 @@ int asset_scope(lua_State *state) {
 
 int asset_create_scope(lua_State *state) {
     RuntimeState &impl = runtime(state);
-    push_handle(state, HandleKind::Scope, impl.assets.create_scope().handle().value());
+    assets::AssetScope scope = impl.assets.create_scope();
+    impl.created_scopes.push_back(scope);
+    push_handle(state, HandleKind::Scope, scope.handle().value());
     return 1;
 }
 
@@ -475,6 +477,7 @@ int asset_release_scope(lua_State *state) {
     RuntimeState &impl = runtime(state);
     if (std::optional<assets::AssetScope> scope = scope_arg(state, impl, 1, "asset_release_scope")) {
         impl.assets.release_scope(*scope);
+        std::erase(impl.created_scopes, *scope);
     }
     return 0;
 }
@@ -714,19 +717,36 @@ int app_configure(lua_State *state) {
     return 0;
 }
 
-// app_start(frame): the function the engine calls once a frame with the frame batch
+// app_start(frame, save): the function the engine calls once a frame with the frame batch, and
+// the one that returns the game as plain-data text for a reload to carry over
 int app_start(lua_State *state) {
     RuntimeState &impl = runtime(state);
     luaL_checktype(state, 1, LUA_TFUNCTION);
+    luaL_checktype(state, 2, LUA_TFUNCTION);
     if (!impl.loading) {
         return luaL_error(state, "cogs_native.app_start: only startGame starts the app");
     }
-    lua_settop(state, 1);
-    int reference = luaL_ref(state, LUA_REGISTRYINDEX);
+    lua_settop(state, 2);
+    int save_reference = luaL_ref(state, LUA_REGISTRYINDEX);
+    int frame_reference = luaL_ref(state, LUA_REGISTRYINDEX);
     luaL_unref(state, LUA_REGISTRYINDEX, impl.frame_ref);
-    impl.frame_ref = reference;
+    luaL_unref(state, LUA_REGISTRYINDEX, impl.save_ref);
+    impl.frame_ref = frame_reference;
+    impl.save_ref = save_reference;
     impl.setup.started = true;
     return 0;
+}
+
+// app_carried_state(): the text a reload carried over from the previous script, while startGame
+// runs; nil otherwise
+int app_carried_state(lua_State *state) {
+    RuntimeState &impl = runtime(state);
+    if (!impl.loading || !impl.carried_state) {
+        lua_pushnil(state);
+    } else {
+        lua_pushlstring(state, impl.carried_state->data(), impl.carried_state->size());
+    }
+    return 1;
 }
 
 int app_set_camera(lua_State *state) {
@@ -827,6 +847,7 @@ constexpr luaL_Reg natives[] = {
     {"input_held", input_held},
     {"app_configure", app_configure},
     {"app_start", app_start},
+    {"app_carried_state", app_carried_state},
     {"app_set_camera", app_set_camera},
     {"app_quit", app_quit},
     {"app_collect_garbage", app_collect_garbage},

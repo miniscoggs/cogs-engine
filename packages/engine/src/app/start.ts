@@ -2,8 +2,9 @@
 // calls once a frame. Every hook a game gives is called protected, so a throwing hook is logged
 // with its TypeScript traceback and skipped, and the app runs on.
 
-import { GameHost } from "../game";
-import type { GameFailure, GameStampedEvent } from "../game";
+import { GameHost, parsePlain, serialisePlain } from "../game";
+import type { GameFailure, GameHostSaved, GameStampedEvent } from "../game";
+import { playReplay } from "../game/replay";
 import type { Game, GameAction } from "../rules";
 import { SceneDirector } from "../scenes/director";
 import type { Scene } from "../scenes/scene";
@@ -69,6 +70,12 @@ interface AppConfig<State, Action extends GameAction, Event, Observation, Player
     controller?: (this: void, app: AppGame<State, Action, Event, Observation, Player>) => readonly string[];
 }
 
+/** What a hot reload carries from the old script to the new one, as plain-data text. */
+interface AppCarried<State, Action> {
+    host: GameHostSaved<State, Action>;
+    viewMemories: Record<string, unknown>;
+}
+
 /** A running game, as startGame returns it and hands to every hook. */
 class AppGame<State, Action extends GameAction, Event, Observation, Player> {
     readonly host: GameHost<State, Action, Event, Observation, Player>;
@@ -77,14 +84,19 @@ class AppGame<State, Action extends GameAction, Event, Observation, Player> {
     private readonly config: AppConfig<State, Action, Event, Observation, Player>;
 
     /**
-     * Hosts the game's rules for startGame.
+     * Runs the game's rules for startGame.
      *
      * @param config - The app's configuration.
-     * @param seed - The rules' seed.
+     * @param host - The host running the rules, new or carried over a hot reload.
+     * @param viewMemories - The scenes' view memories carried over a hot reload, if there was one.
      */
-    constructor(config: AppConfig<State, Action, Event, Observation, Player>, seed: number) {
+    constructor(
+        config: AppConfig<State, Action, Event, Observation, Player>,
+        host: GameHost<State, Action, Event, Observation, Player>,
+        viewMemories?: Record<string, unknown>,
+    ) {
         this.config = config;
-        this.host = new GameHost(config.game, seed);
+        this.host = host;
         const controller = config.controller;
         this.scenes =
             config.scenes === undefined || controller === undefined
@@ -95,6 +107,8 @@ class AppGame<State, Action extends GameAction, Event, Observation, Player> {
                       state: () => this.host.state,
                       dispatch: (action) => this.dispatch(action),
                       designSize: config.designSize,
+                      viewMemories,
+                      instantFirstChange: viewMemories !== undefined,
                   });
     }
 
@@ -119,6 +133,12 @@ class AppGame<State, Action extends GameAction, Event, Observation, Player> {
         this.deliver(result.events);
         this.scenes?.reconcile();
         return true;
+    }
+
+    /** Returns the game and the scenes' view memories as text, for a hot reload to carry over. */
+    save(): string {
+        const carried: AppCarried<State, Action> = { host: this.host.save(), viewMemories: this.scenes?.viewMemories() ?? {} };
+        return serialisePlain(carried, "carried");
     }
 
     /** Quits the app with success after this frame. */
@@ -189,8 +209,70 @@ function logFailure<Action extends GameAction>(failure: GameFailure<Action>): vo
 }
 
 /**
+ * Reads what a hot reload carried over, if this load is one; logs and returns nothing when the
+ * text does not parse.
+ */
+function readCarried<State, Action>(): AppCarried<State, Action> | undefined {
+    const text = cogs_native.app_carried_state();
+    if (text === undefined) {
+        return undefined;
+    }
+    const [parsed, value] = pcall(parsePlain, text);
+    if (!parsed || typeof value !== "object" || value === null || !("host" in value)) {
+        cogs_native.log(`hot reload: the carried state is unreadable (${tostring(value)}); the game restarts`);
+        return undefined;
+    }
+    return value as AppCarried<State, Action>;
+}
+
+/**
+ * Returns the host a hot reload carries on with: the saved one when the stateVersion is unchanged,
+ * else a fresh start or a replay of the action log into the new rules, as the game chose. A replay
+ * stops at the first action or tick the new rules reject.
+ *
+ * @param game - The game, as the new script defines it.
+ * @param saved - The old script's host.
+ * @param seed - The seed a fresh start uses.
+ */
+function carriedHost<State, Action extends GameAction, Event, Observation, Player>(
+    game: Game<State, Action, Event, Observation, Player>,
+    saved: GameHostSaved<State, Action>,
+    seed: number,
+): GameHost<State, Action, Event, Observation, Player> {
+    if (saved.stateVersion === game.stateVersion) {
+        return GameHost.resume(game, saved);
+    }
+    const change = `stateVersion ${tostring(saved.stateVersion)} -> ${tostring(game.stateVersion)}`;
+    if (game.onStateVersionChange === "restart") {
+        cogs_native.log(`hot reload: ${change}; the game restarts`);
+        return new GameHost(game, seed);
+    }
+    const realTime = game.tickRate !== undefined;
+    const { host, result } = playReplay(
+        game,
+        {
+            seed: saved.seed,
+            stateVersion: game.stateVersion,
+            ticks: realTime ? saved.ticks : undefined,
+            actions: saved.actions.map((entry) => ({ ...entry, tick: realTime ? entry.tick : undefined })),
+        },
+        { stopAtRejection: true },
+    );
+    const rejection = result.rejections[result.rejections.length - 1];
+    if (result.stopped && rejection !== undefined) {
+        cogs_native.log(`hot reload: ${change}; the replay stopped where the new rules rejected it`);
+        logFailure(rejection);
+    } else {
+        cogs_native.log(`hot reload: ${change}; replayed ${tostring(saved.actions.length)} actions`);
+    }
+    return host;
+}
+
+/**
  * Starts a game: sets the window title, design size and actions, hosts the rules and has the
- * engine call it once a frame. Call it once, from the bundle's entry file.
+ * engine call it once a frame. Call it once, from the bundle's entry file. After a hot reload it
+ * carries on from what the previous script saved, as the game's onStateVersionChange says when
+ * its stateVersion changed.
  *
  * @param config - The app's settings, the game and its hooks.
  * @returns The running game.
@@ -220,10 +302,15 @@ function startGame<State, Action extends GameAction, Event, Observation, Player>
         }
     }
     const seed = config.seed ?? math.random(1, 2147483646);
-    const app = new AppGame(config, seed);
-    cogs_native.app_start((batch) => {
-        app.runFrame(batch);
-    });
+    const carried = readCarried<State, Action>();
+    const host = carried === undefined ? new GameHost(config.game, seed) : carriedHost(config.game, carried.host, seed);
+    const app = new AppGame(config, host, carried?.viewMemories);
+    cogs_native.app_start(
+        (batch) => {
+            app.runFrame(batch);
+        },
+        () => app.save(),
+    );
     const start = config.start;
     if (start !== undefined) {
         cogs_native.guard("start", start, app);
