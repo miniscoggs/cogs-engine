@@ -4,7 +4,7 @@ what they did.
 
     python tools/tests/smoke.py [--preset windows-msvc-debug]
 
-Both run on the software adapter with SDL's dummy audio driver. The preset must already be built;
+Both run on the software adapter, where there is one (Windows), with SDL's dummy audio driver. The preset must already be built;
 tools/verify.py --full runs this after its presets pass.
 
 f1_smoke: the playground for 180 frames playing tests/fixtures/f1_smoke.sim, writing
@@ -36,6 +36,7 @@ from verify import (  # noqa: E402
     NATIVE_PRESET_PREFIXES,
     REPO_ROOT,
     SMOKE_TIMEOUT_SECONDS,
+    SOFTWARE_FLAGS,
     check_png,
     playground_binary,
 )
@@ -67,7 +68,7 @@ DEMO_NEW_GAME_TEXT = "cog catcher: new game"
 
 
 def run_app(label, command, capture, log):
-    """Runs an app on the software adapter with silent audio, writing its output to log; returns
+    """Runs an app with silent audio, writing its output to log; returns
     the output."""
     environment = dict(os.environ, SDL_AUDIO_DRIVER="dummy")  # SDL3's name for SDL_AUDIODRIVER
     capture.parent.mkdir(parents=True, exist_ok=True)
@@ -117,7 +118,7 @@ def check_f1_summary(summary):
 
 def smoke_f1(preset):
     command = [str(playground_binary(preset)), "--scene", "f1_smoke", "--frames", str(FRAMES),
-               "--exit", "--software", "--capture", str(CAPTURE), "--simulate", str(SCRIPT)]
+               "--exit", *SOFTWARE_FLAGS, "--capture", str(CAPTURE), "--simulate", str(SCRIPT)]
     output = run_app("f1_smoke", command, CAPTURE, LOG)
     if AUDIO_DRIVER_TEXT not in output:  # else the voice count proves nothing about a device
         raise ToolError("f1_smoke did not open SDL's dummy audio driver")
@@ -169,7 +170,7 @@ def smoke_demo(preset):
         label = f"demo {shot}"
         capture = REPO_ROOT / "build" / f"demo_{shot}.png"
         log = REPO_ROOT / "build" / f"demo_{shot}.log"
-        command = [str(demo_binary(preset)), "--frames", str(frames), "--exit", "--software",
+        command = [str(demo_binary(preset)), "--frames", str(frames), "--exit", *SOFTWARE_FLAGS,
                    "--capture", str(capture), "--simulate", str(DEMO_SCRIPT)]
         output = run_app(label, command, capture, log)
         summary = run_summary(label, output)
