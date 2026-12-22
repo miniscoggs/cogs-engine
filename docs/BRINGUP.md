@@ -27,6 +27,7 @@ Code and configuration that was written on Windows but only runs on macOS or in 
 - `cmake/cogs_sdl.cmake` on macOS: `SDL_JOYSTICK` and `SDL_HIDAPI` have only been built by MSVC. Check they compile with Apple Clang 14 with `SDL_HAPTIC` and `SDL_SENSOR` off, link IOKit, GameController and CoreHaptics without help, and that macOS asks for no input-monitoring permission.
 - The web Gamepad API: the web build compiles SDL's Emscripten joystick driver (HIDAPI off), which has never seen a pad. A browser shows a pad only after a button is pressed on it with the page in focus: check that press connects it in Chrome and Edge, and that buttons and sticks map the same as natively.
 - `engine/view/src/ui_router.cpp` on a touch screen: only simulated fingers have pressed UI nodes. Check that a tap on a button does not also fire the game's `touch` actions, that a system gesture taking the finger (`SDL_EVENT_FINGER_CANCELED`) clicks nothing, and that no button stays hovered after a touch.
+- `input.capture` and `input.label` with real devices: only simulated presses have been captured. Check that capturing on a real pad takes a stick push or a trigger once, not twice, and that key labels follow the layout (eg AZERTY) natively and in a browser.
 
 ## Resolved
 

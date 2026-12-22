@@ -95,6 +95,7 @@ class SceneDirector<State, Action extends GameAction, Event> {
     private depth = 0;
     private dirty = false;
     private reportedStack = "";
+    private activeContexts = "";
     private skipTransition: boolean;
 
     /**
@@ -284,6 +285,7 @@ class SceneDirector<State, Action extends GameAction, Event> {
             this.target = undefined;
             this.hideLoading();
             this.syncPause();
+            this.syncContexts();
             this.reportStack();
         } finally {
             this.depth--;
@@ -693,13 +695,14 @@ class SceneDirector<State, Action extends GameAction, Event> {
         cogs_native.asset_release_scope(live.scope);
     }
 
-    /** After a change: the top scene runs, the menu pause matches the overlays, the stack is reported. */
+    /** After a change: the top scene runs, the menu pause and contexts match the stack, which is reported. */
     private settleStack(): void {
         const top = this.stack[this.stack.length - 1];
         if (top !== undefined) {
             this.resume(top);
         }
         this.syncPause();
+        this.syncContexts();
         this.reportStack();
     }
 
@@ -716,6 +719,22 @@ class SceneDirector<State, Action extends GameAction, Event> {
             cogs_native.clock_resume("menu");
         }
         this.menuHeld = wanted;
+    }
+
+    /** Activates the top scene's contexts, and those lower scenes keep active, when the set changes. */
+    private syncContexts(): void {
+        const wanted = new Set<string>();
+        this.stack.forEach((live, index) => {
+            if (index === this.stack.length - 1 || live.definition.contextsStayActive === true) {
+                live.definition.contexts?.forEach((context) => wanted.add(context));
+            }
+        });
+        const names = [...wanted].sort();
+        const key = names.join("\n");
+        if (key !== this.activeContexts) {
+            this.activeContexts = key;
+            cogs_native.input_set_contexts(names);
+        }
     }
 
     /** Tells the engine the stack's ids when they change, for the exit report. */

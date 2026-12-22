@@ -2,7 +2,7 @@
 
 import { log, startGame } from "@cogs/engine";
 
-import { DEMO_ACTIONS, screens, startScreens } from "./control";
+import { controls, screens, startScreens } from "./control";
 import { cogCatcherGame } from "./rules/cog_catcher";
 import { DESIGN_SIZE, fitDesignFrames } from "./view/layout";
 import { gameplay, pause, sceneStack, splash } from "./view";
@@ -10,7 +10,7 @@ import { gameplay, pause, sceneStack, splash } from "./view";
 startGame({
     title: "Cog Catcher",
     designSize: DESIGN_SIZE,
-    actions: DEMO_ACTIONS,
+    controls,
     game: cogCatcherGame,
     scenes: [splash, gameplay, pause],
     start: (app) => startScreens(app.host.ticks > 0),

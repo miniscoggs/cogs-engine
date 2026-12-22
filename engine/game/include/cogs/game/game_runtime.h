@@ -38,13 +38,6 @@ struct GameSetup {
     std::string title;
     view::Vec2 design_size{1280.0f, 720.0f};
     std::uint32_t tick_rate = 0; // 0 for a turn-based game, which has no clock
-
-    struct Binding {
-        std::string action;
-        input::InputSource source = input::InputSource::Key;
-        std::uint32_t code = 0;
-    };
-    std::vector<Binding> bindings; // by key name, mouse button or touch
 };
 
 struct RuntimeState; // private to engine/game
@@ -72,6 +65,12 @@ class GameRuntime {
     GameRuntime(const GameRuntime &) = delete;
     GameRuntime &operator=(const GameRuntime &) = delete;
 
+    // The input the script's bindings, contexts and captures go to, and labels and the device in
+    // use are read from; it must outlive the runtime's use. Connect it before load(), which hands
+    // it what the script set up only once the script has started, so a failed one changes nothing.
+    void connect_input(input::Input &input);
+    input::Input *connected_input() const; // null without one
+
     // Runs a bundle, which is expected to call startGame. False, having logged, when it failed
     // to load or did not start a game.
     bool load(std::string_view source, std::string_view chunk_name,
@@ -96,10 +95,9 @@ class GameRuntime {
     void continue_from(GameRuntime &previous);
     // Adds to `into` a reference to every asset held by the scopes this runtime's script created.
     void share_assets(assets::AssetScope into);
-    // input::default_action_map() with the game's bindings and the engine's `ui` context added.
+    // input::default_action_map() with the game's bindings and the engine's `ui` context added: the
+    // map whose ids queue_input() expects, which a connected input is given.
     input::ActionMap action_map() const;
-    // Names the ids queue_input() will see; call with the map the app uses.
-    void set_action_map(const input::ActionMap &map);
 
     // Whether the UI would take a press at a window pixel. Give it to Input::set_pointer_claim(),
     // or such a press also drives the actions bound to the mouse and touch.

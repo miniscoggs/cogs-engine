@@ -1,7 +1,7 @@
 // The scripted app fixture: starts a game in the engine and exports functions the C++ tests call
 // to drive it and read what happened.
 
-import { assets, clock, createNode, createSprite, createText, setUiScale, startGame, viewMetrics, wait } from "@cogs/engine";
+import { assets, clock, createNode, createSprite, createText, defineControls, setUiScale, startGame, viewMetrics, wait } from "@cogs/engine";
 import type { AppInputEvent, ViewMetrics, ViewNode } from "@cogs/engine";
 
 import { counterGame } from "./counter";
@@ -57,14 +57,21 @@ function describeEvent(event: AppInputEvent): string {
             return `resize ${describeSizes(event)}`;
         case "backgrounded":
         case "foregrounded":
+        case "gamepadConnected":
+        case "gamepadDisconnected":
             return event.type;
+        case "inputDevice":
+            return `inputDevice ${event.device}`;
     }
 }
 
 const app = startGame({
     title: "Scripted fixture",
     designSize: DESIGN_SIZE,
-    actions: { jump: ["Space", "mouse:right"], bump: ["B"] },
+    controls: defineControls({
+        contexts: { play: ["jump", "bump"] },
+        presets: { keyboard: [{ id: "standard", bindings: { jump: ["Space", "mouse:right"], bump: ["B"] } }] },
+    }),
     game: counterGame,
     seed: 7,
     start: () => {

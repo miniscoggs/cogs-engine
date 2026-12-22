@@ -135,6 +135,20 @@ std::optional<assets::AssetHandle<T>> asset_arg(lua_State *state, RuntimeState &
     return assets::AssetHandle<T>::from_slot(Handle<assets::AssetSlotTag>::from_value(*value));
 }
 
+std::vector<std::string> string_list_arg(lua_State *state, int index) {
+    luaL_checktype(state, index, LUA_TTABLE);
+    std::vector<std::string> texts;
+    const lua_Integer count = luaL_len(state, index);
+    for (lua_Integer position = 1; position <= count; ++position) {
+        lua_geti(state, index, position);
+        std::size_t length = 0;
+        const char *text = luaL_checklstring(state, -1, &length);
+        texts.emplace_back(text, length);
+        lua_pop(state, 1);
+    }
+    return texts;
+}
+
 float number_arg(lua_State *state, int index) {
     return static_cast<float>(luaL_checknumber(state, index));
 }
@@ -763,31 +777,107 @@ int clock_play_time(lua_State *state) {
 
 // ---- input
 
-// input_bind(action, source): source as input::parse_binding reads it. Only while the bundle loads.
-int input_bind(lua_State *state) {
-    RuntimeState &impl = runtime(state);
-    const char *action = luaL_checkstring(state, 1);
-    std::string_view source = luaL_checkstring(state, 2);
-    if (!impl.loading) {
-        return luaL_error(state, "cogs_native.input_bind: actions are bound only by startGame");
-    }
-    if (std::string_view(action).substr(0, ui_action_prefix.size()) == ui_action_prefix) {
-        return luaL_error(state, "cogs_native.input_bind: '%s' starts with 'ui.', which names the "
-                                 "engine's own actions",
-                          action);
-    }
-    GameSetup::Binding binding;
-    binding.action = action;
-    const std::optional<input::BindingSource> parsed = input::parse_binding(source);
+constexpr std::array<std::pair<const char *, input::CaptureDevice>, 3> capture_device_names = {{
+    {"any", input::CaptureDevice::Any},
+    {"keyboard", input::CaptureDevice::Keyboard},
+    {"controller", input::CaptureDevice::Controller},
+}};
+
+input::BindingSource binding_arg(lua_State *state, int index, const char *function) {
+    std::size_t length = 0;
+    const char *text = luaL_checklstring(state, index, &length);
+    const std::optional<input::BindingSource> parsed = input::parse_binding({text, length});
     if (!parsed) {
-        return luaL_error(state, "cogs_native.input_bind: '%s' is not a key name, mouse button, "
-                                 "controller button or axis, touch or drag",
-                          lua_tostring(state, 2));
+        luaL_error(state,
+                   "cogs_native.%s: '%s' is not a key name, mouse button, controller button "
+                   "or axis, touch or drag",
+                   function, text);
     }
-    binding.source = parsed->source;
-    binding.code = parsed->code;
-    impl.setup.bindings.push_back(std::move(binding));
+    return *parsed;
+}
+
+// The text in `field` of the table on the stack top.
+std::string binding_field(lua_State *state, const char *field) {
+    lua_getfield(state, -1, field);
+    if (lua_type(state, -1) != LUA_TSTRING) {
+        luaL_error(state, "cogs_native.input_set_bindings: a binding's %s is %s, not text", field,
+                   luaL_typename(state, -1));
+    }
+    std::string text = lua_tostring(state, -1);
+    lua_pop(state, 1);
+    return text;
+}
+
+// input_set_bindings(bindings): a list of {action, context, source} tables in place of the game's
+// last one; a bad entry raises an error and leaves that one as it was
+int input_set_bindings(lua_State *state) {
+    RuntimeState &impl = runtime(state);
+    luaL_checktype(state, 1, LUA_TTABLE);
+    std::vector<GameBinding> bindings;
+    const lua_Integer count = luaL_len(state, 1);
+    for (lua_Integer index = 1; index <= count; ++index) {
+        if (lua_geti(state, 1, index) != LUA_TTABLE) {
+            return luaL_error(state, "cogs_native.input_set_bindings: entry %d is not a table",
+                              static_cast<int>(index));
+        }
+        GameBinding binding;
+        binding.action = binding_field(state, "action");
+        binding.context = binding_field(state, "context");
+        if (binding.action.starts_with(ui_action_prefix) || binding.context == ui_context) {
+            return luaL_error(state,
+                              "cogs_native.input_set_bindings: '%s' in '%s' names the "
+                              "engine's own actions",
+                              binding.action.c_str(), binding.context.c_str());
+        }
+        lua_getfield(state, -1, "source");
+        binding.source = binding_arg(state, -1, "input_set_bindings");
+        lua_pop(state, 2);
+        bindings.push_back(std::move(binding));
+    }
+    impl.bindings = std::move(bindings);
+    apply_bindings(impl);
     return 0;
+}
+
+int input_set_contexts(lua_State *state) {
+    RuntimeState &impl = runtime(state);
+    impl.contexts = string_list_arg(state, 1);
+    apply_contexts(impl);
+    return 0;
+}
+
+int input_capture(lua_State *state) {
+    RuntimeState &impl = runtime(state);
+    const input::CaptureDevice device = option_arg(state, 1, capture_device_names, "input_capture");
+    if (impl.input != nullptr) {
+        impl.input->begin_capture(device);
+    }
+    return 0;
+}
+
+int input_cancel_capture(lua_State *state) {
+    RuntimeState &impl = runtime(state);
+    if (impl.input != nullptr) {
+        impl.input->cancel_capture();
+    }
+    return 0;
+}
+
+int input_label(lua_State *state) {
+    RuntimeState &impl = runtime(state);
+    const input::BindingSource source = binding_arg(state, 1, "input_label");
+    const std::string label =
+        impl.input != nullptr ? impl.input->label(source) : input::binding_label(source);
+    lua_pushlstring(state, label.data(), label.size());
+    return 1;
+}
+
+int input_device(lua_State *state) {
+    RuntimeState &impl = runtime(state);
+    const input::InputDevice device =
+        impl.input != nullptr ? impl.input->device() : input::InputDevice::KeyboardMouse;
+    lua_pushstring(state, input_device_names[static_cast<std::size_t>(device)]);
+    return 1;
 }
 
 int input_held(lua_State *state) {
@@ -887,18 +977,7 @@ int app_collect_garbage(lua_State *state) {
 
 // debug_scene_stack(names): the scene ids from the bottom of the stack up, for the exit report
 int debug_scene_stack(lua_State *state) {
-    RuntimeState &impl = runtime(state);
-    luaL_checktype(state, 1, LUA_TTABLE);
-    std::vector<std::string> names;
-    lua_Integer count = luaL_len(state, 1);
-    for (lua_Integer index = 1; index <= count; ++index) {
-        lua_geti(state, 1, index);
-        std::size_t length = 0;
-        const char *name = luaL_checklstring(state, -1, &length);
-        names.emplace_back(name, length);
-        lua_pop(state, 1);
-    }
-    impl.scene_stack = std::move(names);
+    runtime(state).scene_stack = string_list_arg(state, 1);
     return 0;
 }
 
@@ -969,7 +1048,12 @@ constexpr luaL_Reg natives[] = {
     {"clock_time_scale", clock_time_scale},
     {"clock_step", clock_step},
     {"clock_play_time", clock_play_time},
-    {"input_bind", input_bind},
+    {"input_set_bindings", input_set_bindings},
+    {"input_set_contexts", input_set_contexts},
+    {"input_capture", input_capture},
+    {"input_cancel_capture", input_cancel_capture},
+    {"input_label", input_label},
+    {"input_device", input_device},
     {"input_held", input_held},
     {"app_configure", app_configure},
     {"app_start", app_start},

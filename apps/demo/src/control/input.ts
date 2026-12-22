@@ -7,13 +7,6 @@ import type { CogCatcherAction, CogCatcherState } from "../rules/cog_catcher";
 import { designPoint, laneAt, onPauseButton } from "../view/layout";
 import { leaveSplash, setMenuOpen } from "./screens";
 
-/** The actions and keys the demo binds, beside the engine's confirm and pointer actions. */
-const DEMO_ACTIONS = {
-    left: ["Left", "A"],
-    right: ["Right", "D"],
-    pause: ["P", "Escape"],
-} as const;
-
 type Dispatch = (this: void, action: CogCatcherAction) => boolean;
 
 /**
@@ -73,4 +66,4 @@ function pauseInput(event: AppInputEvent): void {
     }
 }
 
-export { DEMO_ACTIONS, gameplayInput, pauseInput, splashInput };
+export { gameplayInput, pauseInput, splashInput };

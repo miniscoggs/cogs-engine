@@ -1,9 +1,9 @@
 // eslint-disable-next-line @typescript-eslint/triple-slash-reference -- cogs_native is a global, not a module
 /// <reference path="../native.d.ts" />
 
-// A fake of the engine's view, ui, tween, asset, clock and debug natives, for testing view code on
-// the headless runner, which registers only log and guard. It keeps just enough state to count
-// what is alive and to answer the queries the view and scene code make.
+// A fake of the engine's view, ui, tween, asset, clock, input and debug natives, for testing view
+// code on the headless runner, which registers only log and guard. It keeps just enough state to
+// count what is alive and to answer the queries the view and scene code make.
 
 interface FakeNode {
     parent: number;
@@ -64,6 +64,16 @@ interface FakeNatives {
     focusVisible: boolean;
     /** The directions ui_move_focus was asked for, in order; the fake moves nothing. */
     readonly focusMoves: cogs_native.UiDirection[];
+    /** The bindings input_set_bindings last gave. */
+    bindings: readonly cogs_native.InputBinding[];
+    /** Each set of contexts made active, in order. */
+    readonly contexts: string[][];
+    /** The device input_capture waits on, if any; no events are sent. */
+    capturing: string | undefined;
+    /** What input_device answers; "keyboard" at first. */
+    device: cogs_native.InputDevice;
+    /** The actions input_held answers true for. */
+    readonly held: Set<string>;
     /** How many full collections were asked for. */
     collections: number;
     /** Puts back what was in cogs_native before. */
@@ -71,7 +81,7 @@ interface FakeNatives {
 }
 
 /**
- * Replaces the view, ui, tween, asset, clock and debug natives with fakes until restore is called.
+ * Replaces the view, ui, tween, asset, clock, input and debug natives with fakes until restore is called.
  * Leaves log and guard alone.
  *
  * @returns The fake's state and controls.
@@ -315,6 +325,21 @@ function installFakeNatives(): FakeNatives {
             fake.paused.delete(reason);
         },
         clock_paused: (reason?: string) => (reason === undefined ? fake.paused.size > 0 : fake.paused.has(reason)),
+        input_set_bindings: (bindings: readonly cogs_native.InputBinding[]) => {
+            fake.bindings = bindings;
+        },
+        input_set_contexts: (contexts: readonly string[]) => {
+            fake.contexts.push([...contexts]);
+        },
+        input_capture: (device: string) => {
+            fake.capturing = device;
+        },
+        input_cancel_capture: () => {
+            fake.capturing = undefined;
+        },
+        input_label: (source: string) => `<${source}>`,
+        input_device: () => fake.device,
+        input_held: (action: string) => fake.held.has(action),
         debug_scene_stack: (ids: readonly string[]) => {
             fake.stacks.push([...ids]);
         },
@@ -354,6 +379,11 @@ function installFakeNatives(): FakeNatives {
         focused: 0,
         focusVisible: false,
         focusMoves: [],
+        bindings: [],
+        contexts: [],
+        capturing: undefined,
+        device: "keyboard",
+        held: new Set<string>(),
         collections: 0,
         restore: () => {
             for (const [name, fn] of saved) {

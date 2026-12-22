@@ -1,3 +1,5 @@
+import { startGame } from "../app/start";
+import { defineControls } from "../controls";
 import { defineGame } from "../rules";
 import { beforeEach, describe, expect, installFakeNatives, it } from "../testing";
 import type { FakeNatives } from "../testing";
@@ -217,6 +219,71 @@ describe("scene director stack changes", () => {
         director.input(pointerDown);
         expect(calls).toEqual(["a.enter", "a.input done", "a.exit", "b.enter"]);
         expect(dispatched).toEqual([{ type: "bump" }]);
+    });
+});
+
+describe("scene director contexts", () => {
+    it("makes a scene naming a context the controls lack a compile error", () => {
+        const controls = defineControls({ contexts: { play: ["go"] }, presets: {} });
+        const known = defineScene(counter, { id: "known", contexts: ["play", "ui"] });
+        const unknownContext = defineScene(counter, { id: "unknown", contexts: ["plya"] });
+        const base = { title: "", designSize: { width: 1, height: 1 }, game: counter, controls };
+        // only type-checked: starting a game needs the engine
+        const start = (): void => {
+            startGame({ ...base, scenes: [known] });
+            // @ts-expect-error -- the controls have no "plya" context
+            startGame({ ...base, scenes: [unknownContext] });
+        };
+        expect(start).toBeTruthy();
+        expect(known.contexts).toEqual(["play", "ui"]);
+    });
+
+    it("activates the top scene's contexts, and lower ones only where they stay active", () => {
+        const director = makeDirector([
+            recordingScene("play", { contexts: ["move", "pausing"] }),
+            recordingScene("hud", { contexts: ["camera"], contextsStayActive: true }),
+            recordingScene("menu", { contexts: ["ui", "pausing"] }),
+        ]);
+        wanted = ["play"];
+        director.reconcile();
+        wanted = ["play", "hud", "menu"];
+        director.reconcile();
+        wanted = ["play"];
+        director.reconcile();
+        expect(fake.contexts).toEqual([["move", "pausing"], ["camera", "pausing", "ui"], ["move", "pausing"]]);
+    });
+
+    it("activates none for a scene that names none, and says nothing while the set is the same", () => {
+        const director = makeDirector([
+            recordingScene("a", { contexts: ["play"] }),
+            recordingScene("b", { contexts: ["play"] }),
+            recordingScene("c"),
+        ]);
+        wanted = ["a"];
+        director.reconcile();
+        wanted = ["b"];
+        director.reconcile();
+        expect(fake.contexts).toEqual([["play"]]);
+        wanted = ["c"];
+        director.reconcile();
+        expect(fake.contexts).toEqual([["play"], []]);
+    });
+
+    it("switches contexts when the stack changes behind a fade, not when the fade starts", () => {
+        const director = makeDirector([
+            recordingScene("a", { contexts: ["play"] }),
+            recordingScene("b", { contexts: ["ui"], transition: { kind: "fade", duration: 1 } }),
+        ]);
+        wanted = ["a"];
+        director.reconcile();
+        wanted = ["b"];
+        director.reconcile();
+        runFrames(director, 0.25);
+        expect(fake.contexts).toEqual([["play"]]);
+        runFrames(director, 0.25);
+        expect(fake.contexts).toEqual([["play"], ["ui"]]);
+        director.shutdown();
+        expect(fake.contexts).toEqual([["play"], ["ui"], []]);
     });
 });
 

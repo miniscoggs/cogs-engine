@@ -8,6 +8,7 @@
 #include "cogs/input/input.h"
 
 #include <SDL3/SDL_events.h>
+#include <SDL3/SDL_gamepad.h>
 #include <SDL3/SDL_log.h>
 #include <SDL3/SDL_mouse.h>
 
@@ -85,7 +86,6 @@ struct Fixture {
     explicit Fixture(GameRuntimeOptions options = {}) : runtime(assets, audio, options) {
         REQUIRE(vfs.mount(COGS_PROJECT_ASSETS_DIR));
         REQUIRE(runtime.load_file(bundle_path));
-        runtime.set_action_map(runtime.action_map());
     }
 
     ScriptValue call(std::string_view function, std::vector<ScriptValue> arguments = {}) {
@@ -134,11 +134,13 @@ constexpr std::string_view ui_script = R"lua(
 local native = cogs_native
 local lines = {}
 native.app_configure("ui", 1280, 720, 0)
-native.input_bind("fire", "mouse:left")
-native.input_bind("alternate", "mouse:right")
-native.input_bind("tap", "touch")
-native.input_bind("pull", "drag")
-native.input_bind("accept", "Space")
+native.input_set_bindings({
+    { action = "fire", context = "", source = "mouse:left" },
+    { action = "alternate", context = "", source = "mouse:right" },
+    { action = "tap", context = "", source = "touch" },
+    { action = "pull", context = "", source = "drag" },
+    { action = "accept", context = "", source = "Space" },
+})
 local button = native.node_create(native.node_root("screen"))
 native.node_set_position(button, 10, 10)
 native.node_set_size(button, 20, 20)
@@ -155,6 +157,10 @@ native.app_start(function(batch)
         end
         if line:sub(1, 5) == "uiNav" then
             line = line .. " " .. event.direction
+        elseif line == "inputDevice" then
+            line = line .. " " .. event.device
+        elseif line == "inputCaptured" then
+            line = line .. " " .. event.binding
         elseif line:sub(1, 7) == "uiPress" or line:sub(1, 7) == "pointer" then
             line = string.format("%s %d %d,%d", line, event.id, event.x // 1, event.y // 1)
         end
@@ -177,6 +183,15 @@ return {
     inert = function(on) native.node_set_inert(button, on) end,
     scope = function(on) native.node_set_scope(button, on) end,
     destroy = function() native.node_destroy(button) end,
+    rebind = function(source)
+        native.input_set_bindings({ { action = "jump", context = "play", source = source } })
+    end,
+    contexts = function(name) native.input_set_contexts(name and { name } or {}) end,
+    capture = function(device) native.input_capture(device) end,
+    cancelCapture = function() native.input_cancel_capture() end,
+    held = function(action) return native.input_held(action) end,
+    label = function(source) return native.input_label(source) end,
+    device = function() return native.input_device() end,
 }
 )lua";
 
@@ -186,13 +201,12 @@ struct UiFixture {
     CpuTextureLoader loader;
     cogs::assets::Assets assets{vfs, loader, {0}};
     cogs::audio::Audio audio;
-    GameRuntime runtime{assets, audio};
     cogs::input::Input input;
+    GameRuntime runtime{assets, audio};
 
     UiFixture() {
         REQUIRE(runtime.load(ui_script, "ui.lua"));
-        input.set_action_map(runtime.action_map());
-        runtime.set_action_map(input.action_map());
+        runtime.connect_input(input);
         input.set_pointer_space(1280.0f, 720.0f, 1.0f);
         input.set_pointer_claim([this](cogs::input::PointerPosition position) {
             return runtime.claims_pointer(position);
@@ -256,7 +270,8 @@ TEST_CASE("a bundle that does not call startGame does not start") {
 
 TEST_CASE("the frame batch carries ticks and input events in arrival order") {
     Fixture fixture;
-    cogs::input::Input input(fixture.runtime.action_map());
+    cogs::input::Input input;
+    fixture.runtime.connect_input(input);
     input.set_pointer_space(window.x, window.y, 1.0f);
     input.handle_event(key_event(SDL_SCANCODE_B, true));
     input.handle_event(mouse_button_event(SDL_BUTTON_LEFT, true, 64.0f, 32.0f));
@@ -463,7 +478,7 @@ TEST_CASE("a press the UI takes drives no action and is no pointer event") {
     finger.tfinger.fingerID = 1;
     finger.tfinger.x = 15.0f / 1280.0f;
     finger.tfinger.y = 15.0f / 720.0f;
-    CHECK(fixture.frame({finger}) == "uiPress button 1 15,15");
+    CHECK(fixture.frame({finger}) == "inputDevice touch\nuiPress button 1 15,15");
     finger.type = SDL_EVENT_FINGER_UP;
     CHECK(fixture.frame({finger}) == "uiRelease button\nuiClick button");
 }
@@ -525,6 +540,63 @@ TEST_CASE("a script moves the focus and hears of it on the next frame") {
 TEST_CASE("a game cannot bind the engine's ui actions") {
     UiFixture fixture;
     LogCapture log;
-    CHECK_FALSE(fixture.runtime.load("cogs_native.input_bind('ui.up', 'W')", "bind.lua"));
-    CHECK(log.count("names the engine's own actions") >= 1);
+    CHECK_FALSE(fixture.runtime.load(
+        "cogs_native.input_set_bindings({{action='ui.up', context='play', source='W'}})", "a.lua"));
+    CHECK_FALSE(fixture.runtime.load(
+        "cogs_native.input_set_bindings({{action='jump', context='ui', source='W'}})", "b.lua"));
+    CHECK(log.count("names the engine's own actions") >= 2);
+}
+
+TEST_CASE("a script replaces its bindings and contexts while it runs") {
+    UiFixture fixture;
+    fixture.call("rebind", {std::string("W")});
+    CHECK(fixture.input.action_map().find("accept") == cogs::input::no_action);
+    CHECK(fixture.frame({key_event(SDL_SCANCODE_W, true), key_event(SDL_SCANCODE_W, false)})
+              .empty()); // its context is not active
+    fixture.call("contexts", {std::string("play")});
+    CHECK(fixture.frame({key_event(SDL_SCANCODE_W, true)}) == "actionPressed jump");
+    CHECK(std::get<bool>(fixture.call("held", {std::string("jump")})));
+    fixture.call("rebind", {std::string("E")}); // the context stays active
+    CHECK_FALSE(std::get<bool>(fixture.call("held", {std::string("jump")})));
+    CHECK(fixture.frame({key_event(SDL_SCANCODE_W, false), key_event(SDL_SCANCODE_E, true)}) ==
+          "actionPressed jump");
+    ScriptResult bad = fixture.runtime.script().call(
+        "rebind", std::vector<ScriptValue>{std::string("No such key")});
+    CHECK_FALSE(bad.ok());
+    CHECK(fixture.frame({key_event(SDL_SCANCODE_E, false)}) == "actionReleased jump");
+}
+
+TEST_CASE("a script captures a binding, and reads labels and the device in use") {
+    UiFixture fixture;
+    CHECK(std::get<std::string>(fixture.call("device")) == "keyboard");
+    fixture.call("capture", {std::string("controller")});
+    CHECK(fixture.frame(
+              {key_event(SDL_SCANCODE_SPACE, true), key_event(SDL_SCANCODE_SPACE, false)}) ==
+          "actionPressed confirm\nactionPressed accept\nactionReleased confirm\n"
+          "actionReleased accept");
+    SDL_Event press{};
+    press.type = SDL_EVENT_GAMEPAD_BUTTON_DOWN;
+    press.gbutton.which = 9;
+    press.gbutton.button = SDL_GAMEPAD_BUTTON_NORTH;
+    press.gbutton.down = true;
+    CHECK(fixture.frame({press}) ==
+          "gamepadConnected\ninputDevice controller\ninputCaptured pad:north");
+    CHECK(std::get<std::string>(fixture.call("device")) == "controller");
+    CHECK(std::get<std::string>(fixture.call("label", {std::string("pad:north")})) == "Y");
+    SDL_Event unplugged{};
+    unplugged.type = SDL_EVENT_GAMEPAD_REMOVED;
+    unplugged.gdevice.which = 9;
+    CHECK(fixture.frame({unplugged}) == "gamepadDisconnected");
+    fixture.call("capture", {std::string("any")});
+    fixture.call("cancelCapture");
+    CHECK(fixture.frame({key_event(SDL_SCANCODE_X, true)}) == "inputDevice keyboard");
+}
+
+TEST_CASE("a script that fails to load leaves the connected input as it was") {
+    UiFixture fixture;
+    GameRuntime other(fixture.assets, fixture.audio);
+    other.connect_input(fixture.input);
+    LogCapture log;
+    CHECK_FALSE(other.load("cogs_native.input_set_bindings({})\nerror('broken')", "broken.lua"));
+    CHECK(fixture.input.action_map().find("accept") != cogs::input::no_action);
 }

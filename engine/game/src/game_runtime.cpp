@@ -1,5 +1,6 @@
 #include "runtime_impl.h"
 
+#include "cogs/input/binding_names.h"
 #include "cogs/script/script_access.h"
 
 #include <SDL3/SDL_gamepad.h>
@@ -25,17 +26,19 @@ constexpr std::string_view declared_natives[] = {
 #include "cogs/game/declared_natives.inc"
 };
 
-constexpr std::array<const char *, 22> event_type_names = {
-    "actionPressed", "actionReleased", "pointerDown",  "pointerMove", "pointerUp",
-    "resize",        "backgrounded",   "foregrounded", "uiPress",     "uiRelease",
-    "uiClick",       "uiEnter",        "uiLeave",      "uiDragStart", "uiDrag",
-    "uiDragEnd",     "uiOutside",      "uiFocus",      "uiBlur",      "uiNav",
+constexpr std::array<const char *, 26> event_type_names = {
+    "actionPressed", "actionReleased", "pointerDown",      "pointerMove",
+    "pointerUp",     "resize",         "backgrounded",     "foregrounded",
+    "inputDevice",   "inputCaptured",  "gamepadConnected", "gamepadDisconnected",
+    "uiPress",       "uiRelease",      "uiClick",          "uiEnter",
+    "uiLeave",       "uiDragStart",    "uiDrag",           "uiDragEnd",
+    "uiOutside",     "uiFocus",        "uiBlur",           "uiNav",
     "uiConfirm",     "uiCancel",
 };
+static_assert(event_type_names.size() == static_cast<std::size_t>(EventType::UiCancel) + 1);
 
 constexpr std::array<const char *, 4> direction_names = {"up", "down", "left", "right"};
 
-constexpr std::string_view ui_context = "ui";
 constexpr input::Binding ui_bindings[] = {
     {"ui.up", input::InputSource::Key, SDL_SCANCODE_UP, ui_context},
     {"ui.up", input::InputSource::GamepadButton, SDL_GAMEPAD_BUTTON_DPAD_UP, ui_context},
@@ -158,8 +161,20 @@ void fill_event(lua_State *state, const RuntimeState &impl, const QueuedEvent &e
         }
         break;
     }
+    case EventType::InputDevice:
+        lua_pushstring(state, input_device_names[static_cast<std::size_t>(event.device)]);
+        lua_setfield(state, -2, "device");
+        break;
+    case EventType::InputCaptured: {
+        const std::string binding = input::binding_text(event.captured);
+        lua_pushlstring(state, binding.data(), binding.size());
+        lua_setfield(state, -2, "binding");
+        break;
+    }
     case EventType::Backgrounded:
     case EventType::Foregrounded:
+    case EventType::GamepadConnected:
+    case EventType::GamepadDisconnected:
         break;
     }
 }
@@ -277,7 +292,40 @@ bool route_ui_action(RuntimeState &impl, input::ActionId action, bool pressed) {
     return true;
 }
 
+input::ActionMap build_action_map(const RuntimeState &impl) {
+    input::ActionMap map = input::default_action_map();
+    for (const GameBinding &binding : impl.bindings) {
+        map.bind({binding.action, binding.source.source, binding.source.code, binding.context});
+    }
+    for (const input::Binding &binding : ui_bindings) {
+        map.bind(binding);
+    }
+    return map;
+}
+
 } // namespace
+
+void apply_bindings(RuntimeState &impl) {
+    input::ActionMap map = build_action_map(impl);
+    impl.action_names.clear();
+    for (std::size_t id = 0; id < map.action_count(); ++id) {
+        impl.action_names.emplace_back(map.name(static_cast<input::ActionId>(id)));
+    }
+    impl.held_actions.assign(map.action_count(), false);
+    for (std::size_t index = 0; index < ui_action_names.size(); ++index) {
+        impl.ui_actions[index] = map.find(ui_action_names[index]);
+    }
+    if (impl.input != nullptr && !impl.loading) {
+        impl.input->set_action_map(std::move(map));
+    }
+}
+
+void apply_contexts(RuntimeState &impl) {
+    if (impl.input != nullptr && !impl.loading) {
+        const std::vector<std::string_view> names(impl.contexts.begin(), impl.contexts.end());
+        impl.input->set_active_contexts(names);
+    }
+}
 
 std::array<double, metric_names.size()> metric_values(const view::ViewTree &tree) {
     const view::DisplayMetrics &metrics = tree.metrics();
@@ -300,7 +348,7 @@ GameRuntime::GameRuntime(assets::Assets &assets, audio::Audio &audio,
     : impl_(std::make_unique<RuntimeState>(assets, audio, options)) {
     lua_State *state = script::ScriptHostAccess::state(impl_->script);
     register_natives(*impl_, state);
-    set_action_map(input::default_action_map());
+    apply_bindings(*impl_);
 #ifndef NDEBUG
     // the typings must name exactly what is registered, or scripts call into nothing
     for (const std::string &name : undeclared_natives()) {
@@ -320,6 +368,16 @@ GameRuntime::~GameRuntime() {
     }
 }
 
+void GameRuntime::connect_input(input::Input &input) {
+    impl_->input = &input;
+    if (impl_->setup.started) {
+        apply_bindings(*impl_);
+        apply_contexts(*impl_);
+    }
+}
+
+input::Input *GameRuntime::connected_input() const { return impl_->input; }
+
 bool GameRuntime::load(std::string_view source, std::string_view chunk_name,
                        std::optional<script::SourceMap> map) {
     impl_->script.set_source_map(std::move(map));
@@ -332,7 +390,15 @@ bool GameRuntime::load(std::string_view source, std::string_view chunk_name,
         SDL_Log("game: %.*s did not call startGame", static_cast<int>(chunk_name.size()),
                 chunk_name.data());
     }
-    return loaded && impl_->setup.started;
+    if (!loaded || !impl_->setup.started) {
+        return false;
+    }
+    if (impl_->input != nullptr) {
+        impl_->input->cancel_capture(); // a replaced script's
+    }
+    apply_bindings(*impl_);
+    apply_contexts(*impl_);
+    return true;
 }
 
 bool GameRuntime::load_file(const std::string &bundle_path) {
@@ -397,27 +463,7 @@ void GameRuntime::share_assets(assets::AssetScope into) {
     }
 }
 
-input::ActionMap GameRuntime::action_map() const {
-    input::ActionMap map = input::default_action_map();
-    for (const GameSetup::Binding &binding : impl_->setup.bindings) {
-        map.bind({binding.action, binding.source, binding.code});
-    }
-    for (const input::Binding &binding : ui_bindings) {
-        map.bind(binding);
-    }
-    return map;
-}
-
-void GameRuntime::set_action_map(const input::ActionMap &map) {
-    impl_->action_names.clear();
-    for (std::size_t id = 0; id < map.action_count(); ++id) {
-        impl_->action_names.emplace_back(map.name(static_cast<input::ActionId>(id)));
-    }
-    impl_->held_actions.assign(map.action_count(), false);
-    for (std::size_t index = 0; index < ui_action_names.size(); ++index) {
-        impl_->ui_actions[index] = map.find(ui_action_names[index]);
-    }
-}
+input::ActionMap GameRuntime::action_map() const { return build_action_map(*impl_); }
 
 bool GameRuntime::claims_pointer(input::PointerPosition position) {
     return impl_->ui.claims({position.x, position.y});
@@ -459,6 +505,16 @@ void GameRuntime::queue_input(const input::InputFrame &frame) {
             event.pointer_id = pointer.id;
             event.touch = pointer.is_touch;
             set_pointer_position(*impl_, event, {pointer.position.x, pointer.position.y});
+        } else if (input_event.kind == input::InputEvent::Kind::DeviceChanged) {
+            event.type = EventType::InputDevice;
+            event.device = input_event.device;
+        } else if (input_event.kind == input::InputEvent::Kind::Captured) {
+            event.type = EventType::InputCaptured;
+            event.captured = input_event.captured;
+        } else if (input_event.kind == input::InputEvent::Kind::GamepadConnected) {
+            event.type = EventType::GamepadConnected;
+        } else if (input_event.kind == input::InputEvent::Kind::GamepadDisconnected) {
+            event.type = EventType::GamepadDisconnected;
         } else {
             continue;
         }

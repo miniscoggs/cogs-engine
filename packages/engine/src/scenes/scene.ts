@@ -45,7 +45,14 @@ type SceneEventHandlers<State, Action extends GameAction, Event, Assets, Memory>
 };
 
 /** A scene: its assets, its hooks and how it comes and goes. See {@link defineScene}. */
-interface SceneDefinition<State, Action extends GameAction, Event, Assets extends SceneAssetSpecs, Memory> {
+interface SceneDefinition<
+    State,
+    Action extends GameAction,
+    Event,
+    Assets extends SceneAssetSpecs,
+    Memory,
+    Context extends string = string,
+> {
     /** The id the controller names it by. */
     id: string;
     /** Loaded into the scene's own asset scope before it enters, and released after it exits. */
@@ -61,6 +68,13 @@ interface SceneDefinition<State, Action extends GameAction, Event, Assets extend
     update?: (this: void, ctx: SceneContext<State, Action, Assets, Memory>, state: State, frame: AppFrame) => void;
     /** The game's events, delivered to every scene on the stack, suspended or not. */
     on?: SceneEventHandlers<State, Action, Event, Assets, Memory>;
+    /**
+     * The controls' contexts whose actions work while the scene is on top, and "ui" for a menu;
+     * none by default.
+     */
+    contexts?: readonly Context[];
+    /** Keep the contexts active under other scenes too, whose input hook then gets the actions. */
+    contextsStayActive?: boolean;
     /** Input and window events, only while the scene is on top and no transition runs. */
     input?: (this: void, ctx: SceneContext<State, Action, Assets, Memory>, event: AppInputEvent) => void;
     /** Another scene was pushed over this one: its update, input and tasks stop until resume. */
@@ -86,8 +100,10 @@ interface SceneDefinition<State, Action extends GameAction, Event, Assets extend
 }
 
 /** A scene as defineScene returns it, for startGame's scene list. */
-interface Scene<State, Action extends GameAction, Event> {
+interface Scene<State, Action extends GameAction, Event, Context extends string = string> {
     readonly id: string;
+    /** The contexts it names, which startGame checks against the game's controls. */
+    readonly contexts: readonly Context[];
     /** The definition with its asset and memory types erased; read by the director only. */
     readonly definition: SceneDefinition<State, Action, Event, SceneAssetSpecs, unknown>;
 }
@@ -131,14 +147,16 @@ function defineScene<
     Player,
     Assets extends SceneAssetSpecs = Record<never, SceneAssetSpec>,
     Memory = undefined,
+    Context extends string = never,
 >(
     game: Game<State, Action, Event, Observation, Player>,
-    definition: SceneDefinition<State, Action, Event, Assets, Memory>,
-): Scene<State, Action, Event> {
+    definition: SceneDefinition<State, Action, Event, Assets, Memory, Context>,
+): Scene<State, Action, Event, Context> {
     // the game carries the types; nothing reads it at run time
     void game;
     return {
         id: definition.id,
+        contexts: definition.contexts ?? [],
         definition: definition as unknown as SceneDefinition<State, Action, Event, SceneAssetSpecs, unknown>,
     };
 }

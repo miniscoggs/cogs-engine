@@ -1,4 +1,4 @@
-// The engine services a game reaches while it runs: assets, audio, the game clock and held input.
+// The engine services a game reaches while it runs: assets, audio and the game clock.
 // Each is a plain object of functions over cogs_native.
 
 /** The engine's handle types, branded so one kind cannot be passed for another. */
@@ -206,30 +206,7 @@ const clock = {
     },
 };
 
-/**
- * Held input, for reading in a frame; presses and releases arrive as events instead.
- *
- * @example
- * ```ts
- * import { input } from "@cogs/engine";
- *
- * if (input.held("left")) {
- *     log("moving left");
- * }
- * ```
- */
-const input = {
-    /**
-     * Returns whether an action is held now.
-     *
-     * @param action - The action's name.
-     */
-    held(action: string): boolean {
-        return cogs_native.input_held(action);
-    },
-};
-
-export { assets, audio, clock, input };
+export { assets, audio, clock };
 export type {
     AssetScopeHandle,
     AssetsProgress,

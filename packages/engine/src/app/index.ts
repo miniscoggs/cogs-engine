@@ -1,6 +1,8 @@
 // The app: starting a game in the engine, and the services it reaches while it runs.
 
-export { assets, audio, clock, input } from "./services";
+export { input } from "./input";
+export type { InputCaptureDone, InputDevice } from "./input";
+export { assets, audio, clock } from "./services";
 export type {
     AssetScopeHandle,
     AssetsProgress,

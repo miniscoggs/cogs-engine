@@ -26,12 +26,34 @@ export type {
     AssetScopeHandle,
     AssetsProgress,
     FontHandle,
+    InputCaptureDone,
+    InputDevice,
     NodeHandle,
     SoundHandle,
     TextureHandle,
     TweenHandle,
     VoiceHandle,
 } from "./app";
+export {
+    controlsAreCustom,
+    controlsBindings,
+    defaultControls,
+    defineControls,
+    rebindControls,
+    resetControls,
+    resolveControls,
+} from "./controls";
+export type {
+    Controls,
+    ControlsBindings,
+    ControlsContext,
+    ControlsDefinition,
+    ControlsDevice,
+    ControlsDeviceSelection,
+    ControlsPreset,
+    ControlsResolvedBinding,
+    ControlsSelection,
+} from "./controls";
 export { createNode, createSprite, createText, setCamera, setUiScale, viewMetrics, ViewNode, ViewTween, wait } from "./view";
 export type {
     ViewBoxStyle,

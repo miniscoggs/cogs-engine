@@ -2,6 +2,7 @@
 // calls once a frame. Every hook a game gives is called protected, so a throwing hook is logged
 // with its TypeScript traceback and skipped, and the app runs on.
 
+import type { Controls } from "../controls";
 import { GameHost, parsePlain, serialisePlain } from "../game";
 import type { GameFailure, GameHostSaved, GameStampedEvent } from "../game";
 import { playReplay } from "../game/replay";
@@ -10,6 +11,7 @@ import { SceneDirector } from "../scenes/director";
 import type { Scene } from "../scenes/scene";
 import type { ViewMetrics } from "../view";
 import { finishTweens } from "../view/tween";
+import { endCapture, installControls } from "./input";
 
 /** An input or window event, valid only during the call it is passed to. */
 type AppInputEvent =
@@ -28,7 +30,11 @@ type AppInputEvent =
       }
     /** The window's size, the display's or UI's scale, or the safe area changed: all of them, as they are now. */
     | ({ type: "resize" } & ViewMetrics)
-    | { type: "backgrounded" | "foregrounded" };
+    | { type: "backgrounded" | "foregrounded" }
+    /** The player picked up another device, so hints change. */
+    | { type: "inputDevice"; device: cogs_native.InputDevice }
+    /** gamepadDisconnected is for the controller in use only. */
+    | { type: "gamepadConnected" | "gamepadDisconnected" };
 
 /** What a frame brought, after its ticks ran. */
 interface AppFrame {
@@ -41,17 +47,17 @@ interface AppFrame {
 }
 
 /** What startGame needs: the app's settings, the game's rules and the hooks that draw it. */
-interface AppConfig<State, Action extends GameAction, Event, Observation, Player> {
+interface AppConfig<State, Action extends GameAction, Event, Observation, Player, Context extends string = string> {
     /** The window's title. */
     title: string;
     /** The area of the world the camera shows, fitted to the window and centred. */
     designSize: { width: number; height: number };
     /**
-     * Actions and what drives them: SDL key names (eg "Space", "A", "Left"), "mouse:left",
-     * "mouse:middle", "mouse:right", "pad:south", "axis:left_x+", "touch" or "drag". Added to the
-     * engine's defaults (confirm, cancel, pointer_press, pointer_drag and quit).
+     * The game's actions and what drives them, from defineControls; added to the engine's defaults
+     * (confirm, cancel, pointer_press, pointer_drag and quit), which always work. The scenes say
+     * which contexts are active; in a game without scenes all of them are.
      */
-    actions?: Readonly<Record<string, readonly string[]>>;
+    controls?: Controls<string, Context>;
     game: Game<State, Action, Event, Observation, Player>;
     /** The rules' seed; a random one by default. */
     seed?: number;
@@ -64,7 +70,7 @@ interface AppConfig<State, Action extends GameAction, Event, Observation, Player
     /** Called once a frame, after the ticks. */
     frame?: (this: void, app: AppGame<State, Action, Event, Observation, Player>, frame: AppFrame) => void;
     /** The game's scenes, which the controller names by id. */
-    scenes?: readonly Scene<State, Action, Event>[];
+    scenes?: readonly Scene<State, Action, Event, NoInfer<Context> | "ui">[];
     /**
      * The scene ids wanted now, from the bottom of the stack up, worked out from the app's state.
      * Called after start, every dispatch and every frame; the stack follows by the smallest change.
@@ -156,6 +162,9 @@ class AppGame<State, Action extends GameAction, Event, Observation, Player> {
         const inputHook = this.config.input;
         for (let index = 0; index < batch.eventCount; index++) {
             const event = batch.events[index];
+            if (event?.type === "inputCaptured") {
+                cogs_native.guard("input capture", endCapture, event.binding);
+            }
             if (event === undefined || !isAppInput(event)) {
                 continue;
             }
@@ -200,12 +209,13 @@ class AppGame<State, Action extends GameAction, Event, Observation, Player> {
 }
 
 /**
- * Returns whether an event is for the game's input hooks; a ui event is for the node it names.
+ * Returns whether an event is for the game's input hooks; a ui event is for the node it names, and a
+ * captured binding for whoever asked for it.
  *
  * @param event - The event, from the frame batch.
  */
 function isAppInput(event: cogs_native.FrameEvent): event is cogs_native.FrameEvent & AppInputEvent {
-    return !event.type.startsWith("ui");
+    return event.type !== "inputCaptured" && !event.type.startsWith("ui");
 }
 
 /**
@@ -279,7 +289,7 @@ function carriedHost<State, Action extends GameAction, Event, Observation, Playe
 }
 
 /**
- * Starts a game: sets the window title, design size and actions, hosts the rules and has the
+ * Starts a game: sets the window title, design size and controls, hosts the rules and has the
  * engine call it once a frame. Call it once, from the bundle's entry file. After a hot reload it
  * carries on from what the previous script saved, as the game's onStateVersionChange says when
  * its stateVersion changed.
@@ -289,32 +299,36 @@ function carriedHost<State, Action extends GameAction, Event, Observation, Playe
  *
  * @example
  * ```ts
- * import { createSprite, startGame } from "@cogs/engine";
+ * import { createSprite, defineControls, startGame } from "@cogs/engine";
  *
  * import { catcher } from "./rules/catcher";
  *
  * startGame({
  *     title: "Cog Catcher",
  *     designSize: { width: 1280, height: 720 },
- *     actions: { left: ["Left", "A"], right: ["Right", "D"] },
+ *     controls: defineControls({
+ *         contexts: { play: ["left", "right"] },
+ *         presets: { keyboard: [{ id: "standard", bindings: { left: ["Left", "A"], right: ["Right", "D"] } }] },
+ *     }),
  *     game: catcher,
  *     start: () => createSprite("screen", { size: { x: 64, y: 64 } }),
  * });
  * ```
  */
-function startGame<State, Action extends GameAction, Event, Observation, Player>(
-    config: AppConfig<State, Action, Event, Observation, Player>,
+function startGame<State, Action extends GameAction, Event, Observation, Player, Context extends string = never>(
+    config: AppConfig<State, Action, Event, Observation, Player, Context>,
 ): AppGame<State, Action, Event, Observation, Player> {
     cogs_native.app_configure(config.title, config.designSize.width, config.designSize.height, config.game.tickRate ?? 0);
-    for (const [action, sources] of Object.entries(config.actions ?? {})) {
-        for (const source of sources) {
-            cogs_native.input_bind(action, source);
-        }
+    if (config.controls !== undefined) {
+        installControls(config.controls);
     }
     const seed = config.seed ?? math.random(1, 2147483646);
     const carried = readCarried<State, Action>();
     const host = carried === undefined ? new GameHost(config.game, seed) : carriedHost(config.game, carried.host, seed);
     const app = new AppGame(config, host, carried?.viewMemories);
+    if (app.scenes === undefined) {
+        cogs_native.input_set_contexts((config.controls?.contexts ?? []).map((context) => context.id));
+    }
     cogs_native.app_start(
         (batch) => {
             app.runFrame(batch);

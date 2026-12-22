@@ -41,6 +41,19 @@ declare namespace cogs_native {
     type AssetState = "loading" | "ready" | "failed" | "unloaded";
     type PauseReason = "tactical" | "menu" | "background" | "debug";
 
+    /** What the player used last; keyboard and mouse count as one. */
+    type InputDevice = "keyboard" | "touch" | "controller";
+    /** One source of an action, which works while the context is active; "" always is. */
+    interface InputBinding {
+        action: string;
+        context: string;
+        /**
+         * An SDL scancode name (eg "Space", "A", "Left"), "mouse:left", "mouse:middle",
+         * "mouse:right", "pad:south", "axis:left_x+", "touch" or "drag".
+         */
+        source: string;
+    }
+
     /** What a pointer did to an interactive node, which has the pointer from press to release. */
     type UiPointerEventType =
         | "uiPress"
@@ -73,9 +86,21 @@ declare namespace cogs_native {
             | "resize"
             | "backgrounded"
             | "foregrounded"
+            /** The player picked up another device. */
+            | "inputDevice"
+            /** What input_capture was waiting for. */
+            | "inputCaptured"
+            /** Any controller. */
+            | "gamepadConnected"
+            /** The controller in use only, after the releases of what it held. */
+            | "gamepadDisconnected"
             | UiEventType;
         /** The action, for actionPressed and actionReleased. */
         action: string;
+        /** For inputDevice. */
+        device: InputDevice;
+        /** What was pressed, for inputCaptured, as an InputBinding's source. */
+        binding: string;
         /** The node a ui event is for. The script may have destroyed it earlier in the frame. */
         node: NodeHandle | NullHandle;
         /** For uiNav. */
@@ -287,11 +312,18 @@ declare namespace cogs_native {
     // input
 
     /**
-     * Binds an action to a source: an SDL key name (eg "Space", "A", "Left"), "mouse:left",
-     * "mouse:middle", "mouse:right", "pad:south", "axis:left_x+", "touch" or "drag". Only while
-     * startGame runs. Names starting "ui." are the engine's.
+     * Replaces all of the game's bindings; the engine's own stay. What is held lets go without an
+     * event. The context "ui" and names starting "ui." are the engine's.
      */
-    function input_bind(action: string, source: string): void;
+    function input_set_bindings(bindings: readonly InputBinding[]): void;
+    /** The contexts whose bindings work from now on: the game's, and "ui" for the engine's ui actions. */
+    function input_set_contexts(contexts: readonly string[]): void;
+    /** The next press on the device arrives as inputCaptured and drives no action. */
+    function input_capture(device: "any" | "keyboard" | "controller"): void;
+    function input_cancel_capture(): void;
+    /** What to show a player for a binding: the key on their layout, or the controller's own name for a button. */
+    function input_label(source: string): string;
+    function input_device(): InputDevice;
     function input_held(action: string): boolean;
 
     // app

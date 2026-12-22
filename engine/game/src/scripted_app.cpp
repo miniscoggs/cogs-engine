@@ -90,6 +90,7 @@ AppResult ScriptedApp::init() {
     }
     audio_.init(); // a machine with no playback device runs silent
     runtime_ = std::make_unique<GameRuntime>(assets_, audio_);
+    runtime_->connect_input(input_source());
     update_metrics(); // start() may place things by them
     if (!runtime_->load_file(app_config_.bundle_path)) {
         SDL_Log("%s: the game did not start", name_.c_str());
@@ -107,8 +108,9 @@ void ScriptedApp::adopt_setup() {
     if (!setup.title.empty()) {
         SDL_SetWindowTitle(window(), setup.title.c_str());
     }
+    // the runtime has set this map already; again here to drop a frame gathered under the last
+    // script's action ids
     set_action_map(runtime_->action_map());
-    runtime_->set_action_map(action_map());
 }
 
 bool ScriptedApp::over_overlay(float x, float y) const {

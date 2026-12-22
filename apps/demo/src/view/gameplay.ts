@@ -150,6 +150,7 @@ function placeCogs(live: GameplayView, parent: ViewNode, texture: TextureHandle,
 
 const gameplay = defineScene(cogCatcherGame, {
     id: "gameplay",
+    contexts: ["play", "pausing"],
     assets: {
         background: { texture: "sprites/background" },
         cog: { texture: "sprites/cog" },

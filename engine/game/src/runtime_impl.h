@@ -42,6 +42,10 @@ enum class EventType : std::uint8_t {
     Resize,
     Backgrounded,
     Foregrounded,
+    InputDevice,
+    InputCaptured,
+    GamepadConnected,
+    GamepadDisconnected,
     // in view::UiEventType's order
     UiPress,
     UiRelease,
@@ -68,10 +72,24 @@ struct QueuedEvent {
     view::Vec2 world;  // pointer in world coordinates
     view::NodeHandle node; // for the Ui types; null when nothing holds the focus
     view::UiDirection direction = view::UiDirection::Up; // for UiNavigate
+    input::InputDevice device = input::InputDevice::KeyboardMouse; // for InputDevice
+    input::BindingSource captured = {};                            // for InputCaptured
 };
+
+// One binding the script gave through input_set_bindings.
+struct GameBinding {
+    std::string action;
+    std::string context;
+    input::BindingSource source;
+};
+
+// by input::InputDevice, as scripts name them
+inline constexpr std::array<const char *, 3> input_device_names = {"keyboard", "touch",
+                                                                   "controller"};
 
 // The actions of the engine's `ui` context, in view::UiDirection's order and then the other two.
 // They reach a script as Ui events, never as actions, and only the engine binds them.
+inline constexpr std::string_view ui_context = "ui";
 inline constexpr std::string_view ui_action_prefix = "ui.";
 inline constexpr std::array<std::string_view, 6> ui_action_names = {
     "ui.up", "ui.down", "ui.left", "ui.right", "ui.confirm", "ui.cancel",
@@ -100,9 +118,12 @@ struct RuntimeState {
     view::Tweens tweens;
     GameClock clock;
     GameSetup setup;
-    bool loading = false; // inside load(), when startGame may configure and bind
+    bool loading = false; // inside load(), when startGame may configure the app
 
-    std::vector<std::string> action_names; // by ActionId, from set_action_map()
+    input::Input *input = nullptr;         // from connect_input()
+    std::vector<GameBinding> bindings;     // the script's
+    std::vector<std::string> contexts;     // those the script has active
+    std::vector<std::string> action_names; // by ActionId, from apply_bindings()
     std::vector<bool> held_actions;        // by ActionId, from the last queue_input()
     std::array<input::ActionId, ui_action_names.size()> ui_actions{}; // in ui_action_names' order
     std::vector<QueuedEvent> events;       // for the next frame()
@@ -125,6 +146,11 @@ struct RuntimeState {
     std::optional<std::string> carried_state; // from carry_state(), for app_carried_state()
     std::string saved_text;                   // what the save function last returned
 };
+
+// Makes impl.bindings or impl.contexts what the connected input uses; while a script loads the
+// input is left alone, and load() applies both when it has started.
+void apply_bindings(RuntimeState &impl);
+void apply_contexts(RuntimeState &impl);
 
 // Registers every native in the global cogs_native table of the runtime's script host.
 void register_natives(RuntimeState &impl, lua_State *state);

@@ -12,6 +12,7 @@ const SPIN_SECONDS = 2; // per turn
 
 const pause = defineScene(cogCatcherGame, {
     id: "pause",
+    contexts: ["pausing"],
     assets: {
         cog: { texture: "sprites/cog" },
         font: { font: "fonts/inter" },
