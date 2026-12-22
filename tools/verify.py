@@ -52,6 +52,8 @@ FRAME_STATS_PATTERN = re.compile(r"playground: last frame (\d+) draw calls, (\d+
 MAX_PLAYGROUND_DRAW_CALLS = 3
 # printed on quit; an --overlay run of a debug build must have drawn the panel
 OVERLAY_PATTERN = re.compile(r"playground: overlay drawn (\d+) frames, panel (\d+)x(\d+)")
+# what macOS logs before each line, eg `2026-01-02 03:04:05.678 demo[123:4567] `
+LOG_HEADER_PATTERN = re.compile(r"^\d{4}-\d\d-\d\d \d\d:\d\d:\d\d\.\d+ \S+\[\d+:\d+\] ")
 # any Dear ImGui code leaves this in a binary (eg "imgui_impl_sdl3"); release builds must have none
 IMGUI_MARKER = b"imgui"
 # every cogs_dev log line starts with this, so a binary holding hot reload code holds it
@@ -65,6 +67,7 @@ DEMO_APP = "demo"  # apps/demo, Cog Catcher
 GALLERY_APP = "ui_gallery"  # tests/ui_gallery, every widget on one screen
 GALLERY_SCRIPT = REPO_ROOT / "tests" / "fixtures" / "ui_gallery.sim"
 GALLERY_FRAMES = 170  # past the script's last line
+GALLERY_WINDOW = "1000x600"  # the script's pointer positions are for it; fits a 1024x768 display
 # what the gallery logs as the script presses it: with the pointer, with keys, then with a controller
 GALLERY_LOG = ["gallery: play pressed", "gallery: dialog opened", "gallery: dialog closed"] * 3
 # the window flags smoke's window, in points; no display has this scale, so ignoring the flag shows
@@ -217,6 +220,13 @@ def run_overlay_smoke(preset, executable, environment):
         raise VerifyError(f"{preset} overlay smoke: the playground did not draw the overlay")
 
 
+def logged_lines(output, prefix):
+    """The lines an app logged that start with prefix, without the time and process macOS puts
+    before each."""
+    lines = (LOG_HEADER_PATTERN.sub("", line) for line in output.splitlines())
+    return [line for line in lines if line.startswith(prefix)]
+
+
 def json_summary(label, output):
     """The JSON summary a scripted app prints as its last line."""
     lines = output.strip().splitlines()
@@ -258,7 +268,7 @@ def run_scripted_app_smoke(preset, environment, app, app_dir, label, flags=(), f
     if not summary.get("frames_drawn") or not summary.get("sprites"):
         raise VerifyError(f"{label}: the app drew nothing: {lines[-1]}")
     if log_prefix is not None:
-        logged = [line for line in lines if line.startswith(log_prefix)]
+        logged = logged_lines(output, log_prefix)
         if logged != list(expected_log):
             raise VerifyError(f"{label}: the app logged {logged}, expected {list(expected_log)}")
     return summary
@@ -306,7 +316,7 @@ def run_errors_smoke(preset, environment, app_dir):
         output = run(label, command, environment, SMOKE_TIMEOUT_SECONDS, capture_output=True,
                      exit_code=exit_code)
         summary = json_summary(label, output)
-        logged = [line for line in output.splitlines() if line.startswith(ERRORS_LOG)]
+        logged = logged_lines(output, ERRORS_LOG)
         states = [line for line in logged if line != ERRORS_MENU_LINE]
         failures = []
         if summary.get("recovery_rungs") != rungs:
@@ -335,10 +345,9 @@ def run_smoke_checks(preset, environment):
                            "scripted app smoke")
     run_scripted_app_smoke(preset, environment, DEMO_APP, build_dir / "apps" / "demo",
                            "demo smoke")
-    # the script's pointer positions are for this window
     run_scripted_app_smoke(preset, environment, GALLERY_APP, build_dir / "tests" / "ui_gallery",
                            "gallery smoke",
-                           ["--size", "1600x900", "--display-scale", "1", "--simulate",
+                           ["--size", GALLERY_WINDOW, "--display-scale", "1", "--simulate",
                             str(GALLERY_SCRIPT)],
                            GALLERY_FRAMES, "gallery: ", GALLERY_LOG)
     playground_dir = REPO_ROOT / "build" / preset / "apps" / "playground"

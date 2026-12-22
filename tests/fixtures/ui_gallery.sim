@@ -1,10 +1,10 @@
-# Input for the widget gallery at 1600x900 and display scale 1, played by tools/verify.py, which
+# Input for the widget gallery at 1000x600 and display scale 1, played by tools/verify.py, which
 # checks what the gallery logs.
 # with the pointer: Unavailable does nothing, then Play, Open dialog and a press outside it
-15 pointer 470 166
-20 pointer 370 166
-30 pointer 860 304
-45 pointer 200 800
+15 pointer 170 166
+20 pointer 70 166
+30 pointer 560 304
+45 pointer 200 500
 # with keys: Down focuses Play, then the button below it, and Right goes across to Open dialog
 60 key Down
 64 key Return
