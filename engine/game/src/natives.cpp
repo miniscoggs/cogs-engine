@@ -4,6 +4,7 @@
 
 #include "runtime_impl.h"
 
+#include "cogs/game/native_args.h"
 #include "cogs/input/binding_names.h"
 
 #include <SDL3/SDL_log.h>
@@ -156,13 +157,9 @@ float number_arg(lua_State *state, int index) {
 
 // An option by name, raising an error that lists the names when it is none of them.
 template <typename T, std::size_t N>
-T option_arg(lua_State *state, int index, const std::array<std::pair<const char *, T>, N> &names,
-             const char *function) {
-    std::string_view name = luaL_checkstring(state, index);
-    for (const auto &[option_name, option] : names) {
-        if (name == option_name) {
-            return option;
-        }
+T option_arg(lua_State *state, int index, const OptionNames<T, N> &names, const char *function) {
+    if (const std::optional<T> option = find_option(luaL_checkstring(state, index), names)) {
+        return *option;
     }
     luaL_error(state, "cogs_native.%s: argument %d, '%s', is not a known option", function, index,
                lua_tostring(state, index));
@@ -172,18 +169,6 @@ T option_arg(lua_State *state, int index, const std::array<std::pair<const char 
 constexpr std::array<std::pair<const char *, view::ViewRoot>, 2> root_names = {{
     {"world", view::ViewRoot::World},
     {"screen", view::ViewRoot::Screen},
-}};
-
-constexpr std::array<std::pair<const char *, view::HorizontalAnchor>, 3> horizontal_names = {{
-    {"left", view::HorizontalAnchor::Left},
-    {"centre", view::HorizontalAnchor::Centre},
-    {"right", view::HorizontalAnchor::Right},
-}};
-
-constexpr std::array<std::pair<const char *, view::VerticalAnchor>, 3> vertical_names = {{
-    {"top", view::VerticalAnchor::Top},
-    {"middle", view::VerticalAnchor::Middle},
-    {"bottom", view::VerticalAnchor::Bottom},
 }};
 
 constexpr std::array<std::pair<const char *, view::TweenProperty>, 5> property_names = {{
@@ -371,7 +356,8 @@ int node_set_sprite(lua_State *state) {
     return 0;
 }
 
-// node_set_text(node, font, size, text, horizontal, vertical), keeping the node's tint as colour
+// node_set_text(node, font, size, text, horizontal, vertical, wrap or nil), keeping the node's tint
+// as colour
 int node_set_text(lua_State *state) {
     RuntimeState &impl = runtime(state);
     std::optional<NodeHandle> node = node_arg(state, impl, 1, "node_set_text");
@@ -387,6 +373,7 @@ int node_set_text(lua_State *state) {
     const char *text = luaL_checklstring(state, 4, &length);
     style.horizontal = option_arg(state, 5, horizontal_names, "node_set_text");
     style.vertical = option_arg(state, 6, vertical_names, "node_set_text");
+    style.wrap = lua_isnoneornil(state, 7) || lua_toboolean(state, 7) != 0;
     if (std::optional<render::Color> tint = impl.tree.tint(*node)) {
         style.color = *tint;
     }
@@ -1173,15 +1160,29 @@ int run_register(lua_State *state) {
     if (lua_getglobal(state, "cogs_native") != LUA_TTABLE) {
         return luaL_error(state, "the script host has no cogs_native table");
     }
-    for (const luaL_Reg &native : natives) {
+    const auto add = [&](const char *name, lua_CFunction function) {
         lua_pushlightuserdata(state, impl);
-        lua_pushcclosure(state, native.func, 1);
-        lua_setfield(state, -2, native.name);
+        lua_pushcclosure(state, function, 1);
+        lua_setfield(state, -2, name);
+    };
+    for (const luaL_Reg &native : natives) {
+        add(native.name, native.func);
+    }
+    for (const auto &module : impl->modules) {
+        for (const ModuleNative &native : module->natives()) {
+            add(native.name, native.function);
+        }
     }
     return 0;
 }
 
 } // namespace
+
+view::ViewTree &native_tree(lua_State *state) { return runtime(state).tree; }
+
+std::optional<view::NodeHandle> native_node(lua_State *state, int index, const char *function) {
+    return node_arg(state, runtime(state), index, function);
+}
 
 void register_natives(RuntimeState &impl, lua_State *state) {
     lua_pushcfunction(state, run_register);

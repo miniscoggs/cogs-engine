@@ -6,7 +6,8 @@
     python tools/verify.py --full          also the release presets, the shader rebuild check,
                                            the generated assets check, that no ImGui is in a
                                            release playground and no hot reload in a release
-                                           scripted app, the scripted f1_smoke scene and
+                                           scripted app nor Clay in one without the ui
+                                           module, the scripted f1_smoke scene and
                                            demo runs, the demo played in headless Edge
                                            (skipped without Edge) and an actionlint pass
                                            over .github/workflows
@@ -55,6 +56,8 @@ OVERLAY_PATTERN = re.compile(r"playground: overlay drawn (\d+) frames, panel (\d
 IMGUI_MARKER = b"imgui"
 # every cogs_dev log line starts with this, so a binary holding hot reload code holds it
 DEV_TOOLS_MARKER = b"cogs-dev: hot reload"
+# an error message of the layout solver's, in any binary with the ui module
+CLAY_MARKER = b"Clay attempted to allocate memory in its arena"
 SHADER_REBUILD_CHECK = REPO_ROOT / "tools" / "tests" / "check_shader_rebuild.py"
 GENERATED_ASSETS_CHECK = REPO_ROOT / "tools" / "assets" / "gen_test_assets.py"
 SCRIPTED_APP = "scripted_fixture_app"  # tests/scripted_app, a game executable from a bundle
@@ -303,11 +306,13 @@ def verify_preset(preset):
     run_smoke_checks(preset, environment)
 
 
+def app_binary(preset, app_dir, app):
+    suffix = ".wasm" if is_web(preset) else ".exe" if IS_WINDOWS else ""
+    return REPO_ROOT / "build" / preset / app_dir / f"{app}{suffix}"
+
+
 def playground_binary(preset):
-    playground_dir = REPO_ROOT / "build" / preset / "apps" / "playground"
-    if is_web(preset):
-        return playground_dir / "playground.wasm"
-    return playground_dir / ("playground.exe" if IS_WINDOWS else "playground")
+    return app_binary(preset, "apps/playground", "playground")
 
 
 def check_no_imgui_in_release(presets):
@@ -323,10 +328,7 @@ def check_no_imgui_in_release(presets):
 
 
 def scripted_app_binary(preset):
-    app_dir = REPO_ROOT / "build" / preset / "tests" / "scripted_app"
-    if is_web(preset):
-        return app_dir / f"{SCRIPTED_APP}.wasm"
-    return app_dir / (f"{SCRIPTED_APP}.exe" if IS_WINDOWS else SCRIPTED_APP)
+    return app_binary(preset, "tests/scripted_app", SCRIPTED_APP)
 
 
 def check_no_dev_tools_in_release(presets):
@@ -343,10 +345,23 @@ def check_no_dev_tools_in_release(presets):
         print(f"\n== {preset} release dev tools check: no hot reload in the scripted app", flush=True)
 
 
+def check_no_clay_without_ui_module(presets):
+    """A release scripted app built without the ui module must carry no Clay code; the demo, which
+    has the module, proves the search finds it."""
+    for preset in [name for name in presets if name.endswith("-release")]:
+        demo_binary = app_binary(preset, "apps/demo", DEMO_APP)
+        if CLAY_MARKER not in demo_binary.read_bytes():
+            raise VerifyError(f"release Clay check: {demo_binary} has no Clay to find")
+        if CLAY_MARKER in scripted_app_binary(preset).read_bytes():
+            raise VerifyError(f"release Clay check: {preset}'s scripted app contains Clay code")
+        print(f"\n== {preset} release Clay check: no Clay in the scripted app", flush=True)
+
+
 def run_full_checks(presets):
     """Checks that only --full runs, once every preset has passed."""
     check_no_imgui_in_release(presets)
     check_no_dev_tools_in_release(presets)
+    check_no_clay_without_ui_module(presets)
     # the first preset is the native debug one when there is a native one
     command = [sys.executable, str(SHADER_REBUILD_CHECK), "--preset", presets[0]]
     run("shader rebuild check", command, dict(os.environ))

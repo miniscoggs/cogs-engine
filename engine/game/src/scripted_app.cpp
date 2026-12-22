@@ -92,6 +92,7 @@ AppResult ScriptedApp::init() {
     GameRuntimeOptions runtime_options;
     runtime_options.storage_dir = command_line.storage_dir;
     runtime_options.use_player_folder = true;
+    runtime_options.modules = app_config_.modules;
     runtime_ = std::make_unique<GameRuntime>(assets_, audio_, runtime_options);
     runtime_->connect_input(input_source());
     update_metrics(); // start() may place things by them

@@ -2,13 +2,15 @@
 if(WIN32)
     add_executable(cogs_gpu_tests ../main.cpp box_test.cpp clear_test.cpp device_test.cpp
         instance_test.cpp scripted_view_test.cpp sprite_test.cpp text_test.cpp texture_test.cpp
-        triangle_test.cpp view_test.cpp)
+        triangle_test.cpp ui_layout_test.cpp view_test.cpp)
     target_link_libraries(cogs_gpu_tests PRIVATE cogs_render cogs_assets cogs_ui cogs_view cogs_game
         cogs::webgpu doctest::doctest dxgi)
     # the scripted app fixture bundle cogs_tests builds
     add_dependencies(cogs_gpu_tests cogs_tests_scripts_scripted_app)
+    cogs_add_scripts(cogs_gpu_tests PROJECT ../fixtures/ui_layout/tsconfig.json OUTPUT_NAME ui_layout)
     target_compile_definitions(cogs_gpu_tests PRIVATE
-        COGS_TEST_SCRIPTED_APP_DIR="${CMAKE_BINARY_DIR}/scripts/scripted_app")
+        COGS_TEST_SCRIPTED_APP_DIR="${CMAKE_BINARY_DIR}/scripts/scripted_app"
+        COGS_TEST_UI_LAYOUT_DIR="${CMAKE_BINARY_DIR}/scripts/ui_layout")
     target_compile_definitions(cogs_gpu_tests PRIVATE
         COGS_PROJECT_ASSETS_DIR="${PROJECT_SOURCE_DIR}/assets"
         COGS_TEST_FIXTURES_DIR="${CMAKE_CURRENT_SOURCE_DIR}/../fixtures")

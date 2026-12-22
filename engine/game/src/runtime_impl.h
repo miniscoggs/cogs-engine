@@ -8,6 +8,7 @@
 
 #include <array>
 #include <cstdint>
+#include <memory>
 #include <optional>
 #include <string>
 #include <string_view>
@@ -108,7 +109,11 @@ std::array<double, metric_names.size()> metric_values(const view::ViewTree &tree
 struct RuntimeState {
     RuntimeState(assets::Assets &assets_in, audio::Audio &audio_in, const GameRuntimeOptions &options_in)
         : assets(assets_in), audio(audio_in), options(options_in),
-          clock(60, options_in.max_ticks_per_frame) {}
+          clock(60, options_in.max_ticks_per_frame) {
+        for (const RuntimeModuleFactory make_module : options.modules) {
+            modules.push_back(make_module());
+        }
+    }
 
     assets::Assets &assets;
     audio::Audio &audio;
@@ -119,6 +124,7 @@ struct RuntimeState {
     view::Tweens tweens;
     GameClock clock;
     GameSetup setup;
+    std::vector<std::unique_ptr<RuntimeModule>> modules;
     bool loading = false; // inside load(), when startGame may configure the app
 
     std::optional<storage::Storage> storage; // opened by the first storage native

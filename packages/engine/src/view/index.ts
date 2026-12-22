@@ -5,6 +5,7 @@ export type { ViewMetrics } from "./metrics";
 export { createNode, createSprite, createText, setCamera, ViewNode } from "./node";
 export type {
     ViewBoxStyle,
+    ViewLayoutStyle,
     ViewNodeOptions,
     ViewParent,
     ViewSpriteOptions,

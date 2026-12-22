@@ -32,6 +32,7 @@ Code and configuration that was written on Windows but only runs on macOS or in 
 - `engine/storage/web/storage_pre.js`: loading, storing and the 5 s timeout have only run in headless Edge, on scratch files. In Chrome and Safari, check a file written in one visit is there after a reload and after closing the tab straight after the write, that a private window still starts the game, and what two tabs of one game do (the last to store should win).
 - `engine/ui/src/clay.c` on Apple Clang 14: Clay v0.14 has only been built by MSVC (as C++20) and Emscripten 5.0.6 (as C). Check it compiles as C for both the x86_64 slice (SSE2) and the arm64 one (NEON), which use different code to compare and hash text.
 - `engine/ui/src/layout_pass.cpp` on Apple Clang 14: it shares `clay.h`'s structs with that C file, whose enums must be one byte in both languages (`__attribute__((__packed__))` in C, `enum : uint8_t` in C++). Check `cogs_tests -tc="layout:*"` passes on both slices; boxes of size 0 or rows laid out as columns mean the structs differ.
+- `cogs_add_scripted_app(... MODULES ui)` on macOS: `cogs_ui` and `cogs_game` have been linked into a scripted app only by MSVC and Emscripten, and the pixels of a script's layout tested only on Windows. Check the demo links and that `cogs_tests -tc="ui module:*"` passes.
 
 ## Resolved
 

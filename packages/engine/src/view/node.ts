@@ -50,6 +50,10 @@ interface ViewTextStyle {
     /** Which edges of the text's box sit at the node. Default the top left. */
     horizontal?: cogs_native.HorizontalAnchor;
     vertical?: cogs_native.VerticalAnchor;
+    /** On a node with a layout: how each line sits across the node, in place of `horizontal`. */
+    textAlign?: cogs_native.HorizontalAnchor;
+    /** On a node with a layout: whether a line too wide for it breaks between words. Default true. */
+    wrap?: boolean;
 }
 
 interface ViewTextOptions extends ViewNodeOptions, ViewTextStyle {}
@@ -65,6 +69,9 @@ interface ViewBoxStyle {
     /** Default black. */
     borderColor?: ViewColor;
 }
+
+/** How a node is laid out, in dp; see {@link ViewNode.setLayout}. */
+type ViewLayoutStyle = cogs_native.LayoutStyle;
 
 const BLACK: ViewColor = { r: 0, g: 0, b: 0, a: 1 };
 
@@ -196,8 +203,9 @@ class ViewNode {
             style.font,
             style.size ?? 16,
             style.text,
-            style.horizontal ?? "left",
+            style.textAlign ?? style.horizontal ?? "left",
             style.vertical ?? "top",
+            style.wrap ?? true,
         );
     }
 
@@ -222,6 +230,34 @@ class ViewNode {
         }
         const border = style.borderColor ?? BLACK;
         cogs_native.node_set_box(this.handle, style.cornerRadius ?? 0, style.borderWidth ?? 0, border.r, border.g, border.b, border.a);
+    }
+
+    /**
+     * Has the engine work out the node's position and size, over any set by hand, whenever something
+     * they depend on changes. Children with a style are laid out inside it, and a node whose parent
+     * has none is placed against the window, so belongs under the screen root. The box is ready once
+     * the frame's hooks have run. Needs the app built with the `ui` module.
+     *
+     * @param style - The whole style, replacing the last; undefined stops laying the node out, which
+     * keeps the box it has; children that still have a style are then placed against the window.
+     *
+     * @example
+     * ```ts
+     * import { createNode } from "@cogs/engine";
+     *
+     * const bar = createNode("screen");
+     * bar.setLayout({ anchor: "bottom", direction: "row", padding: 8, gap: 8 });
+     * for (let slot = 0; slot < 3; slot++) {
+     *     createNode(bar).setLayout({ width: 44, height: 44 });
+     * }
+     * ```
+     */
+    setLayout(style: ViewLayoutStyle | undefined): void {
+        if (style === undefined) {
+            cogs_native.node_clear_layout(this.handle);
+        } else {
+            cogs_native.node_set_layout(this.handle, style);
+        }
     }
 
     /**
@@ -370,6 +406,7 @@ function setCamera(position: ViewVec2, zoom = 1): void {
 export { createNode, createSprite, createText, setCamera, ViewNode };
 export type {
     ViewBoxStyle,
+    ViewLayoutStyle,
     ViewNodeOptions,
     ViewParent,
     ViewSpriteOptions,

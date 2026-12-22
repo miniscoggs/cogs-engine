@@ -30,6 +30,26 @@ describe("view", () => {
             node.setSize(undefined);
             expect(node.size).toBe(undefined);
         });
+
+        it("has a layout style until it is taken away, and reports the box that gives", () => {
+            const node = createNode("screen");
+            node.setLayout({ width: "50%", height: "fit", padding: { left: 4 } });
+            expect(fake.node(node.handle)?.layout).toEqual({ width: "50%", height: "fit", padding: { left: 4 } });
+            fake.setBox(node.handle, { x: 8, y: 16, width: 640, height: 20 });
+            expect(node.position).toEqual({ x: 8, y: 16 });
+            expect(node.size).toEqual({ x: 640, y: 20 });
+            node.setLayout(undefined);
+            expect(fake.node(node.handle)?.layout).toBe(undefined);
+        });
+
+        it("wraps its text and aligns it by textAlign over horizontal", () => {
+            const node = createText("screen", { font, text: "Score", horizontal: "right" });
+            expect(fake.node(node.handle)?.textAlign).toBe("right");
+            expect(fake.node(node.handle)?.wrap).toBe(true);
+            node.setText({ font, text: "Score", horizontal: "right", textAlign: "centre", wrap: false });
+            expect(fake.node(node.handle)?.textAlign).toBe("centre");
+            expect(fake.node(node.handle)?.wrap).toBe(false);
+        });
     });
 
     describe("viewMetrics", () => {

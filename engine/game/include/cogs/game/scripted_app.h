@@ -26,6 +26,7 @@ namespace cogs::game {
 struct ScriptedAppConfig {
     std::string bundle_path; // the game's Lua bundle; its .map beside it names TypeScript lines
     std::string assets_dir;  // mounted as the game's assets
+    std::vector<RuntimeModuleFactory> modules; // the optional parts its runtime has
 };
 
 // An App that runs a TypeScript game: it owns the renderer, assets, audio and a GameRuntime (the

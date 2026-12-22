@@ -3,7 +3,7 @@
 // The functions the engine's C++ side puts in the global table cogs_native. Only @cogs/engine
 // calls them; games go through its public API. engine/game reads the function names from this
 // file, and a debug build checks them against the ones it registers, so keep one declaration per
-// line in the form `function name(`.
+// line in the form `function name(`. An optional module declares its own, eg ui/native.d.ts.
 //
 // Engine objects cross as integers that pack a slot, its generation and the kind of object, so
 // passing the wrong kind is caught. A destroyed node, or the wrong kind of handle, raises an error
@@ -203,7 +203,10 @@ declare namespace cogs_native {
         pivotX: number,
         pivotY: number,
     ): void;
-    /** Draws text at the node, in the font at size (its em size), anchored by the given edges. */
+    /**
+     * Draws text at the node, in the font at size (its em size), anchored by the given edges. Wrap
+     * (default true) breaks lines too wide for a node with a layout; each is then aligned on its own.
+     */
     function node_set_text(
         node: NodeHandle,
         font: FontHandle,
@@ -211,6 +214,7 @@ declare namespace cogs_native {
         text: string,
         horizontal: HorizontalAnchor,
         vertical: VerticalAnchor,
+        wrap?: boolean,
     ): void;
     /** Fills the node's size with a rounded box in its tint, with a border of colour r, g, b, a inside the edge. */
     function node_set_box(node: NodeHandle, cornerRadius: number, borderWidth: number, r: number, g: number, b: number, a: number): void;

@@ -201,16 +201,42 @@ function(cogs_add_script_replay_test name)
     set_tests_properties(${name} PROPERTIES PASS_REGULAR_EXPRESSION "final state hash ${arg_HASH}")
 endfunction()
 
+# cogs_add_declared_natives(<target> <typings> <module>) reads the functions a native.d.ts declares
+# in cogs_native, whenever it changes, into cogs/<module>/declared_natives.inc on <target>'s include
+# path: a quoted name and a comma a line, for checking against the ones that are registered.
+function(cogs_add_declared_natives target typings module)
+    set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${typings}")
+    file(STRINGS "${typings}" declared_lines REGEX "^[ ]+function [a-z_]+[<(]")
+    set(names "")
+    foreach(line IN LISTS declared_lines)
+        string(REGEX REPLACE "^[ ]+function ([a-z_]+).*" "\\1" name "${line}")
+        list(APPEND names "${name}")
+    endforeach()
+    list(REMOVE_DUPLICATES names)
+    list(SORT names)
+    set(names_text "")
+    foreach(name IN LISTS names)
+        string(APPEND names_text "\"${name}\",\n")
+    endforeach()
+    cmake_path(RELATIVE_PATH typings BASE_DIRECTORY "${PROJECT_SOURCE_DIR}"
+        OUTPUT_VARIABLE typings_from_repo)
+    set(generated_dir "${CMAKE_CURRENT_BINARY_DIR}/generated")
+    file(CONFIGURE OUTPUT "${generated_dir}/cogs/${module}/declared_natives.inc"
+        CONTENT "// Generated from ${typings_from_repo} by cogs_add_declared_natives.\n${names_text}")
+    target_include_directories(${target} PRIVATE "${generated_dir}")
+endfunction()
+
 # cogs_add_scripted_app(<target> PROJECT <tsconfig> ASSETS <dir> SOURCES <main.cpp>...
-# [SHELL <shell.html>]) adds a game executable: the sources (usually one file with
-# COGS_SCRIPTED_APP_MAIN), linked with ScriptedApp, and the project's bundle as
+# [SHELL <shell.html>] [MODULES <module>...]) adds a game executable: the sources (usually one file
+# with COGS_SCRIPTED_APP_MAIN), linked with ScriptedApp, and the project's bundle as
 # ${CMAKE_BINARY_DIR}/scripts/<target>/<target>.lua. It defines COGS_APP_BUNDLE and
 # COGS_APP_ASSETS_DIR for the sources: the build and source trees natively, the preloaded
 # /scripts/<target> and /assets on web, where the executable is an .html (from SHELL when given).
 # Natively it also writes ${CMAKE_BINARY_DIR}/dev/<target>.json, which tools/dev.py reads to find
-# the project, the bundle and the executable.
+# the project, the bundle and the executable. MODULES names the optional engine parts to link, of
+# which there is one: ui, the layout of nodes with a layout style.
 function(cogs_add_scripted_app target)
-    cmake_parse_arguments(PARSE_ARGV 1 arg "" "PROJECT;ASSETS;SHELL" "SOURCES")
+    cmake_parse_arguments(PARSE_ARGV 1 arg "" "PROJECT;ASSETS;SHELL" "SOURCES;MODULES")
     if(NOT arg_PROJECT OR NOT arg_ASSETS OR NOT arg_SOURCES)
         message(FATAL_ERROR "cogs_add_scripted_app(${target}) needs PROJECT, ASSETS and SOURCES")
     endif()
@@ -218,6 +244,14 @@ function(cogs_add_scripted_app target)
         NORMALIZE OUTPUT_VARIABLE assets_dir)
     add_executable(${target} ${arg_SOURCES})
     target_link_libraries(${target} PRIVATE cogs_game_app)
+    foreach(module IN LISTS arg_MODULES)
+        if(NOT module STREQUAL "ui")
+            message(FATAL_ERROR "cogs_add_scripted_app(${target}): there is no module ${module}")
+        endif()
+        target_link_libraries(${target} PRIVATE cogs_${module})
+        string(TOUPPER "${module}" module_name)
+        target_compile_definitions(${target} PRIVATE COGS_APP_MODULE_${module_name})
+    endforeach()
     cogs_target_warnings(${target})
     cogs_copy_runtime_dlls(${target})
     cogs_add_scripts(${target} PROJECT "${arg_PROJECT}" OUTPUT_NAME ${target})

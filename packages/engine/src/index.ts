@@ -1,5 +1,7 @@
 // eslint-disable-next-line @typescript-eslint/triple-slash-reference -- cogs_native is a global, not a module
 /// <reference path="./native.d.ts" />
+// eslint-disable-next-line @typescript-eslint/triple-slash-reference -- the same
+/// <reference path="./ui/native.d.ts" />
 
 /**
  * Writes one line to the engine's log, the same place as Lua's print.
@@ -59,6 +61,7 @@ export type {
     ViewBoxStyle,
     ViewColor,
     ViewEasing,
+    ViewLayoutStyle,
     ViewMetrics,
     ViewNodeOptions,
     ViewParent,

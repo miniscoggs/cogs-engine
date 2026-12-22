@@ -3,6 +3,7 @@
 #include "cogs/assets/assets.h"
 #include "cogs/audio/audio.h"
 #include "cogs/core/game_clock.h"
+#include "cogs/game/runtime_module.h"
 #include "cogs/input/input.h"
 #include "cogs/script/script_host.h"
 #include "cogs/view/tweens.h"
@@ -34,6 +35,7 @@ struct GameRuntimeOptions {
     // kept, so a test touches no folder unless it names one.
     std::string storage_dir;
     bool use_player_folder = false; // without a storage_dir, storage::player_folder(setup().id)
+    std::vector<RuntimeModuleFactory> modules; // eg ui::make_ui_module; each runtime makes its own
 };
 
 // What startGame asked for while the bundle loaded.
@@ -54,8 +56,8 @@ struct FrameReport {
 };
 
 // A game's script with the engine services it drives: a ScriptHost whose cogs_native table holds
-// the node, tween, asset, audio, clock, input, storage, app and debug functions packages/engine wraps, the
-// view tree and tweens they change, and the game clock. Assets and audio belong to the caller, so
+// the node, tween, asset, audio, clock, input, storage, app and debug functions packages/engine
+// wraps, the view tree and tweens they change, the game clock, and any optional modules. Assets and audio belong to the caller, so
 // tests can run all of it without a window or GPU; drawing the tree is the caller's too.
 //
 // Each frame the caller queues input and window events, then calls frame(), which advances the
@@ -115,7 +117,7 @@ class GameRuntime {
     void set_backgrounded(bool backgrounded);
 
     // Advances the clock and tweens by real_delta_ns, calls the script's frame function with the
-    // queued events, then steps the garbage collector within its budget.
+    // queued events and then each module, and steps the garbage collector within its budget.
     FrameReport frame(std::uint64_t real_delta_ns);
 
     view::ViewTree &tree();
@@ -128,8 +130,8 @@ class GameRuntime {
     const std::vector<std::string> &scene_stack() const; // as the script last reported it
     bool quit_requested() const;
 
-    // The natives registered in cogs_native that native.d.ts does not declare, and those it
-    // declares that are not registered. A debug build logs both when the runtime starts.
+    // The natives registered in cogs_native that native.d.ts and the modules' typings do not
+    // declare, and those they declare that are not registered. A debug build logs both when the runtime starts.
     std::vector<std::string> undeclared_natives();
     std::vector<std::string> missing_natives();
 

@@ -22,7 +22,7 @@ namespace cogs::game {
 namespace {
 
 // The functions native.d.ts declares in cogs_native, generated from it at configure time.
-constexpr std::string_view declared_natives[] = {
+constexpr std::string_view core_natives[] = {
 #include "cogs/game/declared_natives.inc"
 };
 
@@ -84,6 +84,16 @@ std::vector<std::string> registered_natives(lua_State *state) {
     }
     lua_pop(state, 1);
     std::sort(names.begin(), names.end());
+    return names;
+}
+
+// What native.d.ts and the modules' own typings declare.
+std::vector<std::string_view> declared_natives(const RuntimeState &impl) {
+    std::vector<std::string_view> names(std::begin(core_natives), std::end(core_natives));
+    for (const auto &module : impl.modules) {
+        const auto declared = module->declared_natives();
+        names.insert(names.end(), declared.begin(), declared.end());
+    }
     return names;
 }
 
@@ -352,11 +362,11 @@ GameRuntime::GameRuntime(assets::Assets &assets, audio::Audio &audio,
 #ifndef NDEBUG
     // the typings must name exactly what is registered, or scripts call into nothing
     for (const std::string &name : undeclared_natives()) {
-        SDL_Log("game: cogs_native.%s is registered but native.d.ts does not declare it",
+        SDL_Log("game: cogs_native.%s is registered but no native.d.ts declares it",
                 name.c_str());
     }
     for (const std::string &name : missing_natives()) {
-        SDL_Log("game: native.d.ts declares cogs_native.%s but nothing registers it",
+        SDL_Log("game: a native.d.ts declares cogs_native.%s but nothing registers it",
                 name.c_str());
     }
 #endif
@@ -565,6 +575,9 @@ FrameReport GameRuntime::frame(std::uint64_t real_delta_ns) {
         report.called = true;
     }
     impl.events.clear();
+    for (const auto &module : impl.modules) {
+        module->after_script(impl.tree, impl.assets);
+    }
     if (impl.collect_full_requested) {
         impl.collect_full_requested = false;
         impl.script.collect_full();
@@ -585,10 +598,10 @@ const std::vector<std::string> &GameRuntime::scene_stack() const { return impl_-
 bool GameRuntime::quit_requested() const { return impl_->quit_requested; }
 
 std::vector<std::string> GameRuntime::undeclared_natives() {
+    const std::vector<std::string_view> declared = declared_natives(*impl_);
     std::vector<std::string> names;
     for (std::string &name : registered_natives(script::ScriptHostAccess::state(impl_->script))) {
-        if (std::find(std::begin(declared_natives), std::end(declared_natives), name) ==
-            std::end(declared_natives)) {
+        if (std::find(declared.begin(), declared.end(), name) == declared.end()) {
             names.push_back(std::move(name));
         }
     }
@@ -599,7 +612,7 @@ std::vector<std::string> GameRuntime::missing_natives() {
     std::vector<std::string> registered =
         registered_natives(script::ScriptHostAccess::state(impl_->script));
     std::vector<std::string> names;
-    for (std::string_view name : declared_natives) {
+    for (std::string_view name : declared_natives(*impl_)) {
         if (std::find(registered.begin(), registered.end(), name) == registered.end()) {
             names.emplace_back(name);
         }

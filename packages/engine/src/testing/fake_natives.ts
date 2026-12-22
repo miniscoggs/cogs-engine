@@ -1,5 +1,7 @@
 // eslint-disable-next-line @typescript-eslint/triple-slash-reference -- cogs_native is a global, not a module
 /// <reference path="../native.d.ts" />
+// eslint-disable-next-line @typescript-eslint/triple-slash-reference -- the same
+/// <reference path="../ui/native.d.ts" />
 
 // A fake of the engine's view, ui, tween, asset, clock, input, storage and debug natives, for testing view
 // code on the headless runner, which registers only log and guard. It keeps just enough state to
@@ -20,6 +22,18 @@ interface FakeNode {
     scope: boolean;
     /** What node_set_text last gave it. */
     text?: string;
+    textAlign?: cogs_native.HorizontalAnchor;
+    wrap?: boolean;
+    /** What node_set_layout last gave it; nothing is laid out by it. */
+    layout?: cogs_native.LayoutStyle;
+}
+
+/** A node's position and size. */
+interface FakeBox {
+    x: number;
+    y: number;
+    width: number;
+    height: number;
 }
 
 /** What the fake window reports, in pixels; view_metrics works out the dp. */
@@ -46,6 +60,8 @@ interface FakeNatives {
     node(handle: number): Readonly<FakeNode> | undefined;
     /** The nodes under the world or screen root. */
     rootChildren(root: cogs_native.RootName): readonly number[];
+    /** Gives a node the box a layout would, its position relative to its parent. */
+    setBox(handle: number, box: FakeBox): void;
     /** Sets the state every asset at a path reports; new paths load as defaultAssetState. */
     setAssetState(path: string, state: FakeAssetState): void;
     /** What assets report until setAssetState says otherwise; "ready" at first. */
@@ -249,8 +265,25 @@ function installFakeNatives(): FakeNatives {
         node_set_sprite: (handle: number) => {
             live(handle);
         },
-        node_set_text: (handle: number, _font: number, _size: number, text: string) => {
-            live(handle).text = text;
+        node_set_text: (
+            handle: number,
+            _font: number,
+            _size: number,
+            text: string,
+            horizontal: cogs_native.HorizontalAnchor,
+            _vertical: cogs_native.VerticalAnchor,
+            wrap?: boolean,
+        ) => {
+            const node = live(handle);
+            node.text = text;
+            node.textAlign = horizontal;
+            node.wrap = wrap ?? true;
+        },
+        node_set_layout: (handle: number, style: cogs_native.LayoutStyle) => {
+            live(handle).layout = style;
+        },
+        node_clear_layout: (handle: number) => {
+            live(handle).layout = undefined;
         },
         node_clear_drawable: (handle: number) => {
             live(handle);
@@ -427,6 +460,11 @@ function installFakeNatives(): FakeNatives {
         },
         node: (handle) => nodes.get(handle),
         rootChildren: (root) => [...live(root === "world" ? worldRoot : screenRoot).children],
+        setBox: (handle, box) => {
+            const node = live(handle);
+            node.position = [box.x, box.y];
+            node.size = [box.width, box.height];
+        },
         setAssetState: (path, state) => {
             assetStates.set(path, state);
         },
@@ -457,4 +495,4 @@ function installFakeNatives(): FakeNatives {
 }
 
 export { installFakeNatives };
-export type { FakeAssetState, FakeMetrics, FakeNatives };
+export type { FakeAssetState, FakeBox, FakeMetrics, FakeNatives };
