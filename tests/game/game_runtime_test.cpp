@@ -167,7 +167,11 @@ TEST_CASE("the frame batch carries ticks and input events in arrival order") {
     cogs::input::InputFrame frame;
     input.end_frame(frame);
 
-    fixture.runtime.queue_input(frame, window);
+    cogs::view::DisplayMetrics metrics;
+    metrics.pixel_size = window;
+    metrics.display_scale = 2.0f;
+    fixture.runtime.tree().set_metrics(metrics);
+    fixture.runtime.queue_input(frame);
     fixture.runtime.queue_resize({200.0f, 100.0f});
     cogs::game::FrameReport report = fixture.runtime.frame(tick_ns * 3);
     CHECK(report.called);

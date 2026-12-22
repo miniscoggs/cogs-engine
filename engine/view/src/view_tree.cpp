@@ -24,6 +24,15 @@ float anchor_fraction(VerticalAnchor anchor) {
     return anchor == VerticalAnchor::Top ? 0.0f : (anchor == VerticalAnchor::Middle ? 0.5f : 1.0f);
 }
 
+// The nearest whole pixel. The bias sends a half the same way whatever rounding error it carries,
+// so boxes that share an edge keep sharing it.
+float whole_pixel(float pixel) { return std::floor(pixel + 0.5f + 1.0f / 1024.0f); }
+
+// `length` pixels as a whole number of them, at least one unless there is nothing to draw.
+float whole_length(float length) {
+    return length > 0.0f ? std::max(whole_pixel(length), 1.0f) : length;
+}
+
 } // namespace
 
 ViewTree::ViewTree()
@@ -195,6 +204,14 @@ bool ViewTree::set_scale(NodeHandle node, Vec2 scale) {
     return found != nullptr;
 }
 
+bool ViewTree::set_size(NodeHandle node, std::optional<Vec2> size) {
+    Node *found = changed(node); // the box's centre moves, and with it the pivot
+    if (found != nullptr) {
+        found->size = size;
+    }
+    return found != nullptr;
+}
+
 bool ViewTree::set_opacity(NodeHandle node, float opacity) {
     Node *found = changed(node);
     if (found != nullptr) {
@@ -239,11 +256,31 @@ bool ViewTree::set_text(NodeHandle node, const TextStyle &style, std::string_vie
     return found != nullptr;
 }
 
+bool ViewTree::set_box(NodeHandle node, const BoxDrawable &box) {
+    Node *found = nodes_.get(node);
+    if (found != nullptr) {
+        found->drawable = DrawableKind::Box;
+        found->box = box;
+        found->text.clear();
+    }
+    return found != nullptr;
+}
+
+template <class AnyNode> auto &ViewTree::drawable_tint(AnyNode &node) {
+    switch (node.drawable) {
+    case DrawableKind::Text:
+        return node.text_style.color;
+    case DrawableKind::Box:
+        return node.box.fill;
+    default:
+        return node.sprite.tint;
+    }
+}
+
 bool ViewTree::set_tint(NodeHandle node, Color tint) {
     Node *found = nodes_.get(node);
     if (found != nullptr) {
-        (found->drawable == DrawableKind::Text ? found->text_style.color : found->sprite.tint) =
-            tint;
+        drawable_tint(*found) = tint;
     }
     return found != nullptr;
 }
@@ -262,6 +299,11 @@ std::optional<Transform> ViewTree::local_transform(NodeHandle node) const {
     return found == nullptr ? std::nullopt : std::optional<Transform>(found->local);
 }
 
+std::optional<Vec2> ViewTree::node_size(NodeHandle node) const {
+    const Node *found = nodes_.get(node);
+    return found == nullptr ? std::nullopt : found->size;
+}
+
 std::optional<float> ViewTree::opacity(NodeHandle node) const {
     const Node *found = nodes_.get(node);
     return found == nullptr ? std::nullopt : std::optional<float>(found->opacity);
@@ -272,7 +314,7 @@ std::optional<Color> ViewTree::tint(NodeHandle node) const {
     if (found == nullptr) {
         return std::nullopt;
     }
-    return found->drawable == DrawableKind::Text ? found->text_style.color : found->sprite.tint;
+    return drawable_tint(*found);
 }
 
 std::optional<Transform> ViewTree::world_transform(NodeHandle node) {
@@ -301,13 +343,17 @@ void ViewTree::update() {
             if (!node.dirty && (parent == nullptr || parent->computed_pass != update_pass_)) {
                 return true; // unchanged, though a descendant may have changed
             }
+            Vec2 position = node.local.position;
+            if (node.size) { // the box's centre is what rotation and scale leave in place
+                position = {position.x + 0.5f * node.size->x, position.y + 0.5f * node.size->y};
+            }
             if (parent == nullptr) {
                 node.world = node.local;
+                node.world.position = position;
                 node.world_opacity = node.opacity;
             } else {
                 const Transform &above = parent->world;
-                const Vec2 scaled = {node.local.position.x * above.scale.x,
-                                     node.local.position.y * above.scale.y};
+                const Vec2 scaled = {position.x * above.scale.x, position.y * above.scale.y};
                 const Vec2 offset = rotated(scaled, parent->world_cosine, parent->world_sine);
                 node.world.position = {above.position.x + offset.x, above.position.y + offset.y};
                 node.world.rotation = above.rotation + node.local.rotation;
@@ -317,6 +363,13 @@ void ViewTree::update() {
             }
             node.world_cosine = std::cos(node.world.rotation);
             node.world_sine = std::sin(node.world.rotation);
+            if (node.size) { // `position` is the box's centre so far: step back to its corner
+                const Vec2 to_corner = rotated({-0.5f * node.size->x * node.world.scale.x,
+                                                -0.5f * node.size->y * node.world.scale.y},
+                                               node.world_cosine, node.world_sine);
+                node.world.position = {node.world.position.x + to_corner.x,
+                                       node.world.position.y + to_corner.y};
+            }
             node.computed_pass = update_pass_;
             node.dirty = false;
             return true;
@@ -324,42 +377,98 @@ void ViewTree::update() {
     }
 }
 
-float ViewTree::fit_scale(Vec2 window) const {
+void ViewTree::set_metrics(const DisplayMetrics &metrics) {
+    metrics_ = metrics;
+    for (float *scale : {&metrics_.display_scale, &metrics_.ui_scale}) {
+        if (!(*scale > 0.0f)) {
+            *scale = 1.0f;
+        }
+    }
+}
+
+Vec2 ViewTree::screen_size() const {
+    return {metrics_.pixel_size.x / pixels_per_dp(), metrics_.pixel_size.y / pixels_per_dp()};
+}
+
+Rect ViewTree::safe_rect() const {
+    const EdgeInsets &insets = metrics_.safe_insets;
+    const Vec2 &window = metrics_.pixel_size;
+    const float scale = pixels_per_dp();
+    return {{insets.left / scale, insets.top / scale},
+            {std::max(window.x - insets.left - insets.right, 0.0f) / scale,
+             std::max(window.y - insets.top - insets.bottom, 0.0f) / scale}};
+}
+
+float ViewTree::fit_scale() const {
     if (design_size_.x <= 0.0f || design_size_.y <= 0.0f) {
         return 0.0f;
     }
-    return std::min(window.x / design_size_.x, window.y / design_size_.y);
+    return std::min(metrics_.pixel_size.x / design_size_.x, metrics_.pixel_size.y / design_size_.y);
 }
 
-render::Camera2D ViewTree::camera(ViewRoot which, Vec2 window) const {
+render::Camera2D ViewTree::camera(ViewRoot which) const {
     render::Camera2D result;
-    result.viewport = window;
+    result.viewport = metrics_.pixel_size;
     if (which == ViewRoot::World) {
         result.position = camera_.position;
-        result.zoom = camera_.zoom * fit_scale(window);
+        result.zoom = camera_.zoom * fit_scale();
     } else {
-        result.position = {design_size_.x * 0.5f, design_size_.y * 0.5f};
-        result.zoom = fit_scale(window);
+        const Vec2 size = screen_size();
+        result.position = {size.x * 0.5f, size.y * 0.5f};
+        result.zoom = pixels_per_dp();
     }
     return result;
 }
 
-Vec2 ViewTree::window_to_view(ViewRoot which, Vec2 pixel, Vec2 window) const {
-    return camera(which, window).screen_to_world(pixel);
+Vec2 ViewTree::window_to_view(ViewRoot which, Vec2 pixel) const {
+    return camera(which).screen_to_world(pixel);
 }
 
-void ViewTree::add_sprite(const Node &node, const assets::Assets &assets, std::int32_t layer,
-                          render::SpriteVector &sprites) const {
-    const SpriteDrawable &drawable = node.sprite;
+bool ViewTree::snaps(const Node &node, ViewRoot which) {
+    return which == ViewRoot::Screen && node.size && node.world.rotation == 0.0f &&
+           node.world.scale.x == 1.0f && node.world.scale.y == 1.0f;
+}
+
+render::Sprite ViewTree::box_sprite(const Node &node, ViewRoot which) const {
     const Transform &world = node.world;
-    const Vec2 size = {drawable.size.x * world.scale.x, drawable.size.y * world.scale.y};
-    const Vec2 centre_offset =
-        rotated({(0.5f - drawable.pivot.x) * size.x, (0.5f - drawable.pivot.y) * size.y},
-                node.world_cosine, node.world_sine);
+    Vec2 corner = world.position;
+    Vec2 size = {node.size->x * world.scale.x, node.size->y * world.scale.y};
+    if (snaps(node, which)) {
+        // the edges snap, not the size, so neighbours neither gap nor overlap
+        const float scale = pixels_per_dp();
+        const auto snap = [scale](float &start, float &length) {
+            const float first = whole_pixel(start * scale);
+            const float last = whole_pixel((start + length) * scale);
+            start = first / scale;
+            length = (length > 0.0f ? std::max(last - first, 1.0f) : 0.0f) / scale;
+        };
+        snap(corner.x, size.x);
+        snap(corner.y, size.y);
+    }
+    const Vec2 to_centre =
+        rotated({0.5f * size.x, 0.5f * size.y}, node.world_cosine, node.world_sine);
     render::Sprite sprite;
-    sprite.position = {world.position.x + centre_offset.x, world.position.y + centre_offset.y};
+    sprite.position = {corner.x + to_centre.x, corner.y + to_centre.y};
     sprite.size = size;
     sprite.rotation = world.rotation;
+    return sprite;
+}
+
+void ViewTree::add_sprite(const Node &node, const assets::Assets &assets, ViewRoot which,
+                          std::int32_t layer, render::SpriteVector &sprites) const {
+    const SpriteDrawable &drawable = node.sprite;
+    render::Sprite sprite;
+    if (node.size) {
+        sprite = box_sprite(node, which);
+    } else {
+        const Transform &world = node.world;
+        sprite.size = {drawable.size.x * world.scale.x, drawable.size.y * world.scale.y};
+        const Vec2 centre_offset = rotated(
+            {(0.5f - drawable.pivot.x) * sprite.size.x, (0.5f - drawable.pivot.y) * sprite.size.y},
+            node.world_cosine, node.world_sine);
+        sprite.position = {world.position.x + centre_offset.x, world.position.y + centre_offset.y};
+        sprite.rotation = world.rotation;
+    }
     sprite.uv = drawable.uv;
     sprite.color = drawable.tint;
     sprite.color.a *= node.world_opacity;
@@ -368,16 +477,46 @@ void ViewTree::add_sprite(const Node &node, const assets::Assets &assets, std::i
     sprites.push_back(sprite);
 }
 
-void ViewTree::add_text(const Node &node, const assets::Assets &assets, std::int32_t layer,
-                        render::SpriteVector &sprites) {
+void ViewTree::add_box(const Node &node, ViewRoot which, std::int32_t layer,
+                       render::SpriteVector &sprites) const {
+    const BoxDrawable &box = node.box;
+    // a border has one width, so a stretched box takes the smaller scale
+    const float line_scale = std::min(std::abs(node.world.scale.x), std::abs(node.world.scale.y));
+    render::Sprite sprite = box_sprite(node, which);
+    sprite.shading = render::SpriteShading::Box;
+    sprite.color = box.fill;
+    sprite.color.a *= node.world_opacity;
+    sprite.border_color = box.border_color;
+    sprite.border_color.a *= node.world_opacity;
+    sprite.corner_radius = box.corner_radius * line_scale;
+    sprite.border_width = box.border_width * line_scale;
+    if (snaps(node, which)) {
+        sprite.border_width = whole_length(sprite.border_width * pixels_per_dp()) / pixels_per_dp();
+    }
+    sprite.layer = layer;
+    sprites.push_back(sprite);
+}
+
+void ViewTree::add_text(const Node &node, const assets::Assets &assets, ViewRoot which,
+                        std::int32_t layer, render::SpriteVector &sprites) {
     const TextStyle &style = node.text_style;
     if (assets.state(style.font) != assets::AssetState::Ready) {
         return;
     }
     const assets::Font &font = assets.get(style.font);
     render::layout_text(font.metrics, node.text, {}, style.size, layout_);
-    const Vec2 anchor = {-anchor_fraction(style.horizontal) * layout_.size.x,
-                         -anchor_fraction(style.vertical) * layout_.size.y};
+    const Vec2 box = node.size.value_or(Vec2{});
+    Vec2 anchor = {anchor_fraction(style.horizontal) * (box.x - layout_.size.x),
+                   anchor_fraction(style.vertical) * (box.y - layout_.size.y)};
+    const Transform &world = node.world;
+    if (snaps(node, which)) {
+        // the first baseline snaps rather than the line's top: letters stand on it
+        const float scale = pixels_per_dp();
+        const float left = world.position.x + anchor.x;
+        const float baseline = world.position.y + anchor.y + font.metrics.ascender() * style.size;
+        anchor.x += whole_pixel(left * scale) / scale - left;
+        anchor.y += whole_pixel(baseline * scale) / scale - baseline;
+    }
     render::Sprite base;
     base.color = style.color;
     base.color.a *= node.world_opacity;
@@ -385,7 +524,6 @@ void ViewTree::add_text(const Node &node, const assets::Assets &assets, std::int
     glyphs_.clear();
     render::text_sprites(font.metrics, assets.get(font.atlas).gpu, layout_, style.size, base,
                          glyphs_);
-    const Transform &world = node.world;
     for (render::Sprite glyph : glyphs_) {
         const Vec2 local = {(glyph.position.x + anchor.x) * world.scale.x,
                             (glyph.position.y + anchor.y) * world.scale.y};
@@ -405,7 +543,8 @@ void ViewTree::collect(ViewRoot which, const assets::Assets &assets, render::Spr
         if (!node.visible) {
             return false;
         }
-        if (node.drawable != DrawableKind::None) {
+        const bool unsized_box = node.drawable == DrawableKind::Box && !node.size;
+        if (node.drawable != DrawableKind::None && !unsized_box) {
             draw_entries_.push_back(
                 {node.layer, static_cast<std::uint32_t>(draw_entries_.size()), handle});
         }
@@ -419,10 +558,18 @@ void ViewTree::collect(ViewRoot which, const assets::Assets &assets, render::Spr
     std::int32_t layer = first_layer;
     for (const DrawEntry &entry : draw_entries_) {
         const Node &node = *nodes_.get(entry.node);
-        if (node.drawable == DrawableKind::Sprite) {
-            add_sprite(node, assets, layer++, sprites);
-        } else {
-            add_text(node, assets, layer++, sprites);
+        switch (node.drawable) {
+        case DrawableKind::Sprite:
+            add_sprite(node, assets, which, layer++, sprites);
+            break;
+        case DrawableKind::Text:
+            add_text(node, assets, which, layer++, sprites);
+            break;
+        case DrawableKind::Box:
+            add_box(node, which, layer++, sprites);
+            break;
+        case DrawableKind::None:
+            break;
         }
     }
 }

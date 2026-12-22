@@ -5,10 +5,10 @@
 namespace cogs::view {
 
 void ViewTree::render(render::RenderPass &pass, render::SpriteBatch &batch,
-                      const assets::Assets &assets, Vec2 window) {
+                      const assets::Assets &assets) {
     for (ViewRoot which : {ViewRoot::World, ViewRoot::Screen}) {
         draw(batch, assets, which);
-        batch.flush(pass, camera(which, window));
+        batch.flush(pass, camera(which));
     }
 }
 

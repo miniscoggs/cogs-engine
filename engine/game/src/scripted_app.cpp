@@ -215,7 +215,10 @@ void ScriptedApp::frame(std::uint64_t real_delta_ns) {
 #endif
     assets_.pump();
     audio_.pump();
-    runtime_->queue_input(input(), window_pixels());
+    view::DisplayMetrics metrics = runtime_->tree().metrics();
+    metrics.pixel_size = window_pixels();
+    runtime_->tree().set_metrics(metrics); // every frame: a hot reload brings a new tree
+    runtime_->queue_input(input());
     bool paused = runtime_->clock().paused();
     FrameReport report = runtime_->frame(real_delta_ns);
     if (paused) {
@@ -243,9 +246,7 @@ void ScriptedApp::render(double /*alpha*/) {
         debug_.init(window(), renderer_); // without it the game runs on, with no overlay
         gpu_created_ = true;
     }
-    runtime_->tree().render(renderer_.pass(), sprites_, assets_,
-                            {static_cast<float>(renderer_.width()),
-                             static_cast<float>(renderer_.height())});
+    runtime_->tree().render(renderer_.pass(), sprites_, assets_);
     debug_.begin_frame(last_step());
     debug_.end_frame(renderer_.pass()); // last, over the game
     renderer_.end_frame();

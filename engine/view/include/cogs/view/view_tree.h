@@ -39,6 +39,28 @@ struct Transform {
     Vec2 scale{1.0f, 1.0f};
 };
 
+struct Rect {
+    Vec2 position; // top left
+    Vec2 size;
+};
+
+struct EdgeInsets {
+    float left = 0.0f;
+    float top = 0.0f;
+    float right = 0.0f;
+    float bottom = 0.0f;
+};
+
+// The window a tree draws in. The screen root is measured in dp, each covering
+// `display_scale` x `ui_scale` pixels.
+struct DisplayMetrics {
+    Vec2 pixel_size{1280.0f, 720.0f};
+    float display_scale = 1.0f; // the system's, eg 1.5
+    float ui_scale = 1.0f;      // the player's setting
+    EdgeInsets safe_insets;     // pixels from each edge that a notch or system bar may cover
+};
+
+// On a node with a size the sprite fills the node's box, and `size` and `pivot` go unused.
 struct SpriteDrawable {
     assets::AssetHandle<assets::Texture> texture; // null draws `tint` alone
     Vec2 size;                                    // local units
@@ -51,8 +73,18 @@ struct TextStyle {
     assets::AssetHandle<assets::Font> font; // nothing draws until it is Ready
     float size = 16.0f;                     // em size, local units
     Color color{1.0, 1.0, 1.0, 1.0};
-    HorizontalAnchor horizontal = HorizontalAnchor::Left; // which edge of the text's box sits
-    VerticalAnchor vertical = VerticalAnchor::Top;        // at the node's origin
+    // which edge of the text sits at the node's origin or, on a sized node, at the same edge of
+    // the node's box
+    HorizontalAnchor horizontal = HorizontalAnchor::Left;
+    VerticalAnchor vertical = VerticalAnchor::Top;
+};
+
+// A rounded, bordered rectangle filling a sized node; a node without a size draws none.
+struct BoxDrawable {
+    Color fill{1.0, 1.0, 1.0, 1.0}; // straight alpha, as is the border's
+    float corner_radius = 0.0f;     // local units
+    float border_width = 0.0f;      // local units, drawn inside the box
+    Color border_color{0.0, 0.0, 0.0, 1.0};
 };
 
 // Where the world camera looks: `position` is the world point at the centre of the design area,
@@ -65,7 +97,12 @@ struct WorldCamera {
 // A tree of view nodes in two roots, drawn through a SpriteBatch. Transforms and opacity
 // multiply down the tree and a hidden node hides its subtree. Layers order drawing within a root,
 // ties going to tree order (a parent before its children, children in order); the screen root
-// always draws over the world. Both roots share a design size, fitted to the window and centred.
+// always draws over the world. The world shows a design size fitted to the window and centred; the
+// screen covers the whole window in dp from its top left.
+//
+// A node may have a size: its position is then its box's top left, where its children are placed
+// from, its drawable fills the box, and it rotates and scales about the box's centre. On the
+// screen, what a sized node draws snaps to whole pixels while it is unrotated and unscaled.
 // A stale handle is reported (see SlotMap) and the call does nothing.
 class ViewTree {
   public:
@@ -91,19 +128,24 @@ class ViewTree {
     bool set_position(NodeHandle node, Vec2 position);
     bool set_rotation(NodeHandle node, float rotation);
     bool set_scale(NodeHandle node, Vec2 scale);
+    bool set_size(NodeHandle node, std::optional<Vec2> size); // local units; nullopt removes it
     bool set_visible(NodeHandle node, bool visible);
     bool set_opacity(NodeHandle node, float opacity);
     bool set_layer(NodeHandle node, std::int32_t layer);
     bool set_sprite(NodeHandle node, const SpriteDrawable &sprite);
     bool set_text(NodeHandle node, const TextStyle &style, std::string_view text);
-    // A sprite's tint or a text's colour; with no drawable, the tint a sprite set later replaces.
+    bool set_box(NodeHandle node, const BoxDrawable &box);
+    // A sprite's tint, a text's colour or a box's fill; with no drawable, the tint a sprite set
+    // later replaces.
     bool set_tint(NodeHandle node, Color tint);
     bool clear_drawable(NodeHandle node);
 
     std::optional<Transform> local_transform(NodeHandle node) const;
-    std::optional<float> opacity(NodeHandle node) const; // the node's own, not multiplied down
-    std::optional<Color> tint(NodeHandle node) const;    // as set_tint() sets it
-    // Brings changed subtrees up to date first.
+    std::optional<Vec2> node_size(NodeHandle node) const; // nullopt for a node without one too
+    std::optional<float> opacity(NodeHandle node) const;  // the node's own, not multiplied down
+    std::optional<Color> tint(NodeHandle node) const;     // as set_tint() sets it
+    // Brings changed subtrees up to date first. A sized node's position is where its box's top
+    // left corner lands.
     std::optional<Transform> world_transform(NodeHandle node);
     std::optional<float> world_opacity(NodeHandle node);
 
@@ -115,25 +157,32 @@ class ViewTree {
     void set_camera(const WorldCamera &camera) { camera_ = camera; }
     const WorldCamera &camera() const { return camera_; }
 
-    // The camera a root draws through in a window of `window` pixels.
-    render::Camera2D camera(ViewRoot which, Vec2 window) const;
+    // Set whenever the window changes. A scale that is not positive, as SDL reports when it cannot
+    // tell, counts as 1.
+    void set_metrics(const DisplayMetrics &metrics);
+    const DisplayMetrics &metrics() const { return metrics_; }
+    float pixels_per_dp() const { return metrics_.display_scale * metrics_.ui_scale; }
+    Vec2 screen_size() const; // the window in dp, the screen root's extent
+    Rect safe_rect() const;   // the part of it inside the safe insets, in dp
+
+    // The camera a root draws through.
+    render::Camera2D camera(ViewRoot which) const;
     // A window pixel, eg a pointer, in a root's coordinates.
-    Vec2 window_to_view(ViewRoot which, Vec2 pixel, Vec2 window) const;
+    Vec2 window_to_view(ViewRoot which, Vec2 pixel) const;
 
     // Appends the root's visible drawables as sprites in draw order, their layers renumbered
     // from `first_layer` so the batch keeps that order. A texture that is not Ready draws the
     // placeholder.
     void collect(ViewRoot which, const assets::Assets &assets, render::SpriteVector &sprites,
                  std::int32_t first_layer = 0);
-    // collect() into the batch, to be flushed through camera(which, window).
+    // collect() into the batch, to be flushed through camera(which).
     void draw(render::SpriteBatch &batch, const assets::Assets &assets, ViewRoot which);
     // Draws and flushes the world, then the screen over it.
-    void render(render::RenderPass &pass, render::SpriteBatch &batch, const assets::Assets &assets,
-                Vec2 window);
+    void render(render::RenderPass &pass, render::SpriteBatch &batch, const assets::Assets &assets);
 
   private:
     using ViewString = std::basic_string<char, std::char_traits<char>, StdAllocator<char>>;
-    enum class DrawableKind : std::uint8_t { None, Sprite, Text };
+    enum class DrawableKind : std::uint8_t { None, Sprite, Text, Box };
 
     struct Node {
         NodeHandle parent;
@@ -142,6 +191,7 @@ class ViewTree {
         NodeHandle previous_sibling;
         NodeHandle next_sibling;
         Transform local;
+        std::optional<Vec2> size;
         float opacity = 1.0f;
         Transform world;
         float world_cosine = 1.0f;
@@ -150,10 +200,11 @@ class ViewTree {
         std::uint64_t computed_pass = 0; // the update() pass that last recomputed `world`
         std::int32_t layer = 0;
         bool visible = true;
-        bool dirty = true; // `local` or `opacity` changed since `world` was computed
+        bool dirty = true; // `local`, `size` or `opacity` changed since `world` was computed
         DrawableKind drawable = DrawableKind::None;
         SpriteDrawable sprite;
         TextStyle text_style;
+        BoxDrawable box;
         ViewString text{StdAllocator<char>(MemCategory::scenes)};
     };
 
@@ -170,16 +221,25 @@ class ViewTree {
     // Visits `top` and its subtree in tree order; `visit(handle, node)` returns whether to visit
     // the node's children. Iterative, so depth is not limited by the stack.
     template <class Visit> void walk(NodeHandle top, Visit visit);
-    void add_sprite(const Node &node, const assets::Assets &assets, std::int32_t layer,
-                    render::SpriteVector &sprites) const;
-    void add_text(const Node &node, const assets::Assets &assets, std::int32_t layer,
-                  render::SpriteVector &sprites);
-    float fit_scale(Vec2 window) const;
+    // The colour set_tint() sets, const when the node is.
+    template <class AnyNode> static auto &drawable_tint(AnyNode &node);
+    // Whether what the node draws in `which` snaps to whole pixels.
+    static bool snaps(const Node &node, ViewRoot which);
+    // The node's box as an untextured sprite, snapped where it should be; it must have a size.
+    render::Sprite box_sprite(const Node &node, ViewRoot which) const;
+    void add_sprite(const Node &node, const assets::Assets &assets, ViewRoot which,
+                    std::int32_t layer, render::SpriteVector &sprites) const;
+    void add_box(const Node &node, ViewRoot which, std::int32_t layer,
+                 render::SpriteVector &sprites) const;
+    void add_text(const Node &node, const assets::Assets &assets, ViewRoot which,
+                  std::int32_t layer, render::SpriteVector &sprites);
+    float fit_scale() const;
 
     SlotMap<Node, NodeTag> nodes_;
     NodeHandle roots_[2];
     Vec2 design_size_{1280.0f, 720.0f};
     WorldCamera camera_;
+    DisplayMetrics metrics_;
     std::uint64_t update_pass_ = 0;
     // reused from call to call
     std::vector<NodeHandle, StdAllocator<NodeHandle>> scratch_nodes_;

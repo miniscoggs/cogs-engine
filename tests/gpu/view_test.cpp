@@ -21,8 +21,8 @@ constexpr cogs::render::Color blue = {0.0, 0.0, 1.0, 1.0};
 constexpr float quarter_turn = 1.5707963f;
 constexpr float half_target = target_size / 2.0f;
 
-// A view tree drawn on a software renderer whose design size is the target, so screen
-// coordinates are pixels.
+// A view tree drawn on a software renderer whose window and design size are the target, so
+// screen coordinates are pixels.
 struct ViewScene {
     cogs::render::Renderer renderer;
     cogs::FrameArena arena{64 * 1024};
@@ -36,6 +36,14 @@ struct ViewScene {
         cogs::test::init_software_renderer(renderer, black);
         REQUIRE(batch.create(renderer));
         tree.set_design_size({static_cast<float>(target_size), static_cast<float>(target_size)});
+        set_display_scale(1.0f);
+    }
+
+    void set_display_scale(float scale) {
+        cogs::view::DisplayMetrics metrics;
+        metrics.pixel_size = {static_cast<float>(target_size), static_cast<float>(target_size)};
+        metrics.display_scale = scale;
+        tree.set_metrics(metrics);
     }
 
     NodeHandle box(NodeHandle parent, cogs::view::Vec2 position, cogs::view::Vec2 size,
@@ -52,11 +60,8 @@ struct ViewScene {
 
     cogs::render::Image draw() {
         arena.reset();
-        const cogs::view::Vec2 window = {static_cast<float>(target_size),
-                                         static_cast<float>(target_size)};
-        return cogs::test::draw_frame(renderer, [&](cogs::render::RenderPass &pass) {
-            tree.render(pass, batch, assets, window);
-        });
+        return cogs::test::draw_frame(
+            renderer, [&](cogs::render::RenderPass &pass) { tree.render(pass, batch, assets); });
     }
 };
 
@@ -127,5 +132,33 @@ TEST_CASE("the screen draws over the world, each through its own camera") {
     cogs::test::check_pixel(image, 32, 32, blue);  // over the world despite its lower layer
     CHECK(scene.renderer.frame_stats().draw_calls == 2);
     CHECK(scene.renderer.frame_stats().sprites == 3);
+    cogs::test::check_no_device_errors(scene.renderer);
+}
+
+TEST_CASE("a sized box at a fractional scale has crisp edges") {
+    ViewScene scene;
+    scene.set_display_scale(1.5f);
+    const NodeHandle node = scene.tree.create(scene.tree.root(ViewRoot::Screen));
+    cogs::view::BoxDrawable box;
+    box.fill = red;
+    box.border_width = 1.0f; // 1.5 pixels, drawn as 2
+    box.border_color = blue;
+    scene.tree.set_box(node, box);
+    scene.tree.set_position(node, {7.0f, 7.0f});               // 10.5 pixels, drawn from 11
+    scene.tree.set_size(node, cogs::view::Vec2{20.3f, 20.3f}); // to 40.95, drawn to 41
+    const cogs::render::Image image = scene.draw();
+    for (const bool across : {true, false}) {
+        const auto check = [&](std::uint32_t along, const cogs::render::Color &expected) {
+            cogs::test::check_pixel(image, across ? along : 24, across ? 24 : along, expected);
+        };
+        check(10, black);
+        check(11, blue);
+        check(12, blue);
+        check(13, red);
+        check(38, red);
+        check(39, blue);
+        check(40, blue);
+        check(41, black);
+    }
     cogs::test::check_no_device_errors(scene.renderer);
 }

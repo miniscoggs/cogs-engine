@@ -102,8 +102,8 @@ class GameRuntime {
     void set_action_map(const input::ActionMap &map);
 
     // Queues the frame's input events, in arrival order, with pointers in both roots'
-    // coordinates for a window of `window` pixels.
-    void queue_input(const input::InputFrame &frame, view::Vec2 window);
+    // coordinates by the tree's metrics.
+    void queue_input(const input::InputFrame &frame);
     void queue_resize(view::Vec2 window);
     // Holds or lifts the clock's Background pause reason, queueing the event when it changes.
     void set_backgrounded(bool backgrounded);

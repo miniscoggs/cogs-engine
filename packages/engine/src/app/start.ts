@@ -42,7 +42,7 @@ interface AppFrame {
 interface AppConfig<State, Action extends GameAction, Event, Observation, Player> {
     /** The window's title. */
     title: string;
-    /** The area the view is laid out in, fitted to the window and centred. */
+    /** The area of the world the camera shows, fitted to the window and centred. */
     designSize: { width: number; height: number };
     /**
      * Actions and what drives them: SDL key names (eg "Space", "A", "Left"), "mouse:left",

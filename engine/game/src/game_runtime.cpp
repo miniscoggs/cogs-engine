@@ -282,7 +282,7 @@ void GameRuntime::set_action_map(const input::ActionMap &map) {
     impl_->held_actions.assign(map.action_count(), false);
 }
 
-void GameRuntime::queue_input(const input::InputFrame &frame, view::Vec2 window) {
+void GameRuntime::queue_input(const input::InputFrame &frame) {
     for (std::size_t id = 0; id < impl_->held_actions.size(); ++id) {
         impl_->held_actions[id] = frame.held(static_cast<input::ActionId>(id));
     }
@@ -302,8 +302,8 @@ void GameRuntime::queue_input(const input::InputFrame &frame, view::Vec2 window)
             event.pointer_id = pointer.id;
             event.touch = pointer.is_touch;
             view::Vec2 pixel = {pointer.position.x, pointer.position.y};
-            event.screen = impl_->tree.window_to_view(view::ViewRoot::Screen, pixel, window);
-            event.world = impl_->tree.window_to_view(view::ViewRoot::World, pixel, window);
+            event.screen = impl_->tree.window_to_view(view::ViewRoot::Screen, pixel);
+            event.world = impl_->tree.window_to_view(view::ViewRoot::World, pixel);
         } else {
             continue;
         }

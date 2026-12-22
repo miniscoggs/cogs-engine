@@ -34,9 +34,13 @@ TEST_CASE("a sprite a script creates is drawn") {
 
     // the fixture's 64 by 64 design fills the target; its 16 by 16 box is centred on 32, 32
     constexpr float size = cogs::test::target_size;
-    cogs::render::Image image = cogs::test::draw_frame(renderer, [&](cogs::render::RenderPass &pass) {
-        runtime.tree().render(pass, batch, assets, {size, size});
-    });
+    cogs::view::DisplayMetrics metrics;
+    metrics.pixel_size = {size, size};
+    runtime.tree().set_metrics(metrics);
+    cogs::render::Image image =
+        cogs::test::draw_frame(renderer, [&](cogs::render::RenderPass &pass) {
+            runtime.tree().render(pass, batch, assets);
+        });
     cogs::test::check_pixel(image, 32, 32, green);
     cogs::test::check_pixel(image, 25, 25, green);
     cogs::test::check_pixel(image, 22, 32, black);
@@ -46,7 +50,7 @@ TEST_CASE("a sprite a script creates is drawn") {
     REQUIRE(runtime.script().call("moveBox", corner).ok());
     arena.reset();
     image = cogs::test::draw_frame(renderer, [&](cogs::render::RenderPass &pass) {
-        runtime.tree().render(pass, batch, assets, {size, size});
+        runtime.tree().render(pass, batch, assets);
     });
     cogs::test::check_pixel(image, 8, 8, green);
     cogs::test::check_pixel(image, 32, 32, black);
