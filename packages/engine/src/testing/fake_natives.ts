@@ -1,7 +1,7 @@
 // eslint-disable-next-line @typescript-eslint/triple-slash-reference -- cogs_native is a global, not a module
 /// <reference path="../native.d.ts" />
 
-// A fake of the engine's view, tween, asset, clock and debug natives, for testing view code on
+// A fake of the engine's view, ui, tween, asset, clock and debug natives, for testing view code on
 // the headless runner, which registers only log and guard. It keeps just enough state to count
 // what is alive and to answer the queries the view and scene code make.
 
@@ -14,6 +14,10 @@ interface FakeNode {
     scale: [number, number];
     position: [number, number];
     size?: [number, number];
+    interactive: boolean;
+    focusable: boolean;
+    inert: boolean;
+    scope: boolean;
     /** What node_set_text last gave it. */
     text?: string;
 }
@@ -54,6 +58,12 @@ interface FakeNatives {
     readonly stacks: string[][];
     /** The window: 1280x720 at scale 1 at first; change it, then send a resize event. */
     readonly metrics: FakeMetrics;
+    /** The focused node, or 0. ui_focus moves it to any live focusable node; no events are sent. */
+    focused: number;
+    /** What ui_focus_visible answers; false at first. */
+    focusVisible: boolean;
+    /** The directions ui_move_focus was asked for, in order; the fake moves nothing. */
+    readonly focusMoves: cogs_native.UiDirection[];
     /** How many full collections were asked for. */
     collections: number;
     /** Puts back what was in cogs_native before. */
@@ -61,7 +71,7 @@ interface FakeNatives {
 }
 
 /**
- * Replaces the view, tween, asset, clock and debug natives with fakes until restore is called.
+ * Replaces the view, ui, tween, asset, clock and debug natives with fakes until restore is called.
  * Leaves log and guard alone.
  *
  * @returns The fake's state and controls.
@@ -96,6 +106,10 @@ function installFakeNatives(): FakeNatives {
             layer: 0,
             scale: [1, 1],
             position: [0, 0],
+            interactive: false,
+            focusable: false,
+            inert: false,
+            scope: false,
         });
         nodes.get(parent)?.children.push(handle);
         return handle;
@@ -115,6 +129,9 @@ function installFakeNatives(): FakeNatives {
             destroy(child);
         }
         nodes.delete(handle);
+        if (fake.focused === handle) {
+            fake.focused = 0;
+        }
         const parent = nodes.get(node.parent);
         if (parent !== undefined) {
             parent.children = parent.children.filter((child) => child !== handle);
@@ -160,6 +177,18 @@ function installFakeNatives(): FakeNatives {
         },
         node_set_visible: (handle: number, visible: boolean) => {
             live(handle).visible = visible;
+        },
+        node_set_interactive: (handle: number, interactive: boolean) => {
+            live(handle).interactive = interactive;
+        },
+        node_set_focusable: (handle: number, focusable: boolean) => {
+            live(handle).focusable = focusable;
+        },
+        node_set_inert: (handle: number, inert: boolean) => {
+            live(handle).inert = inert;
+        },
+        node_set_scope: (handle: number, scope: boolean) => {
+            live(handle).scope = scope;
         },
         node_set_opacity: (handle: number, opacity: number) => {
             live(handle).opacity = opacity;
@@ -217,6 +246,19 @@ function installFakeNatives(): FakeNatives {
         ui_set_scale: (scale: number) => {
             fake.metrics.uiScale = Math.max(0.75, Math.min(1.5, scale));
         },
+        ui_focus: (handle: number) => {
+            if (handle !== 0 && !live(handle).focusable) {
+                return false;
+            }
+            fake.focused = handle;
+            return true;
+        },
+        ui_focused: () => fake.focused,
+        ui_move_focus: (direction: cogs_native.UiDirection) => {
+            fake.focusMoves.push(direction);
+            return false;
+        },
+        ui_focus_visible: () => fake.focusVisible,
         tween_to: (handle: number) => {
             live(handle);
             const tween = nextHandle++;
@@ -309,6 +351,9 @@ function installFakeNatives(): FakeNatives {
         paused: new Set<string>(),
         stacks: [],
         metrics: { pixelWidth: 1280, pixelHeight: 720, displayScale: 1, uiScale: 1, safeInsets: [0, 0, 0, 0] },
+        focused: 0,
+        focusVisible: false,
+        focusMoves: [],
         collections: 0,
         restore: () => {
             for (const [name, fn] of saved) {

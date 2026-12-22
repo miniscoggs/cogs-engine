@@ -340,3 +340,49 @@ TEST_CASE("clearing a frame's edges keeps what is held") {
     CHECK_FALSE(frame.held(cogs::input::no_action));
     CHECK_FALSE(InputFrame().pressed(quit)); // a frame from before any input
 }
+
+TEST_CASE("a claimed press drives no action until it is let go, but its pointer events arrive") {
+    constexpr cogs::input::Binding table[] = {
+        {"press", InputSource::MouseButton, SDL_BUTTON_LEFT},
+        {"press", InputSource::Touch, 0},
+        {"press", InputSource::Key, SDL_SCANCODE_SPACE},
+        {"drag", InputSource::PointerDrag, 0},
+    };
+    Input input = input_with_space(cogs::input::ActionMap(table));
+    const ActionId press = input.action_map().find("press");
+    const ActionId drag = input.action_map().find("drag");
+    input.set_pointer_claim( // the left half of the window
+        [](cogs::input::PointerPosition position) { return position.x < 400.0f; });
+
+    input.handle_event(mouse_button(true, 100.0f, 50.0f));
+    input.handle_event(mouse_motion(300.0f, 50.0f)); // off it, still claimed
+    InputFrame claimed = next_frame(input);
+    CHECK(claimed.pointer_events().size() == 2);
+    CHECK_FALSE(claimed.held(press));
+    CHECK_FALSE(claimed.held(drag));
+    input.handle_event(key(SDL_SCANCODE_SPACE, true)); // another source works meanwhile
+    CHECK(next_frame(input).pressed(press));
+    input.handle_event(key(SDL_SCANCODE_SPACE, false));
+    input.handle_event(mouse_button(false, 300.0f, 50.0f));
+    next_frame(input);
+
+    input.handle_event(finger(SDL_EVENT_FINGER_DOWN, 1, 0.25f, 0.5f));
+    CHECK_FALSE(next_frame(input).held(press));
+    input.handle_event(finger(SDL_EVENT_FINGER_DOWN, 2, 0.75f, 0.5f));
+    CHECK(next_frame(input).pressed(press)); // the second finger is not claimed
+    input.handle_event(finger(SDL_EVENT_FINGER_CANCELED, 2, 0.75f, 0.5f));
+    InputFrame cancelled = next_frame(input);
+    CHECK(cancelled.released(press));
+    REQUIRE(cancelled.pointer_events().size() == 1);
+    CHECK(cancelled.pointer_events()[0].cancelled);
+}
+
+TEST_CASE("the frame says whether a pointer was used last") {
+    Input input = input_with_space();
+    CHECK(next_frame(input).pointer_used_last());
+    input.handle_event(key(SDL_SCANCODE_A, true));
+    CHECK_FALSE(next_frame(input).pointer_used_last());
+    CHECK_FALSE(next_frame(input).pointer_used_last()); // it stays so
+    input.handle_event(mouse_motion(5.0f, 5.0f));
+    CHECK(next_frame(input).pointer_used_last());
+}

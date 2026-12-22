@@ -202,6 +202,13 @@ constexpr std::array<std::pair<const char *, PauseReason>, 4> pause_reason_names
     {"debug", PauseReason::Debug},
 }};
 
+constexpr std::array<std::pair<const char *, view::UiDirection>, 4> direction_options = {{
+    {"up", view::UiDirection::Up},
+    {"down", view::UiDirection::Down},
+    {"left", view::UiDirection::Left},
+    {"right", view::UiDirection::Right},
+}};
+
 // ---- node
 
 int node_root(lua_State *state) {
@@ -274,13 +281,34 @@ int node_set_size(lua_State *state) {
     return 0;
 }
 
-int node_set_visible(lua_State *state) {
+int set_node_flag(lua_State *state, const char *function,
+                  bool (view::ViewTree::*set)(NodeHandle, bool)) {
     RuntimeState &impl = runtime(state);
-    if (std::optional<NodeHandle> node = node_arg(state, impl, 1, "node_set_visible")) {
+    if (std::optional<NodeHandle> node = node_arg(state, impl, 1, function)) {
         luaL_checktype(state, 2, LUA_TBOOLEAN);
-        impl.tree.set_visible(*node, lua_toboolean(state, 2) != 0);
+        (impl.tree.*set)(*node, lua_toboolean(state, 2) != 0);
     }
     return 0;
+}
+
+int node_set_visible(lua_State *state) {
+    return set_node_flag(state, "node_set_visible", &view::ViewTree::set_visible);
+}
+
+int node_set_interactive(lua_State *state) {
+    return set_node_flag(state, "node_set_interactive", &view::ViewTree::set_interactive);
+}
+
+int node_set_focusable(lua_State *state) {
+    return set_node_flag(state, "node_set_focusable", &view::ViewTree::set_focusable);
+}
+
+int node_set_inert(lua_State *state) {
+    return set_node_flag(state, "node_set_inert", &view::ViewTree::set_inert);
+}
+
+int node_set_scope(lua_State *state) {
+    return set_node_flag(state, "node_set_scope", &view::ViewTree::set_scope);
 }
 
 int node_set_opacity(lua_State *state) {
@@ -470,6 +498,33 @@ int ui_set_scale(lua_State *state) {
     metrics.ui_scale = std::clamp(scale, min_ui_scale, max_ui_scale);
     impl.tree.set_metrics(metrics);
     return 0;
+}
+
+// ui_focus(node or 0): whether the node took the focus
+int ui_focus(lua_State *state) {
+    RuntimeState &impl = runtime(state);
+    std::optional<NodeHandle> node = NodeHandle();
+    if (luaL_checkinteger(state, 1) != 0) {
+        node = node_arg(state, impl, 1, "ui_focus");
+    }
+    lua_pushboolean(state, node && impl.ui.set_focus(*node) ? 1 : 0);
+    return 1;
+}
+
+int ui_focused(lua_State *state) {
+    push_handle(state, HandleKind::Node, runtime(state).ui.focused().value());
+    return 1;
+}
+
+int ui_move_focus(lua_State *state) {
+    view::UiDirection direction = option_arg(state, 1, direction_options, "ui_move_focus");
+    lua_pushboolean(state, runtime(state).ui.move_focus(direction) ? 1 : 0);
+    return 1;
+}
+
+int ui_focus_visible(lua_State *state) {
+    lua_pushboolean(state, runtime(state).ui.focus_visible() ? 1 : 0);
+    return 1;
 }
 
 // ---- tween
@@ -716,6 +771,11 @@ int input_bind(lua_State *state) {
     if (!impl.loading) {
         return luaL_error(state, "cogs_native.input_bind: actions are bound only by startGame");
     }
+    if (std::string_view(action).substr(0, ui_action_prefix.size()) == ui_action_prefix) {
+        return luaL_error(state, "cogs_native.input_bind: '%s' starts with 'ui.', which names the "
+                                 "engine's own actions",
+                          action);
+    }
     GameSetup::Binding binding;
     binding.action = action;
     const std::optional<input::BindingSource> parsed = input::parse_binding(source);
@@ -862,6 +922,10 @@ constexpr luaL_Reg natives[] = {
     {"node_set_scale", node_set_scale},
     {"node_set_size", node_set_size},
     {"node_set_visible", node_set_visible},
+    {"node_set_interactive", node_set_interactive},
+    {"node_set_focusable", node_set_focusable},
+    {"node_set_inert", node_set_inert},
+    {"node_set_scope", node_set_scope},
     {"node_set_opacity", node_set_opacity},
     {"node_set_layer", node_set_layer},
     {"node_set_tint", node_set_tint},
@@ -878,6 +942,10 @@ constexpr luaL_Reg natives[] = {
     {"node_opacity", node_opacity},
     {"view_metrics", view_metrics},
     {"ui_set_scale", ui_set_scale},
+    {"ui_focus", ui_focus},
+    {"ui_focused", ui_focused},
+    {"ui_move_focus", ui_move_focus},
+    {"ui_focus_visible", ui_focus_visible},
     {"tween_to", tween_to},
     {"tween_timer", tween_timer},
     {"tween_cancel", tween_cancel},

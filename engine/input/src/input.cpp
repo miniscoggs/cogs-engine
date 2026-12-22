@@ -39,18 +39,18 @@ bool axis_pushed(bool was_pushed, float amount) {
     return amount >= (was_pushed ? axis_release_threshold : axis_press_threshold);
 }
 
-bool moved_past_drag_threshold(PointerPosition start, PointerPosition position) {
-    float delta_x = position.x - start.x;
-    float delta_y = position.y - start.y;
-    return delta_x * delta_x + delta_y * delta_y > drag_threshold_pixels * drag_threshold_pixels;
-}
-
 // a touch or a pen also arrives as a mouse SDL synthesises from it
 bool is_synthesised_mouse(SDL_MouseID which) {
     return which == SDL_TOUCH_MOUSEID || which == SDL_PEN_MOUSEID;
 }
 
 } // namespace
+
+bool past_drag_threshold(PointerPosition start, PointerPosition position) {
+    float delta_x = position.x - start.x;
+    float delta_y = position.y - start.y;
+    return delta_x * delta_x + delta_y * delta_y > drag_threshold_pixels * drag_threshold_pixels;
+}
 
 ActionMap::ActionMap(std::span<const Binding> table) {
     for (const Binding &binding : table) {
@@ -172,7 +172,7 @@ void Input::handle_event(const SDL_Event &event) {
         }
         keys_[event.key.scancode] = event.key.down;
         if (event.key.down) {
-            use_device(InputDevice::KeyboardMouse);
+            use_device(InputDevice::KeyboardMouse, false);
             capture_press({InputSource::Key, static_cast<std::uint32_t>(event.key.scancode)});
         }
         break;
@@ -181,15 +181,18 @@ void Input::handle_event(const SDL_Event &event) {
         if (is_synthesised_mouse(event.button.which)) {
             return;
         }
-        if (event.button.down) {
-            use_device(InputDevice::KeyboardMouse);
-        }
-        std::uint32_t bit = mouse_button_bit(event.button.button);
+        const PointerPosition position = {event.button.x * pixel_density_,
+                                          event.button.y * pixel_density_};
+        const std::uint32_t bit = mouse_button_bit(event.button.button);
         mouse_buttons_ = event.button.down ? mouse_buttons_ | bit : mouse_buttons_ & ~bit;
+        claimed_mouse_buttons_ &= ~bit;
+        if (event.button.down) {
+            use_device(InputDevice::KeyboardMouse, true);
+            claimed_mouse_buttons_ |= claims(position) ? bit : 0;
+        }
         if (event.button.button == SDL_BUTTON_LEFT) { // only the left button makes pointer events
             pointer_event(mouse_pointer_id, event.button.down ? PointerKind::Down : PointerKind::Up,
-                          {event.button.x * pixel_density_, event.button.y * pixel_density_}, false,
-                          mouse_);
+                          position, false, mouse_);
         }
         break;
     }
@@ -202,7 +205,7 @@ void Input::handle_event(const SDL_Event &event) {
         // the system also sends motion for a mouse at rest, eg as a window opens under it
         if (position.x != mouse_position_.x || position.y != mouse_position_.y) {
             mouse_position_ = position;
-            use_device(InputDevice::KeyboardMouse);
+            use_device(InputDevice::KeyboardMouse, true);
         }
         pointer_event(mouse_pointer_id, PointerKind::Move, position, false, mouse_);
         break;
@@ -218,18 +221,20 @@ void Input::handle_event(const SDL_Event &event) {
         PointerPosition position = {finger.x * width_pixels_, finger.y * height_pixels_};
         Touch *touch = find_touch(finger.touchID, finger.fingerID);
         if (event.type == SDL_EVENT_FINGER_DOWN) {
-            use_device(InputDevice::Touch);
+            use_device(InputDevice::Touch, true);
             if (touch == nullptr) {
                 touches_.push_back({finger.touchID, finger.fingerID, free_touch_id(), {}});
                 touch = &touches_.back();
             }
+            touch->claimed = claims(position);
             pointer_event(touch->id, PointerKind::Down, position, true, touch->state);
         } else if (touch == nullptr) {
             return; // a finger whose press never came here, eg the debug overlay took it
         } else if (event.type == SDL_EVENT_FINGER_MOTION) {
             pointer_event(touch->id, PointerKind::Move, position, true, touch->state);
         } else {
-            pointer_event(touch->id, PointerKind::Up, position, true, touch->state);
+            pointer_event(touch->id, PointerKind::Up, position, true, touch->state,
+                          event.type == SDL_EVENT_FINGER_CANCELED);
             *touch = touches_.back();
             touches_.pop_back();
         }
@@ -264,7 +269,13 @@ void Input::handle_event(const SDL_Event &event) {
     update_actions();
 }
 
-void Input::use_device(InputDevice device) {
+bool Input::claims(PointerPosition position) const {
+    return pointer_claim_ && pointer_claim_(position);
+}
+
+// `pointer` is whether the mouse or a finger did it, rather than a key or a controller.
+void Input::use_device(InputDevice device, bool pointer) {
+    pending_.pointer_used_last_ = pointer;
     if (device == device_) {
         return;
     }
@@ -345,7 +356,7 @@ void Input::pad_button(SDL_JoystickID id, std::uint32_t button, bool down) {
     }
     pad->buttons |= bit_of(button);
     active_pad_ = id;
-    use_device(InputDevice::Controller);
+    use_device(InputDevice::Controller, false);
     capture_press({InputSource::GamepadButton, button});
 }
 
@@ -366,21 +377,21 @@ void Input::pad_axis(SDL_JoystickID id, std::uint32_t axis, float value) {
     pad->pushed_negative = negative ? pad->pushed_negative | bit : pad->pushed_negative & ~bit;
     if ((positive && !was_positive) || (negative && !was_negative)) {
         active_pad_ = id;
-        use_device(InputDevice::Controller);
+        use_device(InputDevice::Controller, false);
         capture_press(
             {positive ? InputSource::GamepadAxisPositive : InputSource::GamepadAxisNegative, axis});
     }
 }
 
 void Input::pointer_event(std::uint32_t id, PointerKind kind, PointerPosition position,
-                          bool is_touch, PointerState &state) {
+                          bool is_touch, PointerState &state, bool cancelled) {
     switch (kind) {
     case PointerKind::Down:
         state = {true, false, position};
         break;
     case PointerKind::Move:
         if (state.down && !state.dragging) {
-            state.dragging = moved_past_drag_threshold(state.start, position);
+            state.dragging = past_drag_threshold(state.start, position);
         }
         break;
     case PointerKind::Up:
@@ -403,7 +414,7 @@ void Input::pointer_event(std::uint32_t id, PointerKind kind, PointerPosition po
     }
     pending_.events_.push_back(
         {InputEvent::Kind::Pointer, no_action, static_cast<std::uint32_t>(events.size())});
-    events.push_back({id, kind, position, is_touch});
+    events.push_back({id, kind, position, is_touch, cancelled});
 }
 
 Input::Touch *Input::find_touch(SDL_TouchID touch, SDL_FingerID finger) {
@@ -432,16 +443,16 @@ bool Input::source_down(const ActionMap::Entry &binding) const {
     case InputSource::Key:
         return binding.code < SDL_SCANCODE_COUNT && keys_[binding.code];
     case InputSource::MouseButton:
-        return (mouse_buttons_ & mouse_button_bit(binding.code)) != 0;
+        return (mouse_buttons_ & ~claimed_mouse_buttons_ & mouse_button_bit(binding.code)) != 0;
     case InputSource::Touch:
-        return !touches_.empty();
-    case InputSource::PointerDrag: {
-        bool dragging = mouse_.dragging;
-        for (const Touch &touch : touches_) {
-            dragging = dragging || touch.state.dragging;
-        }
-        return dragging;
-    }
+        return std::any_of(touches_.begin(), touches_.end(),
+                           [](const Touch &touch) { return !touch.claimed; });
+    case InputSource::PointerDrag:
+        return (mouse_.dragging &&
+                (claimed_mouse_buttons_ & mouse_button_bit(SDL_BUTTON_LEFT)) == 0) ||
+               std::any_of(touches_.begin(), touches_.end(), [](const Touch &touch) {
+                   return touch.state.dragging && !touch.claimed;
+               });
     case InputSource::GamepadButton:
     case InputSource::GamepadAxisPositive:
     case InputSource::GamepadAxisNegative: {
@@ -495,6 +506,7 @@ void Input::end_frame(InputFrame &frame) {
     frame.actions_ = pending_.actions_;
     frame.pointer_events_ = pending_.pointer_events_;
     frame.events_ = pending_.events_;
+    frame.pointer_used_last_ = pending_.pointer_used_last_;
     pending_.clear_edges();
 }
 

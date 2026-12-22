@@ -2,8 +2,10 @@
 
 #include "cogs/script/script_access.h"
 
+#include <SDL3/SDL_gamepad.h>
 #include <SDL3/SDL_iostream.h>
 #include <SDL3/SDL_log.h>
+#include <SDL3/SDL_scancode.h>
 #include <SDL3/SDL_stdinc.h>
 
 #include <lauxlib.h>
@@ -23,9 +25,36 @@ constexpr std::string_view declared_natives[] = {
 #include "cogs/game/declared_natives.inc"
 };
 
-constexpr std::array<const char *, 8> event_type_names = {
-    "actionPressed", "actionReleased", "pointerDown",  "pointerMove",
-    "pointerUp",     "resize",         "backgrounded", "foregrounded",
+constexpr std::array<const char *, 22> event_type_names = {
+    "actionPressed", "actionReleased", "pointerDown",  "pointerMove", "pointerUp",
+    "resize",        "backgrounded",   "foregrounded", "uiPress",     "uiRelease",
+    "uiClick",       "uiEnter",        "uiLeave",      "uiDragStart", "uiDrag",
+    "uiDragEnd",     "uiOutside",      "uiFocus",      "uiBlur",      "uiNav",
+    "uiConfirm",     "uiCancel",
+};
+
+constexpr std::array<const char *, 4> direction_names = {"up", "down", "left", "right"};
+
+constexpr std::string_view ui_context = "ui";
+constexpr input::Binding ui_bindings[] = {
+    {"ui.up", input::InputSource::Key, SDL_SCANCODE_UP, ui_context},
+    {"ui.up", input::InputSource::GamepadButton, SDL_GAMEPAD_BUTTON_DPAD_UP, ui_context},
+    {"ui.up", input::InputSource::GamepadAxisNegative, SDL_GAMEPAD_AXIS_LEFTY, ui_context},
+    {"ui.down", input::InputSource::Key, SDL_SCANCODE_DOWN, ui_context},
+    {"ui.down", input::InputSource::GamepadButton, SDL_GAMEPAD_BUTTON_DPAD_DOWN, ui_context},
+    {"ui.down", input::InputSource::GamepadAxisPositive, SDL_GAMEPAD_AXIS_LEFTY, ui_context},
+    {"ui.left", input::InputSource::Key, SDL_SCANCODE_LEFT, ui_context},
+    {"ui.left", input::InputSource::GamepadButton, SDL_GAMEPAD_BUTTON_DPAD_LEFT, ui_context},
+    {"ui.left", input::InputSource::GamepadAxisNegative, SDL_GAMEPAD_AXIS_LEFTX, ui_context},
+    {"ui.right", input::InputSource::Key, SDL_SCANCODE_RIGHT, ui_context},
+    {"ui.right", input::InputSource::GamepadButton, SDL_GAMEPAD_BUTTON_DPAD_RIGHT, ui_context},
+    {"ui.right", input::InputSource::GamepadAxisPositive, SDL_GAMEPAD_AXIS_LEFTX, ui_context},
+    {"ui.confirm", input::InputSource::Key, SDL_SCANCODE_RETURN, ui_context},
+    {"ui.confirm", input::InputSource::Key, SDL_SCANCODE_KP_ENTER, ui_context},
+    {"ui.confirm", input::InputSource::Key, SDL_SCANCODE_SPACE, ui_context},
+    {"ui.confirm", input::InputSource::GamepadButton, SDL_GAMEPAD_BUTTON_SOUTH, ui_context},
+    {"ui.cancel", input::InputSource::Key, SDL_SCANCODE_ESCAPE, ui_context},
+    {"ui.cancel", input::InputSource::GamepadButton, SDL_GAMEPAD_BUTTON_EAST, ui_context},
 };
 
 std::optional<std::string> read_file(const std::string &path) {
@@ -65,6 +94,20 @@ void set_integer(lua_State *state, const char *field, lua_Integer value) {
     lua_setfield(state, -2, field);
 }
 
+void set_pointer(lua_State *state, const QueuedEvent &event) {
+    set_integer(state, "id", event.pointer_id);
+    lua_pushboolean(state, event.touch ? 1 : 0);
+    lua_setfield(state, -2, "touch");
+    set_number(state, "x", event.screen.x);
+    set_number(state, "y", event.screen.y);
+    set_number(state, "worldX", event.world.x);
+    set_number(state, "worldY", event.world.y);
+}
+
+void set_node(lua_State *state, view::NodeHandle node) {
+    set_integer(state, "node", pack_handle(HandleKind::Node, node.value()));
+}
+
 // Writes one queued event into the table on the stack top. Tables are reused from frame to frame,
 // so only the fields of the event's type are current.
 void fill_event(lua_State *state, const RuntimeState &impl, const QueuedEvent &event) {
@@ -83,13 +126,30 @@ void fill_event(lua_State *state, const RuntimeState &impl, const QueuedEvent &e
     case EventType::PointerDown:
     case EventType::PointerMove:
     case EventType::PointerUp:
-        set_integer(state, "id", event.pointer_id);
-        lua_pushboolean(state, event.touch ? 1 : 0);
-        lua_setfield(state, -2, "touch");
-        set_number(state, "x", event.screen.x);
-        set_number(state, "y", event.screen.y);
-        set_number(state, "worldX", event.world.x);
-        set_number(state, "worldY", event.world.y);
+        set_pointer(state, event);
+        break;
+    case EventType::UiPress:
+    case EventType::UiRelease:
+    case EventType::UiClick:
+    case EventType::UiEnter:
+    case EventType::UiLeave:
+    case EventType::UiDragStart:
+    case EventType::UiDrag:
+    case EventType::UiDragEnd:
+    case EventType::UiOutside:
+        set_node(state, event.node);
+        set_pointer(state, event);
+        break;
+    case EventType::UiNavigate:
+        lua_pushstring(state, direction_names[static_cast<std::size_t>(event.direction)]);
+        lua_setfield(state, -2, "direction");
+        set_node(state, event.node);
+        break;
+    case EventType::UiFocus:
+    case EventType::UiBlur:
+    case EventType::UiConfirm:
+    case EventType::UiCancel:
+        set_node(state, event.node);
         break;
     case EventType::Resize: {
         const auto values = metric_values(impl.tree);
@@ -175,6 +235,46 @@ void queue_metrics_change(RuntimeState &impl) {
     QueuedEvent event;
     event.type = EventType::Resize;
     impl.events.push_back(event);
+}
+
+void set_pointer_position(const RuntimeState &impl, QueuedEvent &event, view::Vec2 pixel) {
+    event.screen = impl.tree.window_to_view(view::ViewRoot::Screen, pixel);
+    event.world = impl.tree.window_to_view(view::ViewRoot::World, pixel);
+}
+
+bool is_ui_event(const QueuedEvent &event) { return event.type >= EventType::UiPress; }
+
+// Moves what the router reported since the last call into the script's queue.
+void queue_ui_events(RuntimeState &impl) {
+    for (const view::UiEvent &routed : impl.ui.events()) {
+        QueuedEvent event;
+        event.type = static_cast<EventType>(static_cast<std::uint8_t>(EventType::UiPress) +
+                                            static_cast<std::uint8_t>(routed.type));
+        event.node = routed.node;
+        event.pointer_id = routed.pointer_id;
+        event.touch = routed.is_touch;
+        event.direction = routed.direction;
+        set_pointer_position(impl, event, routed.pixel);
+        impl.events.push_back(event);
+    }
+    impl.ui.clear_events();
+}
+
+// Hands an action of the `ui` context to the router; false for any other action.
+bool route_ui_action(RuntimeState &impl, input::ActionId action, bool pressed) {
+    const auto found = std::find(impl.ui_actions.begin(), impl.ui_actions.end(), action);
+    if (found == impl.ui_actions.end()) {
+        return false;
+    }
+    const auto index = static_cast<std::size_t>(found - impl.ui_actions.begin());
+    if (index < direction_names.size()) {
+        impl.ui.navigate(static_cast<view::UiDirection>(index), pressed);
+    } else if (pressed && ui_action_names[index] == "ui.confirm") {
+        impl.ui.confirm();
+    } else if (pressed) {
+        impl.ui.cancel();
+    }
+    return true;
 }
 
 } // namespace
@@ -286,6 +386,7 @@ void GameRuntime::continue_from(GameRuntime &previous) {
         impl.clock.resume(PauseReason::Menu);
     }
     impl.backgrounded = old.backgrounded;
+    std::erase_if(old.events, is_ui_event); // they name the old tree's nodes
     impl.events.insert(impl.events.begin(), old.events.begin(), old.events.end());
     old.events.clear();
 }
@@ -301,6 +402,9 @@ input::ActionMap GameRuntime::action_map() const {
     for (const GameSetup::Binding &binding : impl_->setup.bindings) {
         map.bind({binding.action, binding.source, binding.code});
     }
+    for (const input::Binding &binding : ui_bindings) {
+        map.bind(binding);
+    }
     return map;
 }
 
@@ -310,10 +414,20 @@ void GameRuntime::set_action_map(const input::ActionMap &map) {
         impl_->action_names.emplace_back(map.name(static_cast<input::ActionId>(id)));
     }
     impl_->held_actions.assign(map.action_count(), false);
+    for (std::size_t index = 0; index < ui_action_names.size(); ++index) {
+        impl_->ui_actions[index] = map.find(ui_action_names[index]);
+    }
+}
+
+bool GameRuntime::claims_pointer(input::PointerPosition position) {
+    return impl_->ui.claims({position.x, position.y});
 }
 
 void GameRuntime::queue_input(const input::InputFrame &frame) {
     queue_metrics_change(*impl_);
+    impl_->ui.set_focus_visible(!frame.pointer_used_last());
+    impl_->ui.refresh();
+    queue_ui_events(*impl_);
     for (std::size_t id = 0; id < impl_->held_actions.size(); ++id) {
         impl_->held_actions[id] = frame.held(static_cast<input::ActionId>(id));
     }
@@ -322,6 +436,11 @@ void GameRuntime::queue_input(const input::InputFrame &frame) {
         QueuedEvent event;
         if (input_event.kind == input::InputEvent::Kind::ActionPressed ||
             input_event.kind == input::InputEvent::Kind::ActionReleased) {
+            if (route_ui_action(*impl_, input_event.action,
+                                input_event.kind == input::InputEvent::Kind::ActionPressed)) {
+                queue_ui_events(*impl_);
+                continue;
+            }
             event.type = input_event.kind == input::InputEvent::Kind::ActionPressed
                              ? EventType::ActionPressed
                              : EventType::ActionReleased;
@@ -329,18 +448,27 @@ void GameRuntime::queue_input(const input::InputFrame &frame) {
         } else if (input_event.kind == input::InputEvent::Kind::Pointer &&
                    input_event.pointer < pointers.size()) {
             const input::PointerEvent &pointer = pointers[input_event.pointer];
+            const bool routed = impl_->ui.pointer(pointer);
+            queue_ui_events(*impl_);
+            if (routed) {
+                continue;
+            }
             constexpr std::array<EventType, 3> pointer_types = {
                 EventType::PointerDown, EventType::PointerMove, EventType::PointerUp};
             event.type = pointer_types[static_cast<std::size_t>(pointer.kind)];
             event.pointer_id = pointer.id;
             event.touch = pointer.is_touch;
-            view::Vec2 pixel = {pointer.position.x, pointer.position.y};
-            event.screen = impl_->tree.window_to_view(view::ViewRoot::Screen, pixel);
-            event.world = impl_->tree.window_to_view(view::ViewRoot::World, pixel);
+            set_pointer_position(*impl_, event, {pointer.position.x, pointer.position.y});
         } else {
             continue;
         }
         impl_->events.push_back(event);
+    }
+    // a direction whose context was switched off lets go without a released event
+    for (std::size_t index = 0; index < direction_names.size(); ++index) {
+        if (!frame.held(impl_->ui_actions[index])) {
+            impl_->ui.navigate(static_cast<view::UiDirection>(index), false);
+        }
     }
 }
 
@@ -371,6 +499,8 @@ FrameReport GameRuntime::frame(std::uint64_t real_delta_ns) {
     impl.batch_alpha = real_time ? step.alpha : 0.0;
     impl.batch_delta = static_cast<double>(real_delta_ns) / nanoseconds_per_second;
     impl.tweens.update(impl.tree, static_cast<float>(impl.batch_delta));
+    impl.ui.update(static_cast<float>(impl.batch_delta));
+    queue_ui_events(impl);
     if (impl.frame_ref != LUA_NOREF) {
         lua_State *state = script::ScriptHostAccess::state(impl.script);
         lua_pushcfunction(state, frame_entry);

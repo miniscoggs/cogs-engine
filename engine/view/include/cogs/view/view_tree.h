@@ -144,6 +144,12 @@ class ViewTree {
     bool set_tint(NodeHandle node, Color tint);
     bool clear_drawable(NodeHandle node);
 
+    // What the UI router may do with a node, all off at first.
+    bool set_interactive(NodeHandle node, bool interactive); // takes pointers
+    bool set_focusable(NodeHandle node, bool focusable);
+    bool set_inert(NodeHandle node, bool inert); // keeps pointers and focus off its subtree
+    bool set_scope(NodeHandle node, bool scope); // see top_scope()
+
     std::optional<Transform> local_transform(NodeHandle node) const;
     std::optional<Vec2> node_size(NodeHandle node) const; // nullopt for a node without one too
     std::optional<float> opacity(NodeHandle node) const;  // the node's own, not multiplied down
@@ -173,6 +179,24 @@ class ViewTree {
     render::Camera2D camera(ViewRoot which) const;
     // A window pixel, eg a pointer, in a root's coordinates.
     Vec2 window_to_view(ViewRoot which, Vec2 pixel) const;
+
+    // The scope node drawn last, visible and not inert, which confines pointers and focus to its
+    // subtree, eg an open modal; null when there is none.
+    NodeHandle top_scope();
+    // The interactive node with a size drawn last under a window pixel, in the subtree of
+    // `within` or, when that is null, in both roots; null when there is none.
+    NodeHandle hit_test(NodeHandle within, Vec2 pixel);
+    // Whether a window pixel is in the node's box. A node without a size covers everything.
+    bool covers(NodeHandle node, Vec2 pixel);
+    // Whether the node is alive, focusable, visible, not inert and in the subtree of `within`,
+    // null being both roots.
+    bool can_focus(NodeHandle within, NodeHandle node) const;
+    struct FocusBox {
+        NodeHandle node;
+        Rect bounds; // window pixels, around the box however it is rotated
+    };
+    // The nodes can_focus() allows that have a size, in tree order.
+    std::vector<FocusBox> focus_boxes(NodeHandle within);
 
     // Appends the root's visible drawables as sprites in draw order, their layers renumbered
     // from `first_layer` so the batch keeps that order. A texture that is not Ready draws the
@@ -204,6 +228,10 @@ class ViewTree {
         std::uint64_t computed_pass = 0; // the update() pass that last recomputed `world`
         std::int32_t layer = 0;
         bool visible = true;
+        bool interactive = false;
+        bool focusable = false;
+        bool inert = false;
+        bool scope = false;
         bool dirty = true; // `local`, `size` or `opacity` changed since `world` was computed
         DrawableKind drawable = DrawableKind::None;
         SpriteDrawable sprite;
@@ -225,6 +253,11 @@ class ViewTree {
     // Visits `top` and its subtree in tree order; `visit(handle, node)` returns whether to visit
     // the node's children. Iterative, so depth is not limited by the stack.
     template <class Visit> void walk(NodeHandle top, Visit visit);
+    // Calls `visit(node handle, node, root)` for the visible nodes outside inert subtrees, in
+    // `within` or, when it is null, in the world and then the screen.
+    template <class Visit> void walk_reachable(NodeHandle within, Visit visit);
+    ViewRoot root_of(NodeHandle node) const;
+    static bool box_contains(const Node &node, Vec2 point); // in the node's root's coordinates
     // The colour set_tint() sets, const when the node is.
     template <class AnyNode> static auto &drawable_tint(AnyNode &node);
     // Whether what the node draws in `which` snaps to whole pixels.

@@ -3,11 +3,13 @@
 // Private to engine/game: the state behind a GameRuntime, shared by the runtime and its natives.
 
 #include "cogs/game/game_runtime.h"
+#include "cogs/view/ui_router.h"
 
 #include <array>
 #include <cstdint>
 #include <optional>
 #include <string>
+#include <string_view>
 #include <unordered_set>
 #include <vector>
 
@@ -40,6 +42,21 @@ enum class EventType : std::uint8_t {
     Resize,
     Backgrounded,
     Foregrounded,
+    // in view::UiEventType's order
+    UiPress,
+    UiRelease,
+    UiClick,
+    UiEnter,
+    UiLeave,
+    UiDragStart,
+    UiDrag,
+    UiDragEnd,
+    UiOutside,
+    UiFocus,
+    UiBlur,
+    UiNavigate,
+    UiConfirm,
+    UiCancel,
 };
 
 struct QueuedEvent {
@@ -49,6 +66,15 @@ struct QueuedEvent {
     bool touch = false;
     view::Vec2 screen; // pointer in screen-root coordinates
     view::Vec2 world;  // pointer in world coordinates
+    view::NodeHandle node; // for the Ui types; null when nothing holds the focus
+    view::UiDirection direction = view::UiDirection::Up; // for UiNavigate
+};
+
+// The actions of the engine's `ui` context, in view::UiDirection's order and then the other two.
+// They reach a script as Ui events, never as actions, and only the engine binds them.
+inline constexpr std::string_view ui_action_prefix = "ui.";
+inline constexpr std::array<std::string_view, 6> ui_action_names = {
+    "ui.up", "ui.down", "ui.left", "ui.right", "ui.confirm", "ui.cancel",
 };
 
 // What a resize event and view_metrics carry, in the order view_metrics returns them.
@@ -70,6 +96,7 @@ struct RuntimeState {
     GameRuntimeOptions options;
     script::ScriptHost script;
     view::ViewTree tree;
+    view::UiRouter ui{tree};
     view::Tweens tweens;
     GameClock clock;
     GameSetup setup;
@@ -77,6 +104,7 @@ struct RuntimeState {
 
     std::vector<std::string> action_names; // by ActionId, from set_action_map()
     std::vector<bool> held_actions;        // by ActionId, from the last queue_input()
+    std::array<input::ActionId, ui_action_names.size()> ui_actions{}; // in ui_action_names' order
     std::vector<QueuedEvent> events;       // for the next frame()
     view::DisplayMetrics announced_metrics; // what the script was last told, or loaded with
     bool backgrounded = false;

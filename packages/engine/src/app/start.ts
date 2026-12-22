@@ -156,11 +156,11 @@ class AppGame<State, Action extends GameAction, Event, Observation, Player> {
         const inputHook = this.config.input;
         for (let index = 0; index < batch.eventCount; index++) {
             const event = batch.events[index];
-            if (event === undefined) {
+            if (event === undefined || !isAppInput(event)) {
                 continue;
             }
             if (inputHook !== undefined) {
-                cogs_native.guard("input", inputHook, this, event as AppInputEvent);
+                cogs_native.guard("input", inputHook, this, event);
             }
             this.scenes?.input(event);
         }
@@ -197,6 +197,15 @@ class AppGame<State, Action extends GameAction, Event, Observation, Player> {
             this.scenes?.gameEvent(event.event);
         }
     }
+}
+
+/**
+ * Returns whether an event is for the game's input hooks; a ui event is for the node it names.
+ *
+ * @param event - The event, from the frame batch.
+ */
+function isAppInput(event: cogs_native.FrameEvent): event is cogs_native.FrameEvent & AppInputEvent {
+    return !event.type.startsWith("ui");
 }
 
 /**

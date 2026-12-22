@@ -6,10 +6,12 @@
 #include <array>
 #include <cstddef>
 #include <cstdint>
+#include <functional>
 #include <memory>
 #include <span>
 #include <string>
 #include <string_view>
+#include <utility>
 #include <vector>
 
 namespace cogs::input {
@@ -106,6 +108,9 @@ struct PointerPosition {
     float y = 0.0f;
 };
 
+// Whether a pointer that went down at `start` has moved far enough to be dragging.
+bool past_drag_threshold(PointerPosition start, PointerPosition position);
+
 inline constexpr std::uint32_t mouse_pointer_id = 0; // touches count up from 1
 
 struct PointerEvent {
@@ -113,6 +118,7 @@ struct PointerEvent {
     PointerKind kind = PointerKind::Move;
     PointerPosition position;
     bool is_touch = false;
+    bool cancelled = false; // an Up the system forced, eg its own gesture took the finger
 };
 
 // What the player used last; a pen counts as a touch.
@@ -148,6 +154,8 @@ class InputFrame {
     // Everything in arrival order. A merged pointer move keeps the place of the first move it
     // absorbed.
     std::span<const InputEvent> events() const { return events_; }
+    // Whether the player last used a pointer rather than a key or a controller.
+    bool pointer_used_last() const { return pointer_used_last_; }
 
     // Keeps held states and drops edges and events, so a second tick does not see them.
     void clear_edges();
@@ -158,6 +166,7 @@ class InputFrame {
     std::vector<ActionState> actions_;
     std::vector<PointerEvent> pointer_events_;
     std::vector<InputEvent> events_;
+    bool pointer_used_last_ = true;
 };
 
 // Which presses a capture takes; the other device's keep working, eg to press Cancel.
@@ -193,6 +202,12 @@ class Input {
     // touches normalised to the window
     void set_pointer_space(float width_pixels, float height_pixels, float pixel_density);
 
+    // Asked at every mouse button and finger press whether something over the game, eg a button of
+    // its UI, takes it. A press taken drives no action until it is let go; its pointer events
+    // still arrive.
+    using PointerClaim = std::function<bool(PointerPosition)>;
+    void set_pointer_claim(PointerClaim claim) { pointer_claim_ = std::move(claim); }
+
     void handle_event(const SDL_Event &event);
     // Moves everything since the last call into `frame`, reusing its storage.
     void end_frame(InputFrame &frame);
@@ -208,6 +223,7 @@ class Input {
         SDL_FingerID finger = 0;
         std::uint32_t id = 0;
         PointerState state;
+        bool claimed = false; // see set_pointer_claim()
     };
 
     struct GamepadCloser {
@@ -228,7 +244,8 @@ class Input {
     void update_bindings_active();
     bool action_down(ActionId action) const;
     void update_actions();
-    void use_device(InputDevice device);
+    void use_device(InputDevice device, bool pointer);
+    bool claims(PointerPosition position) const;
     void capture_press(const BindingSource &source);
     Pad *find_pad(SDL_JoystickID id);
     const Pad *find_pad(SDL_JoystickID id) const;
@@ -238,7 +255,7 @@ class Input {
     void pad_axis(SDL_JoystickID id, std::uint32_t axis, float value);
     bool source_down(const ActionMap::Entry &binding) const;
     void pointer_event(std::uint32_t id, PointerKind kind, PointerPosition position, bool is_touch,
-                       PointerState &state);
+                       PointerState &state, bool cancelled = false);
     Touch *find_touch(SDL_TouchID touch, SDL_FingerID finger);
     std::uint32_t free_touch_id() const;
 
@@ -248,6 +265,8 @@ class Input {
     InputFrame pending_;
     std::array<bool, SDL_SCANCODE_COUNT> keys_{};
     std::uint32_t mouse_buttons_ = 0; // bit n-1 for button n
+    std::uint32_t claimed_mouse_buttons_ = 0; // those whose press set_pointer_claim()'s took
+    PointerClaim pointer_claim_;
     PointerState mouse_;
     PointerPosition mouse_position_;
     std::vector<Touch> touches_;

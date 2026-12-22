@@ -13,7 +13,7 @@ add_executable(cogs_tests main.cpp assets/assets_test.cpp assets/vfs_test.cpp au
     core/version_test.cpp game/game_runtime_test.cpp input/binding_names_test.cpp
     input/gamepad_test.cpp input/input_test.cpp render/sprite_batch_test.cpp
     render/text_layout_test.cpp script/script_host_test.cpp script/source_map_test.cpp
-    view/tweens_test.cpp view/view_tree_test.cpp)
+    view/tweens_test.cpp view/ui_router_test.cpp view/view_tree_test.cpp)
 if(NOT EMSCRIPTEN)
     # plays through SDL's dummy driver, which needs a thread; Node has neither that nor a browser's
     # audio, so web runs only the decode tests

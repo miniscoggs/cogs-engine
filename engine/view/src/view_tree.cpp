@@ -236,6 +236,38 @@ bool ViewTree::set_layer(NodeHandle node, std::int32_t layer) {
     return found != nullptr;
 }
 
+bool ViewTree::set_interactive(NodeHandle node, bool interactive) {
+    Node *found = nodes_.get(node);
+    if (found != nullptr) {
+        found->interactive = interactive;
+    }
+    return found != nullptr;
+}
+
+bool ViewTree::set_focusable(NodeHandle node, bool focusable) {
+    Node *found = nodes_.get(node);
+    if (found != nullptr) {
+        found->focusable = focusable;
+    }
+    return found != nullptr;
+}
+
+bool ViewTree::set_inert(NodeHandle node, bool inert) {
+    Node *found = nodes_.get(node);
+    if (found != nullptr) {
+        found->inert = inert;
+    }
+    return found != nullptr;
+}
+
+bool ViewTree::set_scope(NodeHandle node, bool scope) {
+    Node *found = nodes_.get(node);
+    if (found != nullptr) {
+        found->scope = scope;
+    }
+    return found != nullptr;
+}
+
 bool ViewTree::set_sprite(NodeHandle node, const SpriteDrawable &sprite) {
     Node *found = nodes_.get(node);
     if (found != nullptr) {
@@ -422,6 +454,126 @@ render::Camera2D ViewTree::camera(ViewRoot which) const {
 
 Vec2 ViewTree::window_to_view(ViewRoot which, Vec2 pixel) const {
     return camera(which).screen_to_world(pixel);
+}
+
+ViewRoot ViewTree::root_of(NodeHandle node) const {
+    NodeHandle top = node;
+    for (NodeHandle above = node; !above.is_null(); above = nodes_.get(above)->parent) {
+        top = above;
+    }
+    return top == root(ViewRoot::World) ? ViewRoot::World : ViewRoot::Screen;
+}
+
+template <class Visit> void ViewTree::walk_reachable(NodeHandle within, Visit visit) {
+    const auto walk_from = [&](NodeHandle top, ViewRoot which) {
+        walk(top, [&](NodeHandle handle, Node &node) {
+            if (!node.visible || node.inert) {
+                return false;
+            }
+            visit(handle, node, which);
+            return true;
+        });
+    };
+    if (!within.is_null()) {
+        walk_from(within, root_of(within));
+        return;
+    }
+    walk_from(root(ViewRoot::World), ViewRoot::World);
+    walk_from(root(ViewRoot::Screen), ViewRoot::Screen);
+}
+
+NodeHandle ViewTree::top_scope() {
+    NodeHandle top;
+    ViewRoot top_root = ViewRoot::World;
+    std::int32_t top_layer = 0;
+    walk_reachable({}, [&](NodeHandle handle, const Node &node, ViewRoot which) {
+        // ties go to the later node, as in drawing
+        if (node.scope && (top.is_null() || which != top_root || node.layer >= top_layer)) {
+            top = handle;
+            top_root = which;
+            top_layer = node.layer;
+        }
+    });
+    return top;
+}
+
+bool ViewTree::box_contains(const Node &node, Vec2 point) {
+    const Transform &world = node.world;
+    if (!node.size || world.scale.x == 0.0f || world.scale.y == 0.0f) {
+        return false;
+    }
+    const Vec2 local = rotated({point.x - world.position.x, point.y - world.position.y},
+                               node.world_cosine, -node.world_sine);
+    const Vec2 inside = {local.x / world.scale.x, local.y / world.scale.y};
+    return inside.x >= 0.0f && inside.y >= 0.0f && inside.x < node.size->x &&
+           inside.y < node.size->y;
+}
+
+NodeHandle ViewTree::hit_test(NodeHandle within, Vec2 pixel) {
+    update();
+    const Vec2 points[] = {window_to_view(ViewRoot::World, pixel),
+                           window_to_view(ViewRoot::Screen, pixel)};
+    NodeHandle hit;
+    ViewRoot hit_root = ViewRoot::World;
+    std::int32_t hit_layer = 0;
+    walk_reachable(within, [&](NodeHandle handle, const Node &node, ViewRoot which) {
+        if (node.interactive && (hit.is_null() || which != hit_root || node.layer >= hit_layer) &&
+            box_contains(node, points[static_cast<std::size_t>(which)])) {
+            hit = handle;
+            hit_root = which;
+            hit_layer = node.layer;
+        }
+    });
+    return hit;
+}
+
+bool ViewTree::covers(NodeHandle node, Vec2 pixel) {
+    const Node *found = nodes_.get(node);
+    if (found == nullptr) {
+        return false;
+    }
+    update();
+    return !found->size || box_contains(*found, window_to_view(root_of(node), pixel));
+}
+
+bool ViewTree::can_focus(NodeHandle within, NodeHandle node) const {
+    if (!nodes_.contains(node) || !nodes_.get(node)->focusable) {
+        return false;
+    }
+    bool inside = within.is_null();
+    for (NodeHandle above = node; !above.is_null(); above = nodes_.get(above)->parent) {
+        const Node &ancestor = *nodes_.get(above);
+        if (!ancestor.visible || ancestor.inert) {
+            return false;
+        }
+        inside = inside || above == within;
+    }
+    return inside;
+}
+
+std::vector<ViewTree::FocusBox> ViewTree::focus_boxes(NodeHandle within) {
+    update();
+    std::vector<FocusBox> boxes;
+    const render::Camera2D cameras[] = {camera(ViewRoot::World), camera(ViewRoot::Screen)};
+    walk_reachable(within, [&](NodeHandle handle, const Node &node, ViewRoot which) {
+        if (!node.focusable || !node.size) {
+            return;
+        }
+        const Transform &world = node.world;
+        const Vec2 size = {node.size->x * world.scale.x, node.size->y * world.scale.y};
+        Vec2 low;
+        Vec2 high;
+        for (int corner = 0; corner < 4; ++corner) {
+            const Vec2 local = {corner % 2 == 0 ? 0.0f : size.x, corner < 2 ? 0.0f : size.y};
+            const Vec2 offset = rotated(local, node.world_cosine, node.world_sine);
+            const Vec2 pixel = cameras[static_cast<std::size_t>(which)].world_to_screen(
+                {world.position.x + offset.x, world.position.y + offset.y});
+            low = corner == 0 ? pixel : Vec2{std::min(low.x, pixel.x), std::min(low.y, pixel.y)};
+            high = corner == 0 ? pixel : Vec2{std::max(high.x, pixel.x), std::max(high.y, pixel.y)};
+        }
+        boxes.push_back({handle, {low, {high.x - low.x, high.y - low.y}}});
+    });
+    return boxes;
 }
 
 bool ViewTree::snaps(const Node &node, ViewRoot which) {

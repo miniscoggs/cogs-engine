@@ -120,6 +120,103 @@ SDL_Event mouse_button_event(std::uint8_t button, bool down, float x, float y) {
     return event;
 }
 
+SDL_Event mouse_motion_event(float x, float y) {
+    SDL_Event event{};
+    event.type = SDL_EVENT_MOUSE_MOTION;
+    event.motion.x = x;
+    event.motion.y = y;
+    return event;
+}
+
+// A script on the raw natives: a focusable, interactive button at 10,10 of 20x20 dp, and every
+// event it is sent as a line of text.
+constexpr std::string_view ui_script = R"lua(
+local native = cogs_native
+local lines = {}
+native.app_configure("ui", 1280, 720, 0)
+native.input_bind("fire", "mouse:left")
+native.input_bind("alternate", "mouse:right")
+native.input_bind("tap", "touch")
+native.input_bind("pull", "drag")
+native.input_bind("accept", "Space")
+local button = native.node_create(native.node_root("screen"))
+native.node_set_position(button, 10, 10)
+native.node_set_size(button, 20, 20)
+native.node_set_interactive(button, true)
+native.node_set_focusable(button, true)
+native.app_start(function(batch)
+    for index = 1, batch.eventCount do
+        local event = batch.events[index]
+        local line = event.type
+        if line:sub(1, 6) == "action" then
+            line = line .. " " .. event.action
+        elseif line:sub(1, 2) == "ui" then
+            line = line .. (event.node == button and " button" or " " .. event.node)
+        end
+        if line:sub(1, 5) == "uiNav" then
+            line = line .. " " .. event.direction
+        elseif line:sub(1, 7) == "uiPress" or line:sub(1, 7) == "pointer" then
+            line = string.format("%s %d %d,%d", line, event.id, event.x // 1, event.y // 1)
+        end
+        lines[#lines + 1] = line
+    end
+end, function() return "" end)
+return {
+    take = function()
+        local text = table.concat(lines, "\n")
+        lines = {}
+        return text
+    end,
+    focus = function() return native.ui_focus(button) end,
+    focusState = function()
+        local where = native.ui_focused() == button and "button" or tostring(native.ui_focused())
+        return where .. " " .. tostring(native.ui_focus_visible())
+    end,
+    unfocus = function() return native.ui_focus(0) end,
+    move = function(direction) return native.ui_move_focus(direction) end,
+    inert = function(on) native.node_set_inert(button, on) end,
+    scope = function(on) native.node_set_scope(button, on) end,
+    destroy = function() native.node_destroy(button) end,
+}
+)lua";
+
+// A runtime on ui_script with the input that feeds it, joined as ScriptedApp joins them.
+struct UiFixture {
+    cogs::assets::Vfs vfs;
+    CpuTextureLoader loader;
+    cogs::assets::Assets assets{vfs, loader, {0}};
+    cogs::audio::Audio audio;
+    GameRuntime runtime{assets, audio};
+    cogs::input::Input input;
+
+    UiFixture() {
+        REQUIRE(runtime.load(ui_script, "ui.lua"));
+        input.set_action_map(runtime.action_map());
+        runtime.set_action_map(input.action_map());
+        input.set_pointer_space(1280.0f, 720.0f, 1.0f);
+        input.set_pointer_claim([this](cogs::input::PointerPosition position) {
+            return runtime.claims_pointer(position);
+        });
+    }
+
+    ScriptValue call(std::string_view function, std::vector<ScriptValue> arguments = {}) {
+        ScriptResult result = runtime.script().call(function, arguments);
+        REQUIRE(result.ok());
+        return result.value;
+    }
+    // runs a frame on the events and returns what the script was sent
+    std::string frame(const std::vector<SDL_Event> &events = {}, std::uint64_t delta_ns = 0) {
+        for (const SDL_Event &event : events) {
+            input.handle_event(event);
+        }
+        cogs::input::InputFrame batch;
+        input.end_frame(batch);
+        runtime.queue_input(batch);
+        runtime.frame(delta_ns);
+        return std::get<std::string>(call("take"));
+    }
+};
+
 bool contains(const std::string &text, std::string_view part) {
     return text.find(part) != std::string::npos;
 }
@@ -348,4 +445,86 @@ TEST_CASE("the script reports its scene stack for the exit summary") {
     CHECK(fixture.runtime.scene_stack().empty());
     fixture.call("reportScenes");
     CHECK(fixture.runtime.scene_stack() == std::vector<std::string>{"title", "play \"one\""});
+}
+
+TEST_CASE("a press the UI takes drives no action and is no pointer event") {
+    UiFixture fixture;
+    CHECK(fixture.frame({mouse_button_event(SDL_BUTTON_LEFT, true, 15, 15),
+                         mouse_motion_event(25, 15), mouse_motion_event(200, 200)}) ==
+          "uiEnter button\nuiPress button 0 15,15\nuiLeave button\nuiDragStart button");
+    CHECK(fixture.frame({mouse_button_event(SDL_BUTTON_LEFT, false, 200, 200)}) ==
+          "uiDragEnd button\nuiRelease button");
+    CHECK(fixture.frame({mouse_button_event(SDL_BUTTON_RIGHT, true, 15, 15),
+                         mouse_button_event(SDL_BUTTON_RIGHT, false, 15, 15)}).empty());
+
+    SDL_Event finger{};
+    finger.type = SDL_EVENT_FINGER_DOWN;
+    finger.tfinger.touchID = 7;
+    finger.tfinger.fingerID = 1;
+    finger.tfinger.x = 15.0f / 1280.0f;
+    finger.tfinger.y = 15.0f / 720.0f;
+    CHECK(fixture.frame({finger}) == "uiPress button 1 15,15");
+    finger.type = SDL_EVENT_FINGER_UP;
+    CHECK(fixture.frame({finger}) == "uiRelease button\nuiClick button");
+}
+
+TEST_CASE("a press the UI does not take reaches the script as it did without one") {
+    UiFixture fixture;
+    CHECK(fixture.frame({mouse_button_event(SDL_BUTTON_LEFT, true, 200, 200),
+                         mouse_motion_event(15, 15)}) ==
+          "pointerDown 0 200,200\nactionPressed pointer_press\nactionPressed fire\n"
+          "pointerMove 0 15,15\nactionPressed pointer_drag\nactionPressed pull");
+    CHECK(contains(fixture.frame({mouse_button_event(SDL_BUTTON_LEFT, false, 200, 200)}),
+                   "actionReleased fire"));
+}
+
+TEST_CASE("the ui actions become events for the focused node while their context is active") {
+    UiFixture fixture;
+    CHECK(fixture.frame({key_event(SDL_SCANCODE_DOWN, true)}).empty());
+    fixture.input.handle_event(key_event(SDL_SCANCODE_DOWN, false));
+    const std::string_view contexts[] = {"ui"};
+    fixture.input.set_active_contexts(contexts);
+    CHECK(std::get<bool>(fixture.call("focus")));
+    CHECK(fixture.frame({key_event(SDL_SCANCODE_DOWN, true)}) ==
+          "uiFocus button\nuiNav button down");
+    CHECK(std::get<std::string>(fixture.call("focusState")) == "button true");
+    CHECK(fixture.frame({}, 410'000'000) == "uiNav button down");
+    fixture.input.set_active_contexts({}); // lets the key go without an event
+    CHECK(fixture.frame({}, 410'000'000).empty());
+    fixture.input.handle_event(key_event(SDL_SCANCODE_DOWN, false));
+    fixture.input.set_active_contexts(contexts);
+    // Space is also the game's own action, in the context that is always active
+    CHECK(fixture.frame({key_event(SDL_SCANCODE_SPACE, true)}) ==
+          "actionPressed confirm\nactionPressed accept\nuiConfirm button");
+    CHECK(fixture.frame({key_event(SDL_SCANCODE_ESCAPE, true)}) ==
+          "actionPressed quit\nuiCancel button");
+    fixture.frame({mouse_motion_event(300, 300)});
+    CHECK(std::get<std::string>(fixture.call("focusState")) == "button false");
+}
+
+TEST_CASE("a script moves the focus and hears of it on the next frame") {
+    UiFixture fixture;
+    CHECK(std::get<bool>(fixture.call("move", {std::string("down")})));
+    CHECK_FALSE(std::get<bool>(fixture.call("move", {std::string("down")})));
+    CHECK(std::get<bool>(fixture.call("unfocus")));
+    CHECK(fixture.frame() == "uiFocus button\nuiBlur button");
+    fixture.call("focus");
+    fixture.call("inert", {true});
+    CHECK(fixture.frame() == "uiFocus button\nuiBlur button");
+    fixture.call("inert", {false});
+    fixture.call("scope", {true});
+    CHECK(fixture.frame({mouse_button_event(SDL_BUTTON_LEFT, true, 200, 200)}) ==
+          "uiOutside button");
+    fixture.call("focus");
+    fixture.frame();
+    fixture.call("destroy");
+    CHECK(fixture.frame().empty());
+    CHECK(std::get<std::string>(fixture.call("focusState")) == "0 false");
+}
+
+TEST_CASE("a game cannot bind the engine's ui actions") {
+    UiFixture fixture;
+    LogCapture log;
+    CHECK_FALSE(fixture.runtime.load("cogs_native.input_bind('ui.up', 'W')", "bind.lua"));
+    CHECK(log.count("names the engine's own actions") >= 1);
 }

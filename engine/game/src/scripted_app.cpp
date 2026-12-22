@@ -70,7 +70,11 @@ std::string json_string(std::string_view text) {
 
 ScriptedApp::ScriptedApp(ScriptedAppConfig config)
     : App(scripted_config(bundle_name(config.bundle_path))), app_config_(std::move(config)),
-      name_(bundle_name(app_config_.bundle_path)) {}
+      name_(bundle_name(app_config_.bundle_path)) {
+    input_source().set_pointer_claim([this](input::PointerPosition position) {
+        return runtime_ != nullptr && runtime_->claims_pointer(position);
+    });
+}
 
 ScriptedApp::~ScriptedApp() = default;
 

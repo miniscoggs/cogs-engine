@@ -96,13 +96,16 @@ class GameRuntime {
     void continue_from(GameRuntime &previous);
     // Adds to `into` a reference to every asset held by the scopes this runtime's script created.
     void share_assets(assets::AssetScope into);
-    // input::default_action_map() with the game's bindings added.
+    // input::default_action_map() with the game's bindings and the engine's `ui` context added.
     input::ActionMap action_map() const;
     // Names the ids queue_input() will see; call with the map the app uses.
     void set_action_map(const input::ActionMap &map);
 
+    // Whether the UI would take a press at a window pixel. Give it to Input::set_pointer_claim(),
+    // or such a press also drives the actions bound to the mouse and touch.
+    bool claims_pointer(input::PointerPosition position);
     // Queues the frame's input events, in arrival order, with pointers in both roots'
-    // coordinates by the tree's metrics. Set those first (tree().set_metrics(), also before
+    // coordinates by the tree's metrics. What the UI takes (see view::UiRouter) becomes ui events. Set those first (tree().set_metrics(), also before
     // load()): when they changed since the last call or frame, a resize event is queued.
     void queue_input(const input::InputFrame &frame);
     // Holds or lifts the clock's Background pause reason, queueing the event when it changes.

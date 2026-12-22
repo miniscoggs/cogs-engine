@@ -22,6 +22,7 @@ declare namespace cogs_native {
     type RootName = "world" | "screen";
     type HorizontalAnchor = "left" | "centre" | "right";
     type VerticalAnchor = "top" | "middle" | "bottom";
+    type UiDirection = "up" | "down" | "left" | "right";
     type TweenProperty = "position" | "rotation" | "scale" | "opacity" | "tint";
     type Easing =
         | "linear"
@@ -40,6 +41,27 @@ declare namespace cogs_native {
     type AssetState = "loading" | "ready" | "failed" | "unloaded";
     type PauseReason = "tactical" | "menu" | "background" | "debug";
 
+    /** What a pointer did to an interactive node, which has the pointer from press to release. */
+    type UiPointerEventType =
+        | "uiPress"
+        | "uiRelease"
+        /** After uiRelease, when that was over the node. */
+        | "uiClick"
+        /** The mouse only. While it is pressed, for the node it pressed alone. */
+        | "uiEnter"
+        | "uiLeave"
+        /** The pointer passed the drag threshold, then moved on, then was let go (before uiRelease). */
+        | "uiDragStart"
+        | "uiDrag"
+        | "uiDragEnd"
+        /** A press landed outside the top scope's box; the node is the scope. */
+        | "uiOutside";
+    /**
+     * uiNav, uiConfirm and uiCancel come from the engine's `ui` actions, addressed to the focused
+     * node, else the top scope, else 0. uiNav repeats while held.
+     */
+    type UiEventType = UiPointerEventType | "uiFocus" | "uiBlur" | "uiNav" | "uiConfirm" | "uiCancel";
+
     /** One input or window event, in a table reused from frame to frame: only its type's fields are current. */
     interface FrameEvent {
         type:
@@ -50,10 +72,15 @@ declare namespace cogs_native {
             | "pointerUp"
             | "resize"
             | "backgrounded"
-            | "foregrounded";
+            | "foregrounded"
+            | UiEventType;
         /** The action, for actionPressed and actionReleased. */
         action: string;
-        /** The pointer: 0 for the mouse, touches from 1. */
+        /** The node a ui event is for. The script may have destroyed it earlier in the frame. */
+        node: NodeHandle | NullHandle;
+        /** For uiNav. */
+        direction: UiDirection;
+        /** The pointer, for pointer events and UiPointerEventType: 0 for the mouse, touches from 1. */
         id: number;
         touch: boolean;
         /** A pointer in screen-root coordinates. */
@@ -124,6 +151,16 @@ declare namespace cogs_native {
      */
     function node_set_size(node: NodeHandle, width?: number, height?: number): void;
     function node_set_visible(node: NodeHandle, visible: boolean): void;
+    /** Whether pointers can press the node, which needs a size; they then stay away from the game. */
+    function node_set_interactive(node: NodeHandle, interactive: boolean): void;
+    function node_set_focusable(node: NodeHandle, focusable: boolean): void;
+    /** Keeps pointers and focus off the node and its subtree. */
+    function node_set_inert(node: NodeHandle, inert: boolean): void;
+    /**
+     * Makes the node a scope. The one drawn last confines pointers and focus to its subtree and,
+     * when it has a size, takes every press outside its box.
+     */
+    function node_set_scope(node: NodeHandle, scope: boolean): void;
     function node_set_opacity(node: NodeHandle, opacity: number): void;
     /** Layers order drawing within a root; ties go to tree order. */
     function node_set_layer(node: NodeHandle, layer: number): void;
@@ -176,6 +213,16 @@ declare namespace cogs_native {
 
     /** The player's scale on top of the display's, held to 0.75 to 1.5. */
     function ui_set_scale(scale: number): void;
+    /** Moves the focus to a node, or takes it away for 0. False when the node cannot have it. */
+    function ui_focus(node: NodeHandle | NullHandle): boolean;
+    function ui_focused(): NodeHandle | NullHandle;
+    /**
+     * Focuses the nearest focusable node in a direction, or the first when none is focused. False
+     * when there is none.
+     */
+    function ui_move_focus(direction: UiDirection): boolean;
+    /** Whether to show the focus: the player last used keys or a controller, not a pointer. */
+    function ui_focus_visible(): boolean;
 
     // tween: animations on real time
 
@@ -242,7 +289,7 @@ declare namespace cogs_native {
     /**
      * Binds an action to a source: an SDL key name (eg "Space", "A", "Left"), "mouse:left",
      * "mouse:middle", "mouse:right", "pad:south", "axis:left_x+", "touch" or "drag". Only while
-     * startGame runs.
+     * startGame runs. Names starting "ui." are the engine's.
      */
     function input_bind(action: string, source: string): void;
     function input_held(action: string): boolean;
