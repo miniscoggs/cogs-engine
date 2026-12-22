@@ -1,11 +1,12 @@
 // Turns input into the game's actions and the app's screen changes, one function per scene that
-// takes input. It decides nothing the rules decide: an action they refuse changes nothing.
+// takes input. It decides nothing the rules decide: an action they refuse changes nothing. The
+// menus' buttons are not here: their components handle them.
 
 import type { AppInputEvent } from "@cogs/engine";
 
-import type { CogCatcherAction, CogCatcherState } from "../rules/cog_catcher";
-import { designPoint, laneAt, onPauseButton } from "../view/layout";
-import { leaveSplash, setMenuOpen } from "./screens";
+import type { CogCatcherAction } from "../rules/cog_catcher";
+import { laneAt } from "../view/layout";
+import { screens } from "./app";
 
 type Dispatch = (this: void, action: CogCatcherAction) => boolean;
 
@@ -20,50 +21,46 @@ function pressed(event: AppInputEvent, action: string): boolean {
 }
 
 /**
- * Leaves the splash on confirm or a tap.
+ * Moves the catcher by key, button or a tap on a lane, and opens the pause menu.
  *
- * @param event - The event.
- */
-function splashInput(event: AppInputEvent): void {
-    if (pressed(event, "confirm") || event.type === "pointerDown") {
-        leaveSplash();
-    }
-}
-
-/**
- * Moves the catcher by key or by tapping a lane, opens the pause menu, and restarts a finished
- * game on confirm or a tap.
- *
- * @param state - The game's state.
  * @param event - The event.
  * @param dispatch - Applies an action to the rules.
  */
-function gameplayInput(state: CogCatcherState, event: AppInputEvent, dispatch: Dispatch): void {
-    if (pressed(event, "pause") || (event.type === "pointerDown" && onPauseButton(designPoint(event.x, event.y)))) {
-        setMenuOpen(true);
-    } else if (state.phase === "over") {
-        // a tap is also a confirm on touch screens; the second restart is refused
-        if (pressed(event, "confirm") || event.type === "pointerDown") {
-            dispatch({ type: "restart" });
-        }
+function gameplayInput(event: AppInputEvent, dispatch: Dispatch): void {
+    if (pressed(event, "pause")) {
+        screens.dispatch({ type: "openMenu" });
     } else if (pressed(event, "left")) {
         dispatch({ type: "move", lanes: -1 });
     } else if (pressed(event, "right")) {
         dispatch({ type: "move", lanes: 1 });
     } else if (event.type === "pointerDown") {
-        dispatch({ type: "moveTo", lane: laneAt(designPoint(event.x, event.y).x) });
+        dispatch({ type: "moveTo", lane: laneAt(event.worldX) });
     }
 }
 
 /**
- * Closes the pause menu on its own keys, confirm or a tap anywhere.
+ * Starts a new game on confirm, which a tap is too, and opens the pause menu.
+ *
+ * @param event - The event.
+ * @param dispatch - Applies an action to the rules.
+ */
+function gameOverInput(event: AppInputEvent, dispatch: Dispatch): void {
+    if (pressed(event, "pause")) {
+        screens.dispatch({ type: "openMenu" });
+    } else if (pressed(event, "confirm")) {
+        dispatch({ type: "restart" });
+    }
+}
+
+/**
+ * Closes the pause menu on the key that opens it.
  *
  * @param event - The event.
  */
 function pauseInput(event: AppInputEvent): void {
-    if (pressed(event, "pause") || pressed(event, "confirm") || event.type === "pointerDown") {
-        setMenuOpen(false);
+    if (pressed(event, "pause")) {
+        screens.dispatch({ type: "closeMenu" });
     }
 }
 
-export { gameplayInput, pauseInput, splashInput };
+export { gameOverInput, gameplayInput, pauseInput };

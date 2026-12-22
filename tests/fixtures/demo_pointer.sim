@@ -1,0 +1,30 @@
+# Input for the Cog Catcher demo by pointer, played by tools/tests/smoke.py in a 1280x720 window at
+# display scale 1, which the positions are for.
+# skip the splash, then Play
+20 pointer 640 360
+40 pointer 640 340
+# tap the leftmost lane
+150 pointer 280 400
+# the pause button, then Quit to menu, then Play
+180 pointer 1236 44
+208 pointer 640 497
+240 pointer 640 340
+# play on to a game over and press Play again; until then a press there picks the middle lane
+420 pointer 640 436
+480 pointer 640 436
+540 pointer 640 436
+600 pointer 640 436
+660 pointer 640 436
+720 pointer 640 436
+780 pointer 640 436
+840 pointer 640 436
+900 pointer 640 436
+960 pointer 640 436
+1020 pointer 640 436
+1080 pointer 640 436
+1140 pointer 640 436
+1200 pointer 640 436
+1260 pointer 640 436
+1320 pointer 640 436
+1380 pointer 640 436
+1436 pointer 640 436

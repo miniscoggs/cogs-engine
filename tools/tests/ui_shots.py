@@ -22,7 +22,7 @@ from toolchain_env import IS_WINDOWS, ToolError  # noqa: E402
 from verify import NATIVE_PRESET_PREFIXES, REPO_ROOT, check_png  # noqa: E402
 
 SHOTS_DIR = REPO_ROOT / "build" / "shots"
-FRAMES = 70  # the scripts act by frame 40, which leaves tweens time to finish
+FRAMES = 70  # most scripts act by frame 40, which leaves tweens time to finish
 WORKERS = 4  # the software adapter keeps several cores busy for each run
 
 
@@ -41,15 +41,17 @@ class Shot(NamedTuple):
     app: str
     script: str
     name: str
+    frames: int = FRAMES
 
 
 SIZES = {
     "phone": Size(390, 844, 3, (0, 47, 0, 34)),  # a notch above, a home bar below
     "desktop": Size(1600, 900, 1, (0, 0, 0, 0)),
 }
-APP_DIRS = {"ui_gallery": "tests/ui_gallery"}
+APP_DIRS = {"ui_gallery": "tests/ui_gallery", "demo": "apps/demo"}
 # what the scripts point at, in dp, by app and size
 POINTS = {
+    "demo": {"phone": {}, "desktop": {}},  # driven by keys, which need no positions
     "ui_gallery": {
         "phone": {"play": (64, 213), "open_dialog": (78, 668), "controls": (195, 668),
                   "effects": (200, 270), "thumb": (166, 467), "drag_to": (300, 467),
@@ -59,7 +61,21 @@ POINTS = {
                     "blank": (200, 700)},
     },
 }
+# Cog Catcher by keys, up to each of its screens: a confirm leaves the splash for the menu
+DEMO_MENU = "10 confirm"
+DEMO_SETTINGS = DEMO_MENU + "\n30 key Down\n34 key Return"
+DEMO_PLAY = DEMO_MENU + "\n30 key Return"
+DEMO_PAUSE = DEMO_PLAY + "\n90 pause"
 SHOTS = [
+    Shot("demo", "", "demo-splash", 30),  # before it moves on by itself
+    Shot("demo", DEMO_MENU, "demo-menu"),
+    Shot("demo", DEMO_SETTINGS, "demo-settings"),
+    Shot("demo", DEMO_SETTINGS + "\n50 key Return", "demo-controls"),
+    Shot("demo", DEMO_PLAY, "demo-gameplay", 200),
+    Shot("demo", DEMO_PAUSE, "demo-pause", 130),
+    Shot("demo", DEMO_PAUSE + "\n110 key Down\n114 key Return", "demo-pause-settings", 150),
+    # long enough with no more input for three cogs to get past
+    Shot("demo", DEMO_PLAY, "demo-game-over", 1500),
     Shot("ui_gallery", "", "gallery"),
     Shot("ui_gallery", "20 pointer move {play}", "gallery-hover"),
     Shot("ui_gallery", "20 pointer down {play}", "gallery-pressed"),
@@ -95,7 +111,7 @@ def take(preset, shot, size_name):
     script.write_text(shot.script.format(**points) + "\n", encoding="utf-8")
     capture = SHOTS_DIR / f"{label}.png"
     executable = REPO_ROOT / "build" / preset / APP_DIRS[shot.app] / shot.app
-    command = [f"{executable}.exe" if IS_WINDOWS else str(executable), "--frames", str(FRAMES),
+    command = [f"{executable}.exe" if IS_WINDOWS else str(executable), "--frames", str(shot.frames),
                "--exit", "--software", "--size", in_pixels((size.width, size.height), size, "x"),
                "--display-scale", str(size.display_scale), "--safe-area",
                in_pixels(size.safe_area, size, ","), "--simulate", str(script), "--storage",

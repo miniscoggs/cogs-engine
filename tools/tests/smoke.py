@@ -12,13 +12,13 @@ build/f1_smoke.png and build/f1_smoke.log. Fails unless it exits 0 having played
 the scripted confirm, applied the scripted pointer press, drawn in at most the gate's draw calls
 with no GPU errors, and written the capture.
 
-demo: the demo four times playing tests/fixtures/demo.sim, which skips the splash, moves, pauses
-for 120 frames, resumes, then presses confirm once a second, which starts a new game whenever one
-is over. Each run stops at a different frame and writes its last frame and output as
-build/demo_<shot>.png and .log: on the splash, during the pause, back in gameplay, and after a
-game over and a restart. Each must exit 0 with no script or GPU errors and the expected scene
-stack; no tick may run on a paused frame, the gameplay run must have spent the pause paused, and
-the restart run must have logged a game over and then a new game.
+demo: the demo several times over three scripts, each run stopping at a different frame and writing
+its last frame and output as build/demo_<run>.png and .log. tests/fixtures/demo.sim plays by keys:
+splash, menu, gameplay, pause menu, menu, gameplay, then confirm once a second, which starts a new
+game whenever one is over. demo_pointer.sim does the same by pointer, and demo_unplug.sim unplugs
+the controller during play. Each run must exit 0 with no script or GPU errors and the expected
+scene stack; no tick may run on a paused frame, the gameplay run must have spent the pause paused,
+and the runs that play to the end must have logged a game over and then a new game.
 """
 
 import argparse
@@ -49,18 +49,28 @@ AUDIO_DRIVER_TEXT = "playground: audio dummy"
 # what the script does: one confirm and one pointer press
 EXPECTED_COUNTS = {"confirms": 1, "voices_played": 1, "pointer_moves": 1, "gpu_errors": 0}
 
-DEMO_SCRIPT = REPO_ROOT / "tests" / "fixtures" / "demo.sim"
-DEMO_CONFIRM_FRAME = 30  # demo.sim's confirm that skips the splash
-DEMO_PAUSE_FRAMES = (180, 300)  # its pause press and the confirm that resumes
+FIXTURES = REPO_ROOT / "tests" / "fixtures"
+DEMO_KEYS = FIXTURES / "demo.sim"
+DEMO_POINTER = FIXTURES / "demo_pointer.sim"
+DEMO_UNPLUG = FIXTURES / "demo_unplug.sim"
+DEMO_WINDOW = ["--size", "1280x720", "--display-scale", "1"]  # what the pointer positions are for
+DEMO_CONFIRM_FRAME = 20  # demo.sim's confirm that skips the splash
+DEMO_PAUSE_FRAMES = (180, 240)  # its pause press and the key that plays again from the menu
 # frames between the pause press and the overlay holding the clock, at most
 DEMO_PAUSE_LATENCY = 30
-# each run: its frame count and the stack it must end on
-DEMO_SHOTS = {
-    "splash": (25, ["splash"]),
-    "pause": (260, ["gameplay", "pause"]),
-    "gameplay": (360, ["gameplay"]),
-    # 17 s of play after the pause: a catcher left in one lane misses 3 cogs well within that
-    "restart": (1440, ["gameplay"]),
+# each run: its script, its frame count and the stack it must end on
+DEMO_RUNS = {
+    "splash": (DEMO_KEYS, 15, ["splash"]),
+    "menu": (DEMO_KEYS, 35, ["menu"]),
+    "pause": (DEMO_KEYS, 196, ["gameplay", "pause"]),
+    "quit": (DEMO_KEYS, 232, ["menu"]),
+    "gameplay": (DEMO_KEYS, 360, ["gameplay"]),
+    # about 20 s of play: a catcher left in one lane misses 3 cogs well within that
+    "restart": (DEMO_KEYS, 1440, ["gameplay"]),
+    "pointer_pause": (DEMO_POINTER, 200, ["gameplay", "pause"]),
+    "pointer_quit": (DEMO_POINTER, 232, ["menu"]),
+    "pointer_restart": (DEMO_POINTER, 1440, ["gameplay"]),
+    "unplug": (DEMO_UNPLUG, 190, ["gameplay", "pause"]),
 }
 # what the demo logs when a round ends and when the next begins
 DEMO_GAME_OVER_TEXT = "cog catcher: game over"
@@ -144,18 +154,18 @@ def check_demo_run(shot, output, summary, frames, scenes):
         failures.append(f"ended on scenes {summary.get('scenes')}, expected {scenes}")
     if summary.get("sprites", 0) == 0:
         failures.append("drew no sprites")
-    if shot == "splash" and summary.get("ticks") != 0:
-        failures.append(f"ran {summary.get('ticks')} ticks on the splash, expected none")
+    if shot in ("splash", "menu") and summary.get("ticks") != 0:
+        failures.append(f"ran {summary.get('ticks')} ticks before play, expected none")
     if shot == "gameplay":
         if summary.get("ticks", 0) == 0:
             failures.append("ran no ticks")
-        # the splash holds the clock until the confirm, the overlay for most of the pause
+        # the splash holds the clock until the confirm, the pause menu and menu for most of theirs
         pause_start, pause_end = DEMO_PAUSE_FRAMES
         least = DEMO_CONFIRM_FRAME + pause_end - pause_start - DEMO_PAUSE_LATENCY
         if summary.get("paused_frames", 0) < least:
             failures.append(f"was paused {summary.get('paused_frames')} frames, expected at "
                             f"least {least}")
-    if shot == "restart":
+    if shot.endswith("restart"):
         game_over = output.find(DEMO_GAME_OVER_TEXT)
         if game_over < 0:
             failures.append("never reached a game over")
@@ -166,12 +176,12 @@ def check_demo_run(shot, output, summary, frames, scenes):
 
 
 def smoke_demo(preset):
-    for shot, (frames, scenes) in DEMO_SHOTS.items():
+    for shot, (script, frames, scenes) in DEMO_RUNS.items():
         label = f"demo {shot}"
         capture = REPO_ROOT / "build" / f"demo_{shot}.png"
         log = REPO_ROOT / "build" / f"demo_{shot}.log"
         command = [str(demo_binary(preset)), "--frames", str(frames), "--exit", *SOFTWARE_FLAGS,
-                   "--capture", str(capture), "--simulate", str(DEMO_SCRIPT), "--storage",
+                   *DEMO_WINDOW, "--capture", str(capture), "--simulate", str(script), "--storage",
                    str(REPO_ROOT / "build" / preset / "smoke" / "storage" / shot)]
         output = run_app(label, command, capture, log)
         summary = run_summary(label, output)

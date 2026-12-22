@@ -2,32 +2,37 @@
 
 import { log, startGame } from "@cogs/engine";
 
-import { controls, screens, startScreens } from "./control";
+import { controls, loadRecords, onQuit, recordScore, screens } from "./control";
 import { cogCatcherGame } from "./rules/cog_catcher";
-import { DESIGN_SIZE, fitDesignFrames } from "./view/layout";
-import { gameplay, pause, sceneStack, splash } from "./view";
+import { DESIGN_SIZE } from "./view/layout";
+import { controlsScreen, gameOver, gameplay, menu, pause, sceneStack, settings, splash } from "./view";
 
 startGame({
     id: "cog-catcher",
     title: "Cog Catcher",
     designSize: DESIGN_SIZE,
     controls,
+    app: screens,
     game: cogCatcherGame,
-    scenes: [splash, gameplay, pause],
-    start: (app) => startScreens(app.host.ticks > 0),
-    // here rather than in the scenes, as one under the pause menu sees no input
+    scenes: [splash, menu, settings, controlsScreen, gameplay, pause, gameOver],
+    start: (app) => {
+        loadRecords();
+        onQuit(() => app.quit());
+    },
+    // here rather than in a scene, as it holds whichever is on top
     input: (_app, event) => {
-        if (event.type === "resize") {
-            fitDesignFrames();
+        if (event.type === "gamepadDisconnected") {
+            screens.dispatch({ type: "openMenu" });
         }
     },
-    // a scripted run's output shows the rounds it played
     gameEvent: (_app, stamped) => {
+        // the log lines show a scripted run the rounds it played
         if (stamped.event.type === "gameOver") {
+            recordScore(stamped.event.score);
             log(`cog catcher: game over, score ${tostring(stamped.event.score)}`);
         } else if (stamped.event.type === "gameRestarted") {
             log("cog catcher: new game");
         }
     },
-    controller: () => sceneStack(screens),
+    controller: (app) => sceneStack(screens.state, app.state.phase === "over"),
 });

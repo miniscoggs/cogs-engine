@@ -1,6 +1,9 @@
-// Control: the app's screen state and the input handlers that change it and dispatch actions.
+// Control: the app's screens, what the player keeps between runs, and the input handlers that change
+// the screens and dispatch actions.
 
+export { screens } from "./app";
+export type { DemoScreens } from "./app";
 export { default as controls } from "./controls";
-export { gameplayInput, pauseInput, splashInput } from "./input";
-export { leaveSplash, screens, setMenuOpen, startScreens } from "./screens";
-export type { DemoScreens } from "./screens";
+export { gameOverInput, gameplayInput, pauseInput } from "./input";
+export { onQuit, quitGame } from "./quit";
+export { bestScore, loadRecords, recordScore } from "./records";

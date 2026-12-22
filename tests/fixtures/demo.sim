@@ -1,16 +1,21 @@
-# Input for the Cog Catcher demo, played by `demo --simulate` (tools/tests/smoke.py). A line is
-# `frame action` (press and release a key bound to the action) or `frame pointer x y` (a left
-# click at window pixels x, y), frames counted from 0.
+# Input for the Cog Catcher demo by keys, played by `demo --simulate` (tools/tests/smoke.py and
+# web_smoke.py). A line is `frame action` (press and release a key bound to the action),
+# `frame key name` or `frame pointer x y` (a left click at window pixels x, y), frames counted from 0.
 # skip the splash
-30 confirm
+20 confirm
+# Play, which has the focus
+40 key Return
 # move right twice by key, then tap the leftmost lane
-100 right
 120 right
-140 pointer 280 400
-# pause, stay paused for 120 frames, resume
+140 right
+150 pointer 280 400
+# pause, then down to Quit to menu
 180 pause
-300 confirm
-# move once more after resuming
+200 key Down
+204 key Down
+208 key Return
+# Play again from the menu, which carries the game on
+240 key Return
 330 right
 # play on to a game over, then start again: a confirm does nothing until the game is over
 420 confirm
@@ -30,3 +35,5 @@
 1260 confirm
 1320 confirm
 1380 confirm
+# so the run ends in a game even when one has just been lost
+1436 confirm

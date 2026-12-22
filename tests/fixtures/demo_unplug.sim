@@ -1,0 +1,6 @@
+# Input for the Cog Catcher demo, played by tools/tests/smoke.py: the controller in use is unplugged
+# during play, which must open the pause menu.
+20 confirm
+40 key Return
+120 pad dpad_left
+150 padremove
