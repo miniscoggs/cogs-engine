@@ -18,9 +18,11 @@ splash, menu, gameplay, pause menu, menu, gameplay, then confirm once a second, 
 game whenever one is over. demo_pointer.sim does the same by pointer, and demo_unplug.sim unplugs
 the controller during play. demo_rebind.sim changes the UI scale and rebinds pause to another key
 and another controller button, then uses both; the relaunch run starts again on the files it left,
-which must still have the scale and the key. Each run must exit 0 with no script or GPU errors and
-the expected scene stack; no tick may run on a paused frame, the gameplay run must have spent the
-pause paused, and the runs that play to the end must have logged a game over and then a new game.
+which must still have the scale and the key, and the relaunch_best run starts on the restart
+run's files, which must give back the best score of its rounds. Each run must exit 0 with no script
+or GPU errors and the expected scene stack; no tick may run on a paused frame, the gameplay run
+must have spent the pause paused, and the runs that play to the end must have logged a game over
+and then a new game.
 
 demo_flow_<input>.sim walks every screen by mouse, keys, a controller and touch alone, stopping on
 the Controls page, on the pause menu and at the end; the last two must have played.
@@ -30,6 +32,7 @@ import argparse
 import json
 import os
 import platform
+import re
 import shutil
 import subprocess
 import sys
@@ -89,16 +92,20 @@ DEMO_RUNS = {
     "rebind_key": (DEMO_REBIND, 315, ["gameplay", "pause"]),
     "rebind_pad": (DEMO_REBIND, 400, ["gameplay", "pause"]),
     "relaunch": (DEMO_RELAUNCH, 200, ["gameplay", "pause"]),
+    "relaunch_best": (DEMO_KEYS, 15, ["splash"]),
 }
 DEMO_RUNS.update({f"flow_{kind}_{stop}": (FIXTURES / f"demo_flow_{kind}.sim", frames, scenes)
                   for kind in DEMO_FLOWS for stop, (frames, scenes) in DEMO_FLOW_STOPS.items()})
-DEMO_STORAGE = {"relaunch": "rebind_pad"}  # runs that start on another's files; the rest on none
+# runs that start on another's files; the rest on none
+DEMO_STORAGE = {"relaunch": "rebind_pad", "relaunch_best": "restart"}
 # the screen's width in dp once demo_rebind.sim has set the UI scale to 125%
 DEMO_SCALED_RUNS = ("rebind_key", "rebind_pad", "relaunch")
 DEMO_SCALED_WIDTH = 1024
 # what the demo logs when a round ends and when the next begins
 DEMO_GAME_OVER_TEXT = "cog catcher: game over"
 DEMO_NEW_GAME_TEXT = "cog catcher: new game"
+DEMO_ROUND_SCORE = re.compile(DEMO_GAME_OVER_TEXT + r", score (\d+)")
+DEMO_BEST_SCORE = re.compile(r"cog catcher: best score (\d+)")  # logged as the demo starts
 
 
 def run_app(label, command, capture, log):
@@ -167,7 +174,8 @@ def demo_binary(preset):
     return demo_dir / ("demo.exe" if IS_WINDOWS else "demo")
 
 
-def check_demo_run(shot, output, summary, frames, scenes):
+def check_demo_run(shot, output, summary, frames, scenes, earlier_output):
+    """earlier_output is what the run whose files this one started on printed, if any."""
     failures = []
     if summary.get("frames") != frames:
         failures.append(f"ran {summary.get('frames')} frames, expected {frames}")
@@ -199,11 +207,18 @@ def check_demo_run(shot, output, summary, frames, scenes):
             failures.append("never reached a game over")
         elif DEMO_NEW_GAME_TEXT not in output[game_over:]:
             failures.append("did not start a new game after its game over")
+    if shot == "relaunch_best":
+        best_played = max(int(score) for score in DEMO_ROUND_SCORE.findall(earlier_output))
+        best_loaded = DEMO_BEST_SCORE.search(output)
+        if not best_loaded or int(best_loaded.group(1)) != best_played:
+            failures.append(f"started with best score {best_loaded and best_loaded.group(1)}, "
+                            f"expected {best_played}")
     if failures:
         raise ToolError(f"demo {shot}: " + "; ".join(failures))
 
 
 def smoke_demo(preset):
+    outputs = {}
     for shot, (script, frames, scenes) in DEMO_RUNS.items():
         label = f"demo {shot}"
         capture = REPO_ROOT / "build" / f"demo_{shot}.png"
@@ -214,9 +229,9 @@ def smoke_demo(preset):
         command = [str(demo_binary(preset)), "--frames", str(frames), "--exit", *SOFTWARE_FLAGS,
                    *DEMO_WINDOW, "--capture", str(capture), "--simulate", str(script), "--storage",
                    str(storage)]
-        output = run_app(label, command, capture, log)
+        outputs[shot] = output = run_app(label, command, capture, log)
         summary = run_summary(label, output)
-        check_demo_run(shot, output, summary, frames, scenes)
+        check_demo_run(shot, output, summary, frames, scenes, outputs.get(DEMO_STORAGE.get(shot)))
         check_png(label, capture)
         print(f"== {label}: ok, {json.dumps(summary)}", flush=True)
 
