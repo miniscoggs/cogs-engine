@@ -196,6 +196,13 @@ function(cogs_add_scripted_app target)
         set_target_properties(${target} PROPERTIES SUFFIX ".html")
         # the page may write files (an input script for --simulate) before the program starts
         target_link_options(${target} PRIVATE "-sEXPORTED_RUNTIME_METHODS=FS")
+        # the player's files, in the browser's IndexedDB under the target's name
+        set(COGS_STORAGE_NAME "${target}")
+        set(storage_script "${CMAKE_CURRENT_BINARY_DIR}/${target}_storage_pre.js")
+        configure_file("${PROJECT_SOURCE_DIR}/engine/storage/web/storage_pre.js"
+            "${storage_script}" @ONLY)
+        target_link_options(${target} PRIVATE -lidbfs.js "--pre-js=${storage_script}")
+        set_property(TARGET ${target} APPEND PROPERTY LINK_DEPENDS "${storage_script}")
         if(arg_SHELL)
             cmake_path(ABSOLUTE_PATH arg_SHELL BASE_DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}"
                 NORMALIZE OUTPUT_VARIABLE shell_file)

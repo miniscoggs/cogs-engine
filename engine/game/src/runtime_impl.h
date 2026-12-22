@@ -3,6 +3,7 @@
 // Private to engine/game: the state behind a GameRuntime, shared by the runtime and its natives.
 
 #include "cogs/game/game_runtime.h"
+#include "cogs/storage/storage.h"
 #include "cogs/view/ui_router.h"
 
 #include <array>
@@ -119,6 +120,9 @@ struct RuntimeState {
     GameClock clock;
     GameSetup setup;
     bool loading = false; // inside load(), when startGame may configure the app
+
+    std::optional<storage::Storage> storage; // opened by the first storage native
+    bool storage_opened = false;             // or found to have no folder
 
     input::Input *input = nullptr;         // from connect_input()
     std::vector<GameBinding> bindings;     // the script's

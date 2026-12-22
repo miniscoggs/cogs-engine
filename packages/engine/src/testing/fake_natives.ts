@@ -1,7 +1,7 @@
 // eslint-disable-next-line @typescript-eslint/triple-slash-reference -- cogs_native is a global, not a module
 /// <reference path="../native.d.ts" />
 
-// A fake of the engine's view, ui, tween, asset, clock, input and debug natives, for testing view
+// A fake of the engine's view, ui, tween, asset, clock, input, storage and debug natives, for testing view
 // code on the headless runner, which registers only log and guard. It keeps just enough state to
 // count what is alive and to answer the queries the view and scene code make.
 
@@ -74,6 +74,8 @@ interface FakeNatives {
     device: cogs_native.InputDevice;
     /** The actions input_held answers true for. */
     readonly held: Set<string>;
+    /** The stored files by name; a backup's ends in ".bak" and one set aside in ".corrupt". */
+    readonly files: Map<string, string>;
     /** How many full collections were asked for. */
     collections: number;
     /** Puts back what was in cogs_native before. */
@@ -81,7 +83,32 @@ interface FakeNatives {
 }
 
 /**
- * Replaces the view, ui, tween, asset, clock, input and debug natives with fakes until restore is called.
+ * Raises an error unless a storage file name is one the engine takes.
+ *
+ * @param name - The name.
+ */
+function checkFileName(name: string): void {
+    if (string.match(name, "^[a-z0-9_-]+%.json$")[0] === undefined) {
+        error(`fake natives: '${name}' is not a storage file name`, 3);
+    }
+}
+
+/**
+ * Returns the FNV-1a 64-bit hash of a text as 16 hex digits, as storage_checksum does.
+ *
+ * @param text - The text.
+ */
+function checksum(text: string): string {
+    let hash = (0xcbf29ce4 << 32) | 0x84222325; // the offset basis, which no TypeScript number holds
+    for (let index = 1; index <= text.length; index++) {
+        hash = (hash ^ string.byte(text, index)) * 0x100000001b3; // a Lua integer: wraps at 64 bits
+    }
+    return string.format("%016x", hash);
+}
+
+/**
+ * Replaces the view, ui, tween, asset, clock, input, storage and debug natives with fakes until restore
+ * is called.
  * Leaves log and guard alone.
  *
  * @returns The fake's state and controls.
@@ -340,6 +367,40 @@ function installFakeNatives(): FakeNatives {
         input_label: (source: string) => `<${source}>`,
         input_device: () => fake.device,
         input_held: (action: string) => fake.held.has(action),
+        storage_read: (name: string) => {
+            checkFileName(name);
+            return fake.files.get(name);
+        },
+        storage_read_backup: (name: string) => {
+            checkFileName(name);
+            return fake.files.get(`${name}.bak`);
+        },
+        storage_write: (name: string, text: string) => {
+            checkFileName(name);
+            const current = fake.files.get(name);
+            if (current !== undefined) {
+                fake.files.set(`${name}.bak`, current);
+            }
+            fake.files.set(name, text);
+            return true;
+        },
+        storage_quarantine: (name: string) => {
+            checkFileName(name);
+            const current = fake.files.get(name);
+            if (current === undefined) {
+                return false;
+            }
+            fake.files.set(`${name}.corrupt`, current);
+            fake.files.delete(name);
+            return true;
+        },
+        storage_remove: (name: string) => {
+            checkFileName(name);
+            fake.files.delete(name);
+            fake.files.delete(`${name}.bak`);
+            return true;
+        },
+        storage_checksum: checksum,
         debug_scene_stack: (ids: readonly string[]) => {
             fake.stacks.push([...ids]);
         },
@@ -384,6 +445,7 @@ function installFakeNatives(): FakeNatives {
         capturing: undefined,
         device: "keyboard",
         held: new Set<string>(),
+        files: new Map<string, string>(),
         collections: 0,
         restore: () => {
             for (const [name, fn] of saved) {

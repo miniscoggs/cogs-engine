@@ -171,7 +171,8 @@ def smoke_demo(preset):
         capture = REPO_ROOT / "build" / f"demo_{shot}.png"
         log = REPO_ROOT / "build" / f"demo_{shot}.log"
         command = [str(demo_binary(preset)), "--frames", str(frames), "--exit", *SOFTWARE_FLAGS,
-                   "--capture", str(capture), "--simulate", str(DEMO_SCRIPT)]
+                   "--capture", str(capture), "--simulate", str(DEMO_SCRIPT), "--storage",
+                   str(REPO_ROOT / "build" / preset / "smoke" / "storage" / shot)]
         output = run_app(label, command, capture, log)
         summary = run_summary(label, output)
         check_demo_run(shot, output, summary, frames, scenes)

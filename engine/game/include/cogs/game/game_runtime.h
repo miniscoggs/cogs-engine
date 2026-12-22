@@ -30,11 +30,16 @@ struct GameRuntimeOptions {
     bool strict_handles = strict_handles_by_default;
     std::uint64_t collect_budget_ns = 1'000'000; // the garbage collector's share of each frame
     std::uint32_t max_ticks_per_frame = 8;
+    // Where the script's storage natives keep the game's files. With neither, nothing is read or
+    // kept, so a test touches no folder unless it names one.
+    std::string storage_dir;
+    bool use_player_folder = false; // without a storage_dir, storage::player_folder(setup().id)
 };
 
 // What startGame asked for while the bundle loaded.
 struct GameSetup {
     bool started = false; // startGame ran and gave a frame function
+    std::string id; // names the player's folder for the game, eg "cog-catcher"
     std::string title;
     view::Vec2 design_size{1280.0f, 720.0f};
     std::uint32_t tick_rate = 0; // 0 for a turn-based game, which has no clock
@@ -49,7 +54,7 @@ struct FrameReport {
 };
 
 // A game's script with the engine services it drives: a ScriptHost whose cogs_native table holds
-// the node, tween, asset, audio, clock, input, app and debug functions packages/engine wraps, the
+// the node, tween, asset, audio, clock, input, storage, app and debug functions packages/engine wraps, the
 // view tree and tweens they change, and the game clock. Assets and audio belong to the caller, so
 // tests can run all of it without a window or GPU; drawing the tree is the caller's too.
 //

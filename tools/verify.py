@@ -198,7 +198,9 @@ def run_scripted_app_smoke(preset, environment, app, app_dir, label):
         print(f"\n== {label}: found {', '.join(names)}", flush=True)
         return
     executable = app_dir / (f"{app}.exe" if IS_WINDOWS else app)
-    command = [str(executable), "--frames", "20", "--exit", *SOFTWARE_FLAGS]
+    storage = REPO_ROOT / "build" / preset / "smoke" / "storage" / app  # not the player's folder
+    command = [str(executable), "--frames", "20", "--exit", *SOFTWARE_FLAGS, "--storage",
+               str(storage)]
     output = run(label, command, environment, SMOKE_TIMEOUT_SECONDS, capture_output=True)
     if DEVICE_ERRORS_TEXT in output:
         raise VerifyError(f"{label}: the app reported WebGPU errors")

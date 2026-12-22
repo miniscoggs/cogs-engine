@@ -36,4 +36,27 @@ describe("installFakeNatives", () => {
         fake.focusVisible = true;
         expect(cogs_native.ui_focus_visible()).toBe(true);
     });
+
+    it("stores files as the engine does", () => {
+        expect(cogs_native.storage_read("slot.json")).toBe(undefined);
+        cogs_native.storage_write("slot.json", "one");
+        cogs_native.storage_write("slot.json", "two");
+        expect(cogs_native.storage_read("slot.json")).toBe("two");
+        expect(cogs_native.storage_read_backup("slot.json")).toBe("one");
+        expect(cogs_native.storage_quarantine("slot.json")).toBe(true);
+        expect(cogs_native.storage_quarantine("slot.json")).toBe(false);
+        expect(fake.files.get("slot.json.corrupt")).toBe("two");
+        cogs_native.storage_write("slot.json", "three");
+        expect(cogs_native.storage_read_backup("slot.json")).toBe("one");
+        cogs_native.storage_remove("slot.json");
+        expect(cogs_native.storage_read("slot.json")).toBe(undefined);
+        expect(cogs_native.storage_read_backup("slot.json")).toBe(undefined);
+        expect(() => cogs_native.storage_write("Slot.json", "")).toThrow("not a storage file name");
+    });
+
+    it("hashes text as the engine does", () => {
+        expect(cogs_native.storage_checksum("")).toBe("cbf29ce484222325");
+        expect(cogs_native.storage_checksum("a")).toBe("af63dc4c8601ec8c");
+        expect(cogs_native.storage_checksum("foobar")).toBe("85944171f73967e8");
+    });
 });

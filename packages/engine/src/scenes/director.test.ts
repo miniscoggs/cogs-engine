@@ -227,7 +227,7 @@ describe("scene director contexts", () => {
         const controls = defineControls({ contexts: { play: ["go"] }, presets: {} });
         const known = defineScene(counter, { id: "known", contexts: ["play", "ui"] });
         const unknownContext = defineScene(counter, { id: "unknown", contexts: ["plya"] });
-        const base = { title: "", designSize: { width: 1, height: 1 }, game: counter, controls };
+        const base = { id: "test", title: "", designSize: { width: 1, height: 1 }, game: counter, controls };
         // only type-checked: starting a game needs the engine
         const start = (): void => {
             startGame({ ...base, scenes: [known] });

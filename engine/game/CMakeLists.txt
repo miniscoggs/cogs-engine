@@ -22,7 +22,7 @@ file(CONFIGURE OUTPUT "${generated_dir}/cogs/game/declared_natives.inc"
 add_library(cogs_game STATIC src/game_runtime.cpp src/natives.cpp)
 target_include_directories(cogs_game PUBLIC include PRIVATE src "${generated_dir}")
 target_link_libraries(cogs_game PUBLIC cogs_core cogs_input cogs_view cogs_assets cogs_audio
-    cogs_script PRIVATE cogs_script_private)
+    cogs_script PRIVATE cogs_script_private cogs_storage)
 cogs_target_warnings(cogs_game)
 
 # ScriptedApp: the runtime in a window, with the renderer and the debug overlay

@@ -15,6 +15,7 @@
 #include <array>
 #include <cstdio>
 #include <optional>
+#include <string>
 #include <string_view>
 #include <utility>
 
@@ -893,22 +894,117 @@ int input_held(lua_State *state) {
     return 1;
 }
 
+// ---- storage
+
+// The game's storage, opened on first use, or null (having logged) when it has no folder.
+storage::Storage *open_storage(lua_State *state) {
+    RuntimeState &impl = runtime(state);
+    if (impl.setup.id.empty()) {
+        luaL_error(state, "storage works only once startGame has named the game");
+    }
+    if (!impl.storage_opened) {
+        impl.storage_opened = true;
+        std::string folder = impl.options.storage_dir;
+        if (folder.empty() && impl.options.use_player_folder) {
+            folder = storage::player_folder(impl.setup.id);
+        }
+        if (folder.empty()) {
+            SDL_Log("game: there is no storage folder, so nothing is kept");
+        } else {
+            impl.storage.emplace(folder);
+        }
+    }
+    return impl.storage ? &*impl.storage : nullptr;
+}
+
+std::string_view text_arg(lua_State *state, int index) {
+    std::size_t length = 0;
+    const char *text = luaL_checklstring(state, index, &length);
+    return {text, length};
+}
+
+std::string_view file_name_arg(lua_State *state) {
+    const std::string_view name = text_arg(state, 1);
+    if (!storage::valid_file_name(name)) {
+        luaL_error(state, "'%s' is not a storage file name: lower-case letters, digits, - and _, "
+                          "then .json", lua_tostring(state, 1));
+    }
+    return name;
+}
+
+int push_file(lua_State *state, const std::optional<std::string> &text) {
+    if (text) {
+        lua_pushlstring(state, text->data(), text->size());
+    } else {
+        lua_pushnil(state);
+    }
+    return 1;
+}
+
+int push_success(lua_State *state, bool succeeded) {
+    lua_pushboolean(state, succeeded ? 1 : 0);
+    return 1;
+}
+
+int storage_read(lua_State *state) {
+    const std::string_view name = file_name_arg(state);
+    const storage::Storage *files = open_storage(state);
+    return push_file(state, files != nullptr ? files->read(name) : std::nullopt);
+}
+
+int storage_read_backup(lua_State *state) {
+    const std::string_view name = file_name_arg(state);
+    const storage::Storage *files = open_storage(state);
+    return push_file(state, files != nullptr ? files->read_backup(name) : std::nullopt);
+}
+
+int storage_write(lua_State *state) {
+    const std::string_view name = file_name_arg(state);
+    const std::string_view text = text_arg(state, 2);
+    storage::Storage *files = open_storage(state);
+    return push_success(state, files != nullptr && files->write(name, text));
+}
+
+int storage_quarantine(lua_State *state) {
+    const std::string_view name = file_name_arg(state);
+    storage::Storage *files = open_storage(state);
+    return push_success(state, files != nullptr && files->quarantine(name));
+}
+
+int storage_remove(lua_State *state) {
+    const std::string_view name = file_name_arg(state);
+    storage::Storage *files = open_storage(state);
+    return push_success(state, files != nullptr && files->remove(name));
+}
+
+int storage_checksum(lua_State *state) {
+    const std::string digits = storage::checksum(text_arg(state, 1));
+    lua_pushlstring(state, digits.data(), digits.size());
+    return 1;
+}
+
 // ---- app
 
-// app_configure(title, design_width, design_height, tick_rate): only while the bundle loads;
+// app_configure(id, title, design_width, design_height, tick_rate): only while the bundle loads;
 // tick_rate 0 is a turn-based game, which gets no ticks
 int app_configure(lua_State *state) {
     RuntimeState &impl = runtime(state);
-    const char *title = luaL_checkstring(state, 1);
-    view::Vec2 design_size = {number_arg(state, 2), number_arg(state, 3)};
-    lua_Integer tick_rate = luaL_checkinteger(state, 4);
+    const char *id = luaL_checkstring(state, 1);
+    const char *title = luaL_checkstring(state, 2);
+    view::Vec2 design_size = {number_arg(state, 3), number_arg(state, 4)};
+    lua_Integer tick_rate = luaL_checkinteger(state, 5);
     if (!impl.loading) {
         return luaL_error(state, "cogs_native.app_configure: only startGame configures the app");
+    }
+    if (!storage::valid_game_id(id)) {
+        return luaL_error(state, "cogs_native.app_configure: the id '%s' must be lower-case "
+                                 "letters, digits, - and _", id);
     }
     if (design_size.x <= 0.0f || design_size.y <= 0.0f || tick_rate < 0 || tick_rate > 1000) {
         return luaL_error(state, "cogs_native.app_configure: the design size must be positive and "
                                  "the tick rate 0 to 1000");
     }
+    impl.setup.id = id;
     impl.setup.title = title;
     impl.setup.design_size = design_size;
     impl.setup.tick_rate = static_cast<std::uint32_t>(tick_rate);
@@ -1055,6 +1151,12 @@ constexpr luaL_Reg natives[] = {
     {"input_label", input_label},
     {"input_device", input_device},
     {"input_held", input_held},
+    {"storage_read", storage_read},
+    {"storage_read_backup", storage_read_backup},
+    {"storage_write", storage_write},
+    {"storage_quarantine", storage_quarantine},
+    {"storage_remove", storage_remove},
+    {"storage_checksum", storage_checksum},
     {"app_configure", app_configure},
     {"app_start", app_start},
     {"app_carried_state", app_carried_state},

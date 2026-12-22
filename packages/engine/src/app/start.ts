@@ -48,6 +48,11 @@ interface AppFrame {
 
 /** What startGame needs: the app's settings, the game's rules and the hooks that draw it. */
 interface AppConfig<State, Action extends GameAction, Event, Observation, Player, Context extends string = string> {
+    /**
+     * Names the folder the player's files are kept in: lower-case letters, digits, - and _. Changing
+     * it later loses sight of what players have saved.
+     */
+    id: string;
     /** The window's title. */
     title: string;
     /** The area of the world the camera shows, fitted to the window and centred. */
@@ -304,6 +309,7 @@ function carriedHost<State, Action extends GameAction, Event, Observation, Playe
  * import { catcher } from "./rules/catcher";
  *
  * startGame({
+ *     id: "cog-catcher",
  *     title: "Cog Catcher",
  *     designSize: { width: 1280, height: 720 },
  *     controls: defineControls({
@@ -318,7 +324,13 @@ function carriedHost<State, Action extends GameAction, Event, Observation, Playe
 function startGame<State, Action extends GameAction, Event, Observation, Player, Context extends string = never>(
     config: AppConfig<State, Action, Event, Observation, Player, Context>,
 ): AppGame<State, Action, Event, Observation, Player> {
-    cogs_native.app_configure(config.title, config.designSize.width, config.designSize.height, config.game.tickRate ?? 0);
+    cogs_native.app_configure(
+        config.id,
+        config.title,
+        config.designSize.width,
+        config.designSize.height,
+        config.game.tickRate ?? 0,
+    );
     if (config.controls !== undefined) {
         installControls(config.controls);
     }

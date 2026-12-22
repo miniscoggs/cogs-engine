@@ -66,6 +66,7 @@ function describeEvent(event: AppInputEvent): string {
 }
 
 const app = startGame({
+    id: "scripted-fixture",
     title: "Scripted fixture",
     designSize: DESIGN_SIZE,
     controls: defineControls({

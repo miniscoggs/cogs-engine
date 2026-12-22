@@ -13,6 +13,7 @@
 // as deterministic text, and prints "final state hash <16 hex digits>" (FNV-1a, 64 bits, of that
 // text). Exits 0 when the replay ran.
 
+#include "cogs/core/asset_id.h"
 #include "cogs/script/script_host.h"
 #include "cogs/script/source_map.h"
 
@@ -22,7 +23,6 @@
 #include <optional>
 #include <sstream>
 #include <string>
-#include <string_view>
 #include <variant>
 #include <vector>
 
@@ -60,15 +60,6 @@ int usage() {
     std::fprintf(stderr, "usage: cogs_headless test <bundle.lua> [--filter <text>]\n"
                          "       cogs_headless replay <bundle.lua> <replay.json>\n");
     return exit_usage;
-}
-
-std::uint64_t fnv1a_64(std::string_view text) {
-    std::uint64_t hash = 14695981039346656037ull;
-    for (char character : text) {
-        hash ^= static_cast<unsigned char>(character);
-        hash *= 1099511628211ull;
-    }
-    return hash;
 }
 
 // Loads a bundle, with its map when there is one, into host; false (already reported) on failure.
@@ -114,7 +105,7 @@ int run_replay(const std::string &bundle_path, const std::string &replay_path) {
         std::fprintf(stderr, "cogs_headless: runReplay did not return the state as text\n");
         return exit_failed;
     }
-    std::printf("final state hash %016llx\n", static_cast<unsigned long long>(fnv1a_64(*state)));
+    std::printf("final state hash %016llx\n", static_cast<unsigned long long>(cogs::fnv1a64(*state)));
     return 0;
 }
 

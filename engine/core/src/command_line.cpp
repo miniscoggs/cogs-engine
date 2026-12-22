@@ -94,6 +94,10 @@ CommandLine parse_command_line(int argc, const char *const *argv) {
             if (!take_value(argc, argv, index, command_line.simulate_path, command_line)) {
                 break;
             }
+        } else if (argument == "--storage") {
+            if (!take_value(argc, argv, index, command_line.storage_dir, command_line)) {
+                break;
+            }
         } else if (argument == "--size") {
             std::string size;
             if (!take_value(argc, argv, index, size, command_line)) {

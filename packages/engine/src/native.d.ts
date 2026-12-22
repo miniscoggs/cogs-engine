@@ -326,10 +326,26 @@ declare namespace cogs_native {
     function input_device(): InputDevice;
     function input_held(action: string): boolean;
 
+    // storage: the game's small text files, kept between runs. A name is lower-case letters, digits,
+    // - and _, then ".json"; any other is an error.
+
+    /** The file's text, or undefined when there is none. */
+    function storage_read(name: string): string | undefined;
+    /** What the file held before its last write. */
+    function storage_read_backup(name: string): string | undefined;
+    /** Replaces the file in one step and keeps the old one as its backup. False, having logged, when it failed. */
+    function storage_write(name: string, text: string): boolean;
+    /** Sets a damaged file aside as name.corrupt; its backup stays. False when there is no file. */
+    function storage_quarantine(name: string): boolean;
+    /** Deletes the file and its backup. */
+    function storage_remove(name: string): boolean;
+    /** The FNV-1a 64-bit hash of the text, as 16 hex digits. */
+    function storage_checksum(text: string): string;
+
     // app
 
-    /** Only while startGame runs. A tick rate of 0 is a turn-based game. */
-    function app_configure(title: string, designWidth: number, designHeight: number, tickRate: number): void;
+    /** Only while startGame runs. The id names the player's folder. A tick rate of 0 is a turn-based game. */
+    function app_configure(id: string, title: string, designWidth: number, designHeight: number, tickRate: number): void;
     /**
      * Registers the function the engine calls once a frame, and the one that saves the game as
      * plain-data text for a hot reload to carry over. Only while startGame runs.

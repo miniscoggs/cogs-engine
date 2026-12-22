@@ -8,6 +8,7 @@ import { DESIGN_SIZE, fitDesignFrames } from "./view/layout";
 import { gameplay, pause, sceneStack, splash } from "./view";
 
 startGame({
+    id: "cog-catcher",
     title: "Cog Catcher",
     designSize: DESIGN_SIZE,
     controls,

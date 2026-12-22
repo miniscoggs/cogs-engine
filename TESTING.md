@@ -18,7 +18,7 @@ The first configure downloads the pinned Dawn package, so it needs a network con
 
 Cog Catcher is a scripted game: its rules, view and control are TypeScript in `apps/demo/src`, built into a Lua bundle by `verify.py`.
 
-On Windows, after a verify run, start `build\windows-msvc-debug\apps\demo\demo.exe` (or `windows-msvc-release`) from this checkout. It takes the playground's flags (`--frames N --exit`, `--software`, `--capture <file.png>`, `--overlay`, `--simulate <file>`, `--size WxH`), plus `--display-scale S` and `--safe-area L,T,R,B` to try another display's scale and safe area, and prints a JSON summary last.
+On Windows, after a verify run, start `build\windows-msvc-debug\apps\demo\demo.exe` (or `windows-msvc-release`) from this checkout. It takes the playground's flags (`--frames N --exit`, `--software`, `--capture <file.png>`, `--overlay`, `--simulate <file>`, `--size WxH`), plus `--display-scale S` and `--safe-area L,T,R,B` to try another display's scale and safe area and `--storage <folder>` to keep its files there and not in your own `Cogs/cog-catcher` folder, and prints a JSON summary last.
 
 In Chrome:
 

@@ -120,8 +120,9 @@ def smoke(preset):
     if not (demo_dir / "demo.html").is_file():
         raise ToolError(f"{demo_dir / 'demo.html'} is not built")
     # one server root holding the page and the input script
-    root = Path(tempfile.mkdtemp(prefix="cogs_web_smoke_"))
-    profile = Path(tempfile.mkdtemp(prefix="cogs_web_profile_"))
+    build = REPO_ROOT / "build"
+    root = Path(tempfile.mkdtemp(prefix="web_smoke_", dir=build))
+    profile = Path(tempfile.mkdtemp(prefix="web_profile_", dir=build))
     server = None
     try:
         for source in list(demo_dir.glob("demo.*")) + [REPO_ROOT / "tests" / "fixtures" / "demo.sim"]:

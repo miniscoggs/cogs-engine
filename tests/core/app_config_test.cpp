@@ -103,6 +103,15 @@ TEST_CASE("--scene and --simulate need a value") {
     CHECK_FALSE(parse({"--simulate", ""}).error.empty());
 }
 
+TEST_CASE("--storage DIR says where a game keeps its files") {
+    cogs::CommandLine command_line = parse({"--storage", "build/storage", "--exit"});
+    CHECK(command_line.error.empty());
+    CHECK(command_line.storage_dir == "build/storage");
+    CHECK(command_line.exit);
+    CHECK(parse({}).storage_dir.empty());
+    CHECK_FALSE(parse({"--storage", "--exit"}).error.empty());
+}
+
 TEST_CASE("--size, --display-scale and --safe-area stand in for the window's own") {
     cogs::CommandLine command_line =
         parse({"--size", "1600x900", "--display-scale", "1.5", "--safe-area", "0,44.5,8,20"});

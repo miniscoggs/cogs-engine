@@ -31,6 +31,7 @@ struct CommandLine {
     float display_scale = 0.0f;       // --display-scale S: in place of the system's; 0 when absent
     // --safe-area L,T,R,B: points from each window edge, in place of the system's insets
     std::optional<std::array<float, 4>> safe_area;
+    std::string storage_dir; // --storage DIR: where a game keeps its files, not the player's folder
     std::vector<std::string> ignored; // arguments Cogs does not know, eg a platform's own
     std::string error;                // empty when the arguments parsed
 

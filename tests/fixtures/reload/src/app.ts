@@ -33,6 +33,7 @@ function startReloadApp(options: ReloadAppOptions) {
         },
     });
     const app = startGame({
+        id: "reload-fixture",
         title: `Reload fixture v${tostring(options.version)}`,
         designSize: { width: 64, height: 64 },
         game: options.game,

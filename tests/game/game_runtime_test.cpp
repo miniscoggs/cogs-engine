@@ -133,7 +133,7 @@ SDL_Event mouse_motion_event(float x, float y) {
 constexpr std::string_view ui_script = R"lua(
 local native = cogs_native
 local lines = {}
-native.app_configure("ui", 1280, 720, 0)
+native.app_configure("ui", "ui", 1280, 720, 0)
 native.input_set_bindings({
     { action = "fire", context = "", source = "mouse:left" },
     { action = "alternate", context = "", source = "mouse:right" },
@@ -247,6 +247,7 @@ TEST_CASE("startGame configures the app and binds its actions by name") {
     Fixture fixture;
     const cogs::game::GameSetup &setup = fixture.runtime.setup();
     CHECK(setup.started);
+    CHECK(setup.id == "scripted-fixture");
     CHECK(setup.title == "Scripted fixture");
     CHECK(setup.design_size.x == 64.0f);
     CHECK(setup.tick_rate == 30);
@@ -255,6 +256,67 @@ TEST_CASE("startGame configures the app and binds its actions by name") {
     CHECK(map.find("bump") != cogs::input::no_action);
     CHECK(map.find("confirm") != cogs::input::no_action); // the engine's defaults stay
     CHECK(fixture.runtime.node_count() == 2);             // the frame and box start() made
+}
+
+TEST_CASE("a script keeps files in the storage folder it is given, and nowhere without one") {
+    constexpr std::string_view script = R"lua(
+local native = cogs_native
+local early = pcall(native.storage_read, "slot.json")
+native.app_configure("storage-test", "", 1, 1, 0)
+native.app_start(function() end, function() return "" end)
+return {
+    early = function() return early end,
+    write = function(name, text) return native.storage_write(name, text) end,
+    read = function(name) return native.storage_read(name) end,
+    readBackup = function(name) return native.storage_read_backup(name) end,
+    quarantine = function(name) return native.storage_quarantine(name) end,
+    remove = function(name) return native.storage_remove(name) end,
+    checksum = function(text) return native.storage_checksum(text) end,
+}
+)lua";
+    cogs::assets::Vfs vfs;
+    CpuTextureLoader loader;
+    cogs::assets::Assets assets{vfs, loader, {0}};
+    cogs::audio::Audio audio;
+    GameRuntimeOptions options;
+    options.storage_dir = std::string(COGS_TEST_STORAGE_DIR) + "/runtime";
+    GameRuntime runtime(assets, audio, options);
+    REQUIRE(runtime.load(script, "storage.lua"));
+    auto call = [](GameRuntime &target, std::string_view function,
+                   std::vector<ScriptValue> arguments) {
+        ScriptResult result = target.script().call(function, arguments);
+        REQUIRE(result.ok());
+        return result.value;
+    };
+    const ScriptValue name = std::string("slot.json");
+    CHECK(call(runtime, "early", {}) == ScriptValue{false}); // before startGame names the game
+    call(runtime, "remove", {name});                         // left by an earlier run
+    CHECK(call(runtime, "read", {name}) == ScriptValue{});
+    CHECK(call(runtime, "write", {name, std::string("one")}) == ScriptValue{true});
+    CHECK(call(runtime, "write", {name, std::string("two")}) == ScriptValue{true});
+    CHECK(call(runtime, "read", {name}) == ScriptValue{std::string("two")});
+    CHECK(call(runtime, "readBackup", {name}) == ScriptValue{std::string("one")});
+    CHECK(call(runtime, "quarantine", {name}) == ScriptValue{true});
+    CHECK(call(runtime, "read", {name}) == ScriptValue{});
+    CHECK(call(runtime, "checksum", {std::string("a")}) ==
+          ScriptValue{std::string("af63dc4c8601ec8c")});
+    std::vector<ScriptValue> bad_name = {std::string("../slot.json")};
+    CHECK_FALSE(runtime.script().call("read", bad_name).ok());
+
+    GameRuntime homeless(assets, audio);
+    REQUIRE(homeless.load(script, "storage.lua"));
+    CHECK(call(homeless, "write", {name, std::string("one")}) == ScriptValue{false});
+    CHECK(call(homeless, "read", {name}) == ScriptValue{});
+}
+
+TEST_CASE("a game id that cannot name a folder stops the game starting") {
+    cogs::assets::Vfs vfs;
+    CpuTextureLoader loader;
+    cogs::assets::Assets assets{vfs, loader, {0}};
+    cogs::audio::Audio audio;
+    GameRuntime runtime(assets, audio);
+    CHECK_FALSE(runtime.load("cogs_native.app_configure('My Game', '', 1, 1, 0)", "bad_id.lua"));
+    CHECK(runtime.error_count() == 1);
 }
 
 TEST_CASE("a bundle that does not call startGame does not start") {
