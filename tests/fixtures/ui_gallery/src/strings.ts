@@ -18,6 +18,17 @@ const { t } = defineStrings({
     dialogBody: "The cogs stop turning until you come back. Cancel, or a press outside, closes this too.",
     stay: "Stay",
     leave: "Leave",
+    controls: "Controls",
+    back: "Back",
+    toggles: "Toggles",
+    music: "Music",
+    effects: "Sound effects",
+    unavailableSetting: "Not on this device",
+    sliders: "Sliders",
+    level: "Level {level}",
+    fixed: "Fixed",
+    hints: "Hints",
+    pauseHint: "Press {button} to pause",
 });
 
 export default t;

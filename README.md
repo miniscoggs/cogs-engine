@@ -110,7 +110,7 @@ The top scene is a scope, and everything under the topmost `overlay` scene is in
 
 ### Widgets
 
-`@cogs/engine/widgets/<name>` has the ready-made components, one module each, so a bundle holds only the ones it imports: `Label`, `Panel`, `Image`, `Button` (`label`, `onPress`, `disabled`, `autoFocus`) and `Modal` (`title`, `onClose`, `maxWidth`). They take layout properties like the host elements, except `Modal`, which centres itself.
+`@cogs/engine/widgets/<name>` has the ready-made components, one module each, so a bundle holds only the ones it imports: `Label`, `Panel`, `Image`, `Button` (`label`, `onPress`, `disabled`, `autoFocus`), `Toggle` (`label`, `value`, `onChange`), `Slider` (`value`, `min`, `max`, `step`, `onChange`, `onCommit`), `Hint` (`action`, `text`) and `Modal` (`title`, `onClose`, `maxWidth`). `Button`, `Toggle` and `Slider` also take `disabled` and `autoFocus`. The widgets take layout properties like the host elements, except `Modal`, which centres itself, and `Hint`.
 
 ```tsx
 import { Fragment, h, useState } from "@cogs/engine/ui";
@@ -137,9 +137,15 @@ function Menu(props: { points: number }) {
 }
 ```
 
+A `Slider` is moved by a press or drag, or a step at a time by left and right while focused, so keys cannot leave it sideways: stack what is to be focused in one column. `onChange` fires as it moves and `onCommit` when the player lets go. A `Hint` shows the words `text` returns around the label bound to `action` on the device used last, and nothing on touch:
+
+```tsx
+<Hint action="pause" text={(button) => t("pauseHint", { button })} /> // "Press {button} to pause"
+```
+
 `Modal` closes on cancel or a press outside, through `onClose`. Render it last and at the top of what is mounted: inside a `<box>` it would be laid out as one of the box's children. Colours, sizes, motion and sounds are tokens of a theme (`@cogs/engine/widgets/theme`). `defineTheme` changes some of the default theme's, `<ThemeProvider theme={...}>` gives the result to the widgets inside, and `useTheme()` reads it in a component of your own. The default theme loads the assets `fonts/inter` and `audio/click`. `defineStrings` makes a missing key, or a missing value for a `{name}` placeholder, a compile error.
 
-[tests/ui_gallery](./tests/ui_gallery) shows every widget on one screen. `python tools/tests/ui_shots.py` writes pictures of it in each state, at a phone's and a desktop's size, to `build/shots/` for you to look at. Add a line to its `SHOTS` table for a new screen or state.
+[tests/ui_gallery](./tests/ui_gallery) shows every widget, on two pages. `python tools/tests/ui_shots.py` writes pictures of it in each state, at a phone's and a desktop's size, to `build/shots/` for you to look at. Add a line to its `SHOTS` table for a new screen or state.
 
 ### App state
 

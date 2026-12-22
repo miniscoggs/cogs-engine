@@ -1,7 +1,7 @@
 // The widget gallery: one scene showing every widget, for tools/tests/ui_shots.py to photograph
 // and tools/verify.py to press. It logs what is pressed.
 
-import { defineScene, startGame, viewMetrics } from "@cogs/engine";
+import { defineControls, defineScene, startGame, viewMetrics } from "@cogs/engine";
 import { defineGame } from "@cogs/engine/rules";
 import { h } from "@cogs/engine/ui";
 import type { UiNode, UiRoot } from "@cogs/engine/ui";
@@ -47,8 +47,18 @@ function view(cog: cogs_native.TextureHandle): UiNode {
     return <Gallery cog={cog} wide={viewMetrics().width >= WIDE} />;
 }
 
+// for the hint to name: nothing plays in the gallery
+const controls = defineControls({
+    contexts: { workshop: ["pause"] },
+    presets: {
+        keyboard: [{ id: "standard", bindings: { pause: ["P"] } }],
+        controller: [{ id: "standard", bindings: { pause: ["pad:start"] } }],
+    },
+});
+
 startGame({
     id: "ui-gallery",
+    controls,
     title: "Widget gallery",
     designSize: { width: 1280, height: 720 },
     game: idleGame,

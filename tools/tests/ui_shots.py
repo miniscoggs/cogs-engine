@@ -51,8 +51,12 @@ APP_DIRS = {"ui_gallery": "tests/ui_gallery"}
 # what the scripts point at, in dp, by app and size
 POINTS = {
     "ui_gallery": {
-        "phone": {"play": (64, 213), "open_dialog": (78, 668)},
-        "desktop": {"play": (370, 166), "open_dialog": (860, 304)},
+        "phone": {"play": (64, 213), "open_dialog": (78, 668), "controls": (195, 668),
+                  "effects": (200, 270), "thumb": (166, 467), "drag_to": (300, 467),
+                  "blank": (195, 795)},
+        "desktop": {"play": (370, 166), "open_dialog": (860, 304), "controls": (975, 304),
+                    "effects": (560, 218), "thumb": (520, 407), "drag_to": (670, 407),
+                    "blank": (200, 700)},
     },
 }
 SHOTS = [
@@ -62,6 +66,18 @@ SHOTS = [
     Shot("ui_gallery", "20 key Down", "gallery-focus"),
     Shot("ui_gallery", "20 pointer {open_dialog}", "gallery-dialog"),
     Shot("ui_gallery", "20 pointer {open_dialog}\n40 key Down", "gallery-dialog-focus"),
+    Shot("ui_gallery", "10 pointer {controls}", "controls"),
+    Shot("ui_gallery", "10 pointer {controls}\n20 pointer move {effects}", "controls-hover"),
+    Shot("ui_gallery", "10 pointer {controls}\n20 pointer down {effects}", "controls-pressed"),
+    Shot("ui_gallery", "10 pointer {controls}\n20 pointer {effects}", "controls-toggled"),
+    Shot("ui_gallery", "10 pointer {controls}\n20 key Down\n24 key Down", "controls-toggle-focus"),
+    Shot("ui_gallery", "10 pointer {controls}\n20 key Down\n24 key Down\n28 key Down\n32 key Down"
+         "\n36 key Right", "controls-slider-focus"),
+    Shot("ui_gallery", "10 pointer {controls}\n20 pointer down {thumb}\n30 pointer move {drag_to}",
+         "controls-drag"),
+    Shot("ui_gallery", "10 pointer {controls}\n20 pad dpad_down", "controls-controller"),
+    Shot("ui_gallery", "10 pointer {controls}\n20 touch down {blank}\n22 touch up {blank}",
+         "controls-touch"),
 ]
 
 

@@ -1,14 +1,18 @@
-// Every widget on one screen: two columns, or one where the window is narrow.
+// Every widget, on two pages that each fit a phone: two columns, or one where the window is
+// narrow.
 
 import { log } from "@cogs/engine";
 import type { TextureHandle } from "@cogs/engine";
 import { Fragment, h, useState } from "@cogs/engine/ui";
 import type { UiNode } from "@cogs/engine/ui";
 import { Button } from "@cogs/engine/widgets/button";
+import { Hint } from "@cogs/engine/widgets/hint";
 import { Image } from "@cogs/engine/widgets/image";
 import { Label } from "@cogs/engine/widgets/label";
 import { Modal } from "@cogs/engine/widgets/modal";
 import { Panel } from "@cogs/engine/widgets/panel";
+import { Slider } from "@cogs/engine/widgets/slider";
+import { Toggle } from "@cogs/engine/widgets/toggle";
 
 import t from "./strings";
 
@@ -64,10 +68,53 @@ function Images(props: { cog: TextureHandle }): UiNode {
     );
 }
 
+/** A toggle on, one off and one disabled. */
+function Toggles(): UiNode {
+    const [music, setMusic] = useState(true);
+    const [effects, setEffects] = useState(false);
+    return (
+        <Section title={t("toggles")}>
+            <Toggle label={t("music")} value={music} onChange={setMusic} />
+            <Toggle label={t("effects")} value={effects} onChange={setEffects} />
+            <Toggle label={t("unavailableSetting")} value onChange={setMusic} disabled />
+        </Section>
+    );
+}
+
+/** A slider at each end, one between them and one disabled. */
+function Sliders(): UiNode {
+    const [low, setLow] = useState(0);
+    const [middle, setMiddle] = useState(40);
+    const [high, setHigh] = useState(100);
+    const slider = (value: number, onChange: (this: void, next: number) => void): UiNode => (
+        <Slider value={value} min={0} max={100} step={10} onChange={onChange} onCommit={(kept) => log(`gallery: level ${kept}`)} />
+    );
+    return (
+        <Section title={t("sliders")}>
+            <Label variant="caption" color="textMuted">{t("level", { level: middle })}</Label>
+            {slider(middle, setMiddle)}
+            {slider(low, setLow)}
+            {slider(high, setHigh)}
+            <Label variant="caption" color="textMuted">{t("fixed")}</Label>
+            <Slider value={70} min={0} max={100} step={10} onChange={setMiddle} disabled />
+        </Section>
+    );
+}
+
+/** A hint for the pause action. */
+function Hints(): UiNode {
+    return (
+        <Section title={t("hints")}>
+            <Hint action="pause" text={(button) => t("pauseHint", { button })} />
+        </Section>
+    );
+}
+
 /** The whole screen. */
 function Gallery(props: { cog: TextureHandle; wide: boolean }): UiNode {
     const [presses, setPresses] = useState(0);
     const [asking, setAsking] = useState(false);
+    const [controls, setControls] = useState(false);
     const openDialog = (): void => {
         log("gallery: dialog opened");
         setAsking(true);
@@ -85,17 +132,40 @@ function Gallery(props: { cog: TextureHandle; wide: boolean }): UiNode {
         <>
             <box width="100%" height="100%" padding={16} alignX="centre">
                 <box width="grow" maxWidth={props.wide ? COLUMN * 2 + GAP : COLUMN} gap={GAP}>
-                    <Label variant="title">{t("title")}</Label>
+                    <box width="100%" direction="row" alignY="middle">
+                        <box width="grow">
+                            <Label variant="title">{t("title")}</Label>
+                        </box>
+                        {controls && <Button label={t("back")} onPress={() => setControls(false)} />}
+                    </box>
                     <Label variant="caption" color="textMuted">{t("presses", { count: presses })}</Label>
                     <box width="100%" direction={props.wide ? "row" : "column"} gap={GAP}>
-                        <box width={columnWidth} gap={GAP}>
-                            <Buttons onPlay={play} />
-                            <Images cog={props.cog} />
-                        </box>
-                        <box width={columnWidth} gap={GAP}>
-                            <Labels />
-                            <Button label={t("openDialog")} onPress={openDialog} />
-                        </box>
+                        {controls ? (
+                            <>
+                                {/* all that takes the focus in one column: a slider keeps left and right */}
+                                <box width={columnWidth} gap={GAP}>
+                                    <Toggles />
+                                    <Sliders />
+                                </box>
+                                <box width={columnWidth} gap={GAP}>
+                                    <Hints />
+                                </box>
+                            </>
+                        ) : (
+                            <>
+                                <box width={columnWidth} gap={GAP}>
+                                    <Buttons onPlay={play} />
+                                    <Images cog={props.cog} />
+                                </box>
+                                <box width={columnWidth} gap={GAP}>
+                                    <Labels />
+                                    <box direction="row" gap={GAP}>
+                                        <Button label={t("openDialog")} onPress={openDialog} />
+                                        <Button label={t("controls")} onPress={() => setControls(true)} />
+                                    </box>
+                                </box>
+                            </>
+                        )}
                     </box>
                 </box>
             </box>

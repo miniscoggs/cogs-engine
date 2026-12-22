@@ -17,7 +17,7 @@ import { connectStores } from "../ui/stores";
 import type { UiStore } from "../ui/stores";
 import type { ViewMetrics } from "../view";
 import { finishTweens } from "../view/tween";
-import { endCapture, installControls } from "./input";
+import { checkInputLabels, endCapture, installControls } from "./input";
 import type { AppStoreLink } from "./store";
 
 /** An input or window event, valid only during the call it is passed to. */
@@ -236,6 +236,7 @@ class AppGame<State, Action extends GameAction, Event, Observation, Player> {
         }
         this.scenes?.frame(frame);
         checkFocusVisibility();
+        checkInputLabels();
         flushUi();
         this.scenes?.followFocus();
     }

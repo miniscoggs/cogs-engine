@@ -1,14 +1,13 @@
-import { h, useEffect, useFocusable, usePressable, useRef } from "../ui";
+import { h, useEffect, usePressable, useRef } from "../ui";
 import type { UiBoxProps, UiNode } from "../ui";
 import type { ViewNode } from "../view";
 import { Label } from "./label";
+import { FOCUS_RING, MIN_TARGET, useWidgetFocus } from "./shared";
 import { useTheme } from "./theme";
 import type { ThemeColor } from "./theme";
 
-const MIN_TARGET = 44; // dp a finger can hit
 const PRESSED_SCALE = { x: 0.96, y: 0.96 };
 const FULL_SCALE = { x: 1, y: 1 };
-const FOCUS_RING = 3; // dp
 
 /** The props of {@link Button}. */
 interface ButtonProps extends Pick<UiBoxProps, "width" | "minWidth" | "maxWidth" | "anchor" | "pivot" | "offset"> {
@@ -54,7 +53,7 @@ function Button(props: ButtonProps): UiNode {
             onPress();
         },
     });
-    const focus = useFocusable({ autoFocus, disabled });
+    const focus = useWidgetFocus({ autoFocus, disabled });
     useEffect(() => {
         if (press.pressed !== wasPressed.current) {
             wasPressed.current = press.pressed;
@@ -85,12 +84,6 @@ function Button(props: ButtonProps): UiNode {
             borderColor={colors.focusRing}
             {...press.props}
             {...focus.props}
-            onFocus={(event) => {
-                if (cogs_native.ui_focus_visible()) {
-                    play("focus");
-                }
-                return focus.props.onFocus?.(event);
-            }}
         >
             <Label textAlign="centre" color={disabled ? "onDisabled" : "onPrimary"}>{label}</Label>
         </box>

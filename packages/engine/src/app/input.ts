@@ -3,6 +3,9 @@
 
 import { controlsBindings, defaultControls, rebindable, resolveControls } from "../controls/controls";
 import type { Controls, ControlsDevice, ControlsSelection } from "../controls";
+import { useStore } from "../ui/hooks";
+import { checkStore } from "../ui/root";
+import type { UiStore } from "../ui/stores";
 
 /** What the player used last; keyboard and mouse count as one. */
 type InputDevice = cogs_native.InputDevice;
@@ -12,6 +15,11 @@ type InputCaptureDone = (this: void, binding: string | undefined) => void;
 
 let installed: { controls: Controls; selection: ControlsSelection } | undefined;
 let captureDone: InputCaptureDone | undefined;
+let applied = 0; // counts choices put in force
+
+/** What a label depends on: the device used last and the bindings in force. */
+const labelStore: UiStore<string> = { read: () => `${cogs_native.input_device()} ${applied}` };
+const wholeState = (state: string): string => state;
 
 /**
  * Input as it is now; presses and releases arrive as events instead. The controls are those
@@ -50,6 +58,7 @@ const input = {
         const current = requireInstalled();
         cogs_native.input_set_bindings(resolveControls(current.controls, selection));
         current.selection = selection;
+        applied++;
     },
     /** Returns the player's choice of controls in force. */
     selection(): ControlsSelection {
@@ -91,6 +100,21 @@ const input = {
     },
 };
 
+/** Has the components showing a label render again if it may have changed; the app calls this once a frame. */
+function checkInputLabels(): void {
+    checkStore(labelStore);
+}
+
+/**
+ * {@link input}.label for a component, which renders again when the device or the bindings change.
+ *
+ * @param action - One of the controls' actions.
+ */
+function useInputLabel(action: string): string | undefined {
+    useStore("useInputLabel", labelStore, wholeState);
+    return input.label(action);
+}
+
 /** Returns the installed controls; throws when startGame was given none. */
 function requireInstalled(): { controls: Controls; selection: ControlsSelection } {
     if (installed === undefined) {
@@ -124,5 +148,5 @@ function endCapture(binding: string | undefined): void {
     done(binding);
 }
 
-export { endCapture, input, installControls };
+export { checkInputLabels, endCapture, input, installControls, useInputLabel };
 export type { InputCaptureDone, InputDevice };
