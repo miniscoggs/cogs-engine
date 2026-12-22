@@ -131,6 +131,39 @@ TEST_CASE("one texture through two shadings makes a run per shading, grouped lik
     CHECK(list.runs()[1].texture == &atlas);
 }
 
+TEST_CASE("boxes, glyphs and images mixed on one layer make a run each, and layers split them") {
+    using cogs::render::SpriteShading;
+    FrameArena arena(arena_bytes);
+    SpriteList list(arena);
+    Texture atlas;
+    Sprite box = sprite_on(0, nullptr);
+    box.shading = SpriteShading::Box;
+    Sprite glyph = sprite_on(0, &atlas);
+    glyph.shading = SpriteShading::Msdf;
+    Sprite raised_box = box;
+    raised_box.layer = 1;
+    list.add(raised_box);            // 0
+    list.add(box);                   // 1
+    list.add(glyph);                 // 2
+    list.add(sprite_on(0, nullptr)); // 3, a plain quad: a box's null texture, another shading
+    list.add(box);                   // 4
+    list.add(glyph);                 // 5
+    list.sort();
+    CHECK(draw_order(list) == std::vector<std::uint32_t>{1, 4, 2, 5, 3, 0});
+    const auto runs = list.runs();
+    REQUIRE(runs.size() == 4);
+    CHECK(runs[0].shading == SpriteShading::Box);
+    CHECK(runs[0].count == 2);
+    CHECK(runs[1].shading == SpriteShading::Msdf);
+    CHECK(runs[1].texture == &atlas);
+    CHECK(runs[1].count == 2);
+    CHECK(runs[2].shading == SpriteShading::Image);
+    CHECK(runs[2].count == 1);
+    CHECK(runs[3].shading == SpriteShading::Box);
+    CHECK(runs[3].first == 5);
+    CHECK(runs[3].count == 1);
+}
+
 TEST_CASE("a sprite list keeps its sprites and empties when its arena resets") {
     FrameArena arena(256); // small, so the list grows into the arena's fallback
     SpriteList list(arena);

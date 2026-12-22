@@ -14,16 +14,26 @@ namespace cogs::render {
 
 namespace {
 
-// One sprite as shaders/sprite.wgsl reads it, a per-instance vertex.
+struct PremultipliedColor {
+    std::uint8_t channels[4]; // Unorm8x4
+};
+
+// One sprite as a per-instance vertex. Every shading shares the layout, so a flush is one buffer
+// in draw order; each shader declares only the attributes it reads.
 struct SpriteInstance {
     float center[2];
     float size[2];
     float rotation[2]; // cosine, sine
     float uv_rect[4];
-    std::uint8_t color[4]; // premultiplied, Unorm8x4
-    float distance_range;  // texels; text.wgsl only
+    PremultipliedColor color;
+    float distance_range; // texels; text.wgsl only
+    // box.wgsl only
+    PremultipliedColor border_color;
+    float corner_radius;
+    float border_width;
+    float pixel_size; // world units per screen pixel
 };
-static_assert(sizeof(SpriteInstance) == 48, "the vertex layout below assumes no padding");
+static_assert(sizeof(SpriteInstance) == 64, "the vertex layout below assumes no padding");
 
 constexpr std::uint64_t min_instance_capacity = 64;
 
@@ -31,15 +41,22 @@ std::uint8_t unorm8(double channel) {
     return static_cast<std::uint8_t>(std::clamp(channel, 0.0, 1.0) * 255.0 + 0.5);
 }
 
-SpriteInstance to_instance(const Sprite &sprite) {
-    const Color &color = sprite.color;
+PremultipliedColor premultiplied(const Color &color) {
+    return {{unorm8(color.r * color.a), unorm8(color.g * color.a), unorm8(color.b * color.a),
+             unorm8(color.a)}};
+}
+
+SpriteInstance to_instance(const Sprite &sprite, float pixel_size) {
     return {{sprite.position.x, sprite.position.y},
             {sprite.size.x, sprite.size.y},
             {std::cos(sprite.rotation), std::sin(sprite.rotation)},
             {sprite.uv.u0, sprite.uv.v0, sprite.uv.u1, sprite.uv.v1},
-            {unorm8(color.r * color.a), unorm8(color.g * color.a), unorm8(color.b * color.a),
-             unorm8(color.a)},
-            sprite.distance_range};
+            premultiplied(sprite.color),
+            sprite.distance_range,
+            premultiplied(sprite.border_color),
+            sprite.corner_radius,
+            sprite.border_width,
+            pixel_size};
 }
 
 VertexBufferLayout instance_layout() {
@@ -51,7 +68,11 @@ VertexBufferLayout instance_layout() {
                          {VertexFormat::Float32x2, offsetof(SpriteInstance, rotation), 2},
                          {VertexFormat::Float32x4, offsetof(SpriteInstance, uv_rect), 3},
                          {VertexFormat::Unorm8x4, offsetof(SpriteInstance, color), 4},
-                         {VertexFormat::Float32, offsetof(SpriteInstance, distance_range), 5}};
+                         {VertexFormat::Float32, offsetof(SpriteInstance, distance_range), 5},
+                         {VertexFormat::Unorm8x4, offsetof(SpriteInstance, border_color), 6},
+                         {VertexFormat::Float32, offsetof(SpriteInstance, corner_radius), 7},
+                         {VertexFormat::Float32, offsetof(SpriteInstance, border_width), 8},
+                         {VertexFormat::Float32, offsetof(SpriteInstance, pixel_size), 9}};
     return layout;
 }
 
@@ -95,7 +116,8 @@ bool SpriteBatch::create(const Renderer &renderer) {
     cameras_.clear();
     const bool pipelines_made =
         create_pipeline(SpriteShading::Image, cogs::shaders::sprite, "sprite") &&
-        create_pipeline(SpriteShading::Msdf, cogs::shaders::text, "text");
+        create_pipeline(SpriteShading::Msdf, cogs::shaders::text, "text") &&
+        create_pipeline(SpriteShading::Box, cogs::shaders::box, "box");
     sampler_ = Sampler::create(renderer, Filter::Linear);
     white_ = Texture::create(renderer, 1, 1, TextureFormat::Rgba8Unorm, "sprite white");
     const std::uint8_t white_texel[4] = {255, 255, 255, 255};
@@ -180,8 +202,9 @@ void SpriteBatch::flush(RenderPass &pass, const Camera2D &camera) {
         list_.clear();
         return;
     }
+    const float pixel_size = camera.zoom > 0.0f ? 1.0f / camera.zoom : 1.0f;
     for (std::size_t position = 0; position < order.size(); ++position) {
-        instances[position] = to_instance(sprites[order[position]]);
+        instances[position] = to_instance(sprites[order[position]], pixel_size);
     }
     const Matrix4 view_projection = camera.view_projection();
     camera_data->buffer.write(view_projection.data(), sizeof(view_projection));

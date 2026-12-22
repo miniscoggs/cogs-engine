@@ -42,11 +42,13 @@ struct UvRect {
     float v1 = 1.0f;
 };
 
-// How a sprite's texels become colour.
+// How a sprite's pixels get their colour.
 enum class SpriteShading : std::uint8_t {
     Image, // the texel, tinted
     Msdf,  // a multi-channel signed distance field, eg a glyph from a font atlas, tinted
+    Box,   // `color` alone, with rounded corners and a border; ignores the texture
 };
+constexpr std::size_t sprite_shading_count = 3;
 
 struct Sprite {
     Vec2 position; // of the centre, in world units
@@ -58,6 +60,10 @@ struct Sprite {
     const Texture *texture = nullptr; // must live until the flush; null draws `color` alone
     SpriteShading shading = SpriteShading::Image;
     float distance_range = 0.0f; // Msdf only: the field's range in texels, from the atlas
+    // Box only, in world units
+    float corner_radius = 0.0f;             // at most half the shorter side takes effect
+    float border_width = 0.0f;              // drawn inside the box
+    Color border_color{0.0, 0.0, 0.0, 1.0}; // straight alpha; replaces `color` under the border
 };
 
 // Consecutive sprites in draw order that share a texture and shading, so one instanced draw
@@ -109,9 +115,9 @@ class SpriteList {
 };
 
 // Draws a frame's sprites in as few instanced draws as their layers, textures and shading allow,
-// through shaders/sprite.wgsl (Image) or shaders/text.wgsl (Msdf) with premultiplied-alpha
-// blending. Collect with draw(), then flush() inside the renderer's frame, as often as there are
-// cameras to draw through.
+// through shaders/sprite.wgsl (Image), shaders/text.wgsl (Msdf) or shaders/box.wgsl (Box) with
+// premultiplied-alpha blending. Collect with draw(), then flush() inside the renderer's frame, as
+// often as there are cameras to draw through.
 class SpriteBatch {
   public:
     explicit SpriteBatch(FrameArena &arena) : list_(arena) {}
@@ -144,7 +150,7 @@ class SpriteBatch {
     // a frame needs a buffer of its own
     struct CameraSlot {
         Buffer buffer;
-        std::array<BindGroup, 2> groups; // per SpriteShading
+        std::array<BindGroup, sprite_shading_count> groups; // per SpriteShading
     };
 
     bool create_pipeline(SpriteShading shading, std::string_view wgsl, std::string_view label);
@@ -158,7 +164,7 @@ class SpriteBatch {
 
     SpriteList list_;
     const Renderer *renderer_ = nullptr;
-    std::array<ShadingPipeline, 2> pipelines_;
+    std::array<ShadingPipeline, sprite_shading_count> pipelines_;
     std::vector<CameraSlot> cameras_; // one per flush of the busiest frame so far
     Sampler sampler_;
     Texture white_; // what a sprite without a texture samples

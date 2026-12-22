@@ -62,3 +62,4 @@ Code and configuration that was written on Windows but only runs on macOS or in 
 - `engine/audio` in Chrome: after the page's first click the playground's click and chime and the demo's sounds are heard.
 - The playground in Chrome on a Mac: a click puts the nearest cog exactly under the pointer and the scene resizes with the window.
 - `apps/demo` with touch input in Chrome: one tap moves the catcher to that lane, a tap on the pause button opens the pause overlay without also moving, a tap anywhere resumes, and a tap after game over starts exactly one new game.
+- `shaders/box.wgsl` on Metal and in a browser: its pixels are tested only through D3D12 on WARP; it uses no derivatives and ten vertex attributes in one buffer, within the WebGPU default limits.
