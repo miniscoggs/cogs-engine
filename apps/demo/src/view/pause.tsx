@@ -37,7 +37,7 @@ function PauseMenu(props: { cog: cogs_native.TextureHandle }): UiNode {
 
 const pause = defineScene(cogCatcherGame, {
     id: "pause",
-    contexts: ["pausing", "ui"],
+    contexts: ["play", "ui"],
     assets: { cog: { texture: "sprites/cog" } },
     overlay: true,
     transition: { kind: "crossfade", duration: 0.15 },

@@ -1,0 +1,29 @@
+# Input for the Cog Catcher demo by keys and a controller, played by tools/tests/smoke.py: a
+# setting and two bindings are changed, then played with. demo_relaunch.sim is the next launch.
+20 confirm
+# Settings: UI scale up a step, to 125%, then Controls
+40 key Down
+44 key Return
+60 key Down
+64 key Right
+72 key Down
+76 key Down
+80 key Return
+# down to the Pause key and make it O
+100 key Down
+104 key Down
+108 key Return
+116 key O
+# across to its controller button and make it north (Y)
+130 key Right
+134 key Return
+142 pad north
+# back to Settings and to the menu, up to Play
+156 key Escape
+176 key Escape
+196 key Up
+200 key Return
+# O opens the pause menu and closes it; then north opens it
+290 key O
+330 key O
+370 pad north

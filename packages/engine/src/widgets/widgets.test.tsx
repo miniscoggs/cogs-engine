@@ -347,6 +347,7 @@ describe("slider", () => {
         fake.fireUi(slider, "uiNav", { direction: "right" });
         fake.fireUi(slider, "uiNav", { direction: "left" });
         expect(calls).toEqual(["change 10", "commit 10", "change 9", "commit 9"]);
+        expect(fake.sounds).toEqual([defaultTheme.sounds.press, defaultTheme.sounds.press]); // a step each
         expect(fake.focusMoves).toEqual([]);
         fake.fireUi(slider, "uiNav", { direction: "up" });
         fake.fireUi(slider, "uiNav", { direction: "down" });

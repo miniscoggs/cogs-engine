@@ -12,19 +12,22 @@ build/f1_smoke.png and build/f1_smoke.log. Fails unless it exits 0 having played
 the scripted confirm, applied the scripted pointer press, drawn in at most the gate's draw calls
 with no GPU errors, and written the capture.
 
-demo: the demo several times over three scripts, each run stopping at a different frame and writing
+demo: the demo several times over five scripts, each run stopping at a different frame and writing
 its last frame and output as build/demo_<run>.png and .log. tests/fixtures/demo.sim plays by keys:
 splash, menu, gameplay, pause menu, menu, gameplay, then confirm once a second, which starts a new
 game whenever one is over. demo_pointer.sim does the same by pointer, and demo_unplug.sim unplugs
-the controller during play. Each run must exit 0 with no script or GPU errors and the expected
-scene stack; no tick may run on a paused frame, the gameplay run must have spent the pause paused,
-and the runs that play to the end must have logged a game over and then a new game.
+the controller during play. demo_rebind.sim changes the UI scale and rebinds pause to another key
+and another controller button, then uses both; the relaunch run starts again on the files it left,
+which must still have the scale and the key. Each run must exit 0 with no script or GPU errors and
+the expected scene stack; no tick may run on a paused frame, the gameplay run must have spent the
+pause paused, and the runs that play to the end must have logged a game over and then a new game.
 """
 
 import argparse
 import json
 import os
 import platform
+import shutil
 import subprocess
 import sys
 from pathlib import Path
@@ -53,6 +56,8 @@ FIXTURES = REPO_ROOT / "tests" / "fixtures"
 DEMO_KEYS = FIXTURES / "demo.sim"
 DEMO_POINTER = FIXTURES / "demo_pointer.sim"
 DEMO_UNPLUG = FIXTURES / "demo_unplug.sim"
+DEMO_REBIND = FIXTURES / "demo_rebind.sim"
+DEMO_RELAUNCH = FIXTURES / "demo_relaunch.sim"
 DEMO_WINDOW = ["--size", "1280x720", "--display-scale", "1"]  # what the pointer positions are for
 DEMO_CONFIRM_FRAME = 20  # demo.sim's confirm that skips the splash
 DEMO_PAUSE_FRAMES = (180, 240)  # its pause press and the key that plays again from the menu
@@ -71,7 +76,14 @@ DEMO_RUNS = {
     "pointer_quit": (DEMO_POINTER, 232, ["menu"]),
     "pointer_restart": (DEMO_POINTER, 1440, ["gameplay"]),
     "unplug": (DEMO_UNPLUG, 190, ["gameplay", "pause"]),
+    "rebind_key": (DEMO_REBIND, 315, ["gameplay", "pause"]),
+    "rebind_pad": (DEMO_REBIND, 400, ["gameplay", "pause"]),
+    "relaunch": (DEMO_RELAUNCH, 200, ["gameplay", "pause"]),
 }
+DEMO_STORAGE = {"relaunch": "rebind_pad"}  # runs that start on another's files; the rest on none
+# the screen's width in dp once demo_rebind.sim has set the UI scale to 125%
+DEMO_SCALED_RUNS = ("rebind_key", "rebind_pad", "relaunch")
+DEMO_SCALED_WIDTH = 1024
 # what the demo logs when a round ends and when the next begins
 DEMO_GAME_OVER_TEXT = "cog catcher: game over"
 DEMO_NEW_GAME_TEXT = "cog catcher: new game"
@@ -165,6 +177,8 @@ def check_demo_run(shot, output, summary, frames, scenes):
         if summary.get("paused_frames", 0) < least:
             failures.append(f"was paused {summary.get('paused_frames')} frames, expected at "
                             f"least {least}")
+    if shot in DEMO_SCALED_RUNS and summary.get("screen_width") != DEMO_SCALED_WIDTH:
+        failures.append(f"was {summary.get('screen_width')} dp wide, expected {DEMO_SCALED_WIDTH}")
     if shot.endswith("restart"):
         game_over = output.find(DEMO_GAME_OVER_TEXT)
         if game_over < 0:
@@ -180,9 +194,12 @@ def smoke_demo(preset):
         label = f"demo {shot}"
         capture = REPO_ROOT / "build" / f"demo_{shot}.png"
         log = REPO_ROOT / "build" / f"demo_{shot}.log"
+        storage = REPO_ROOT / "build" / preset / "smoke" / "storage" / DEMO_STORAGE.get(shot, shot)
+        if shot not in DEMO_STORAGE:
+            shutil.rmtree(storage, ignore_errors=True)
         command = [str(demo_binary(preset)), "--frames", str(frames), "--exit", *SOFTWARE_FLAGS,
                    *DEMO_WINDOW, "--capture", str(capture), "--simulate", str(script), "--storage",
-                   str(REPO_ROOT / "build" / preset / "smoke" / "storage" / shot)]
+                   str(storage)]
         output = run_app(label, command, capture, log)
         summary = run_summary(label, output)
         check_demo_run(shot, output, summary, frames, scenes)

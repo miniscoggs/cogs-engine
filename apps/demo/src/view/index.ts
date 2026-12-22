@@ -5,5 +5,5 @@ export { default as gameOver } from "./game_over";
 export { default as gameplay } from "./gameplay";
 export { default as menu } from "./menu";
 export { default as pause } from "./pause";
-export { controlsScreen, settings } from "./settings";
+export { controlsScreen, settingsScreen } from "./settings";
 export { default as splash } from "./splash";

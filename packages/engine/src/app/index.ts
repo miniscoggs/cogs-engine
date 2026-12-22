@@ -2,7 +2,7 @@
 
 export { AppStore, defineApp } from "./store";
 export type { AppDefinition } from "./store";
-export { input } from "./input";
+export { input, useControlsSelection, useInputLabel } from "./input";
 export type { InputCaptureDone, InputDevice } from "./input";
 export { assets, audio, clock, platform } from "./services";
 export type {

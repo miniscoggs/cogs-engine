@@ -56,6 +56,10 @@ function Slider(props: SliderProps): UiNode {
         onChange(next);
         return true;
     };
+    const commit = (): void => {
+        play("press");
+        onCommit?.(latest.current);
+    };
     const follow = (event: UiPointerEvent): void => {
         const node = track.current;
         const size = node?.size;
@@ -96,8 +100,7 @@ function Slider(props: SliderProps): UiNode {
                 if (pointer.current === event.id) {
                     pointer.current = undefined;
                     if (!disabled) {
-                        play("press");
-                        onCommit?.(latest.current);
+                        commit();
                     }
                 }
                 return true;
@@ -110,7 +113,7 @@ function Slider(props: SliderProps): UiNode {
                 const steps = (latest.current - min) / step;
                 const beside = event.direction === "left" ? Math.ceil(steps - 1 - STEP_SLACK) : Math.floor(steps + 1 + STEP_SLACK);
                 if (change(min + beside * step)) {
-                    onCommit?.(latest.current);
+                    commit();
                 }
                 return true;
             }}

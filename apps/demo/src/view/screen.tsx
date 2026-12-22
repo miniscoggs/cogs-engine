@@ -11,6 +11,8 @@ import { sizes, theme } from "./theme";
 interface ScreenProps extends Pick<UiBoxProps, "interactive" | "onClick" | "onConfirm" | "onCancel"> {
     /** Stretched over the window; without one the game under the screen is dimmed. */
     background?: cogs_native.TextureHandle;
+    /** Starts at the top, not in the middle, eg so that what does not fit loses its end. Default false. */
+    top?: boolean;
     children?: UiNode;
 }
 
@@ -29,7 +31,7 @@ function themed(element: UiNode): UiNode {
  * @param props - What is behind, what is inside and the events the screen takes.
  */
 function Screen(props: ScreenProps): UiNode {
-    const { background, children, ...handlers } = props;
+    const { background, top = false, children, ...handlers } = props;
     const { colors, spacing } = useTheme();
     return (
         <>
@@ -38,7 +40,7 @@ function Screen(props: ScreenProps): UiNode {
             ) : (
                 <image edgeToEdge width="100%" height="100%" texture={background} />
             )}
-            <box width="100%" height="100%" padding={spacing.medium} gap={spacing.medium} alignX="centre" alignY="middle" {...handlers}>
+            <box width="100%" height="100%" padding={spacing.medium} gap={spacing.medium} alignX="centre" alignY={top ? "top" : "middle"} {...handlers}>
                 {children}
             </box>
         </>

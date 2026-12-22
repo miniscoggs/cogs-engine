@@ -41,6 +41,15 @@ describe("input service", () => {
         expect(input.label("jump")).toBe(undefined);
     });
 
+    it("labels the engine's menu actions, and any one binding", () => {
+        expect([input.label("ui.confirm"), input.label("ui.cancel")]).toEqual(["<Space>", "<Escape>"]);
+        fake.device = "controller";
+        expect([input.label("ui.confirm"), input.label("ui.cancel")]).toEqual(["<pad:south>", "<pad:east>"]);
+        fake.device = "touch";
+        expect(input.label("ui.confirm")).toBe(undefined);
+        expect(input.bindingLabel("Left")).toBe("<Left>");
+    });
+
     it("hands a captured binding over once", () => {
         input.capture("controller", (binding) => captured.push(binding ?? "cancelled"));
         expect(fake.capturing).toBe("controller");

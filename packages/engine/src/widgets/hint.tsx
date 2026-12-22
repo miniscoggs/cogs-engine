@@ -5,7 +5,7 @@ import { Label } from "./label";
 
 /** The props of {@link Hint}. */
 interface HintProps {
-    /** One of the controls' actions. */
+    /** One of the controls' actions, "ui.confirm" or "ui.cancel". */
     action: string;
     /** Returns the words around the action's label, eg with `t`. */
     text: (this: void, label: string) => string;

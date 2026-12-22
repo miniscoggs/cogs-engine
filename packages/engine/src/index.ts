@@ -20,7 +20,21 @@ function log(message: string): void {
 }
 
 export { log };
-export { AppGame, AppStore, assets, audio, clock, defineApp, defineSettings, input, platform, Settings, startGame } from "./app";
+export {
+    AppGame,
+    AppStore,
+    assets,
+    audio,
+    clock,
+    defineApp,
+    defineSettings,
+    input,
+    platform,
+    Settings,
+    startGame,
+    useControlsSelection,
+    useInputLabel,
+} from "./app";
 export type {
     AppConfig,
     AppDefinition,

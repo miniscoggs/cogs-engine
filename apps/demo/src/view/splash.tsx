@@ -1,7 +1,7 @@
 // The splash: the title fades in over a turning cog, then the menu shows after a moment or on
 // confirm or a tap. It holds the clock while it shows, so no cog falls before play.
 
-import { defineScene } from "@cogs/engine";
+import { defineScene, useInputLabel } from "@cogs/engine";
 import type { ViewNode } from "@cogs/engine";
 import { h, useEffect, useRef } from "@cogs/engine/ui";
 import type { UiNode } from "@cogs/engine/ui";
@@ -26,6 +26,7 @@ function leave(): boolean {
 
 function Splash(props: { background: cogs_native.TextureHandle; cog: cogs_native.TextureHandle }): UiNode {
     const cog = useSpin(SPIN_SECONDS);
+    const button = useInputLabel("ui.confirm");
     const words = useRef<ViewNode>();
     useEffect(() => {
         if (words.current !== undefined) {
@@ -38,7 +39,7 @@ function Splash(props: { background: cogs_native.TextureHandle; cog: cogs_native
             <image ref={cog} texture={props.cog} width={sizes.logo} height={sizes.logo} />
             <box ref={words} width="100%" alignX="centre" gap={sizes.life}>
                 <Label variant="title" textAlign="centre">{t("title")}</Label>
-                <Label textAlign="centre">{t("start")}</Label>
+                <Label textAlign="centre">{button === undefined ? t("tapToStart") : t("pressToStart", { button })}</Label>
             </box>
         </Screen>
     );

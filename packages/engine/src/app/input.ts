@@ -22,6 +22,12 @@ let applied = 0; // counts choices put in force
 const labelStore: UiStore<string> = { read: () => `${cogs_native.input_device()} ${applied}` };
 const wholeState = (state: string): string => state;
 
+/** What to show for the engine's own menu actions, which are the same in every game. */
+const UI_BINDINGS: Readonly<Record<string, Readonly<Record<ControlsDevice, string>>>> = {
+    "ui.confirm": { keyboard: "Space", controller: "pad:south" },
+    "ui.cancel": { keyboard: "Escape", controller: "pad:east" },
+};
+
 /**
  * Input as it is now; presses and releases arrive as events instead. The controls are those
  * startGame was given, on their default presets until apply changes them.
@@ -86,15 +92,24 @@ const input = {
      * Returns what to show for an action on the device used last: its first binding there, as the
      * player's keyboard layout or controller names it. Nothing on touch, or when it has none.
      *
-     * @param action - One of the controls' actions.
+     * @param action - One of the controls' actions, "ui.confirm" or "ui.cancel".
      */
     label(action: string): string | undefined {
         const device = cogs_native.input_device();
-        if (installed === undefined || device === "touch") {
+        if (device === "touch") {
             return undefined;
         }
-        const binding = controlsBindings(installed.controls, installed.selection, device, action).find((candidate) => rebindable(candidate));
+        const own = installed === undefined ? [] : controlsBindings(installed.controls, installed.selection, device, action);
+        const binding = UI_BINDINGS[action]?.[device] ?? own.find((candidate) => rebindable(candidate));
         return binding === undefined ? undefined : cogs_native.input_label(binding);
+    },
+    /**
+     * Returns what to show for one binding, as the player's keyboard layout or controller names it.
+     *
+     * @param binding - The binding, eg from controlsBindings.
+     */
+    bindingLabel(binding: string): string {
+        return cogs_native.input_label(binding);
     },
     /** Returns the device the player used last. */
     device(): InputDevice {
@@ -110,11 +125,42 @@ function checkInputLabels(): void {
 /**
  * {@link input}.label for a component, which renders again when the device or the bindings change.
  *
- * @param action - One of the controls' actions.
+ * @param action - One of the controls' actions, "ui.confirm" or "ui.cancel".
+ * @returns What to show, or nothing on touch or when the action has no binding.
+ *
+ * @example
+ * ```tsx
+ * import { useInputLabel } from "@cogs/engine";
+ *
+ * function Start() {
+ *     const button = useInputLabel("ui.confirm");
+ *     return <Label>{button === undefined ? t("tapToStart") : t("pressToStart", { button })}</Label>;
+ * }
+ * ```
  */
 function useInputLabel(action: string): string | undefined {
     useStore("useInputLabel", labelStore, wholeState);
     return input.label(action);
+}
+
+/**
+ * {@link input}.selection for a component, eg a controls page, which renders again when the choice
+ * or the device used last changes, as either may change what input.bindingLabel says.
+ *
+ * @returns The player's choice of controls in force.
+ *
+ * @example
+ * ```tsx
+ * import { controlsAreCustom, useControlsSelection } from "@cogs/engine";
+ *
+ * function Changed() {
+ *     return <Label>{controlsAreCustom(useControlsSelection(), "keyboard") ? t("custom") : t("standard")}</Label>;
+ * }
+ * ```
+ */
+function useControlsSelection(): ControlsSelection {
+    useStore("useControlsSelection", labelStore, wholeState);
+    return input.selection();
 }
 
 /**
@@ -160,5 +206,5 @@ function endCapture(binding: string | undefined): void {
     done(binding);
 }
 
-export { checkInputLabels, endCapture, input, installControls, useInputLabel, watchControls };
+export { checkInputLabels, endCapture, input, installControls, useControlsSelection, useInputLabel, watchControls };
 export type { InputCaptureDone, InputDevice };

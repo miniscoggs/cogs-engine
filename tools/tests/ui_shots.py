@@ -11,6 +11,7 @@ be built. tools/verify.py does not run this, as nothing here judges the pictures
 
 import argparse
 import platform
+import shutil
 import sys
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
@@ -64,13 +65,23 @@ POINTS = {
 # Cog Catcher by keys, up to each of its screens: a confirm leaves the splash for the menu
 DEMO_MENU = "10 confirm"
 DEMO_SETTINGS = DEMO_MENU + "\n30 key Down\n34 key Return"
+DEMO_SCALED = DEMO_SETTINGS + "\n46 key Down\n50 key Right\n54 key Right"  # UI scale to 150%
+# past volume, UI scale and fullscreen, to the button
+DEMO_CONTROLS = DEMO_SETTINGS + "\n46 key Down\n50 key Down\n54 key Down\n58 key Return"
+DEMO_CAPTURE = DEMO_CONTROLS + "\n76 key Return"
 DEMO_PLAY = DEMO_MENU + "\n30 key Return"
 DEMO_PAUSE = DEMO_PLAY + "\n90 pause"
 SHOTS = [
     Shot("demo", "", "demo-splash", 30),  # before it moves on by itself
     Shot("demo", DEMO_MENU, "demo-menu"),
     Shot("demo", DEMO_SETTINGS, "demo-settings"),
-    Shot("demo", DEMO_SETTINGS + "\n50 key Return", "demo-controls"),
+    Shot("demo", DEMO_SCALED, "demo-settings-150"),
+    Shot("demo", DEMO_CONTROLS, "demo-controls", 90),
+    Shot("demo", DEMO_SCALED + "\n62 key Down\n66 key Down\n70 key Return", "demo-controls-150",
+         110),
+    Shot("demo", DEMO_CAPTURE + "\n84 key Q", "demo-controls-custom", 110),
+    Shot("demo", DEMO_CONTROLS + "\n76 key Right\n80 key Return", "demo-capture-pad", 110),
+    Shot("demo", DEMO_CAPTURE, "demo-capture", 110),
     Shot("demo", DEMO_PLAY, "demo-gameplay", 200),
     Shot("demo", DEMO_PAUSE, "demo-pause", 130),
     Shot("demo", DEMO_PAUSE + "\n110 key Down\n114 key Return", "demo-pause-settings", 150),
@@ -107,6 +118,8 @@ def take(preset, shot, size_name):
     label = f"{shot.name}-{size_name}"
     points = {name: in_pixels(point, size, " ")
               for name, point in POINTS[shot.app][size_name].items()}
+    storage = SHOTS_DIR / "storage" / label
+    shutil.rmtree(storage, ignore_errors=True)  # settings an earlier run saved
     script = SHOTS_DIR / f"{label}.sim"
     script.write_text(shot.script.format(**points) + "\n", encoding="utf-8")
     capture = SHOTS_DIR / f"{label}.png"
@@ -115,7 +128,7 @@ def take(preset, shot, size_name):
                "--exit", "--software", "--size", in_pixels((size.width, size.height), size, "x"),
                "--display-scale", str(size.display_scale), "--safe-area",
                in_pixels(size.safe_area, size, ","), "--simulate", str(script), "--storage",
-               str(SHOTS_DIR / "storage" / label), "--capture", str(capture)]
+               str(storage), "--capture", str(capture)]
     output = run_app(label, command, capture, SHOTS_DIR / f"{label}.log")
     summary = run_summary(label, output)
     for key in ("script_errors", "gpu_errors"):

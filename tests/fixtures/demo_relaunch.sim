@@ -1,0 +1,6 @@
+# Input for the Cog Catcher demo, played by tools/tests/smoke.py on the files demo_rebind.sim left:
+# P no longer pauses, and O does. Were P still bound, O would close the menu it opened.
+20 confirm
+40 key Return
+130 key P
+170 key O

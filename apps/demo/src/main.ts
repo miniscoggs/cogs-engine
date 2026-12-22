@@ -2,19 +2,20 @@
 
 import { log, startGame } from "@cogs/engine";
 
-import { controls, loadRecords, onQuit, recordScore, screens } from "./control";
+import { controls, loadRecords, onQuit, recordScore, screens, settings } from "./control";
 import { cogCatcherGame } from "./rules/cog_catcher";
 import { DESIGN_SIZE } from "./view/layout";
-import { controlsScreen, gameOver, gameplay, menu, pause, sceneStack, settings, splash } from "./view";
+import { controlsScreen, gameOver, gameplay, menu, pause, sceneStack, settingsScreen, splash } from "./view";
 
 startGame({
     id: "cog-catcher",
     title: "Cog Catcher",
     designSize: DESIGN_SIZE,
     controls,
+    settings,
     app: screens,
     game: cogCatcherGame,
-    scenes: [splash, menu, settings, controlsScreen, gameplay, pause, gameOver],
+    scenes: [splash, menu, settingsScreen, controlsScreen, gameplay, pause, gameOver],
     start: (app) => {
         loadRecords();
         onQuit(() => app.quit());

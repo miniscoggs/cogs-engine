@@ -27,7 +27,7 @@ function GameOver(props: { best: number; onRestart: (this: void) => void }): UiN
 
 const gameOver = defineScene(cogCatcherGame, {
     id: "gameover",
-    contexts: ["pausing", "ui"],
+    contexts: ["play", "ui"],
     enter: (ctx) => {
         ctx.mount(themed(<GameOver best={bestScore()} onRestart={() => ctx.dispatch({ type: "restart" })} />));
     },
