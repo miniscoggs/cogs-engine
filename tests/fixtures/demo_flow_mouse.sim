@@ -1,0 +1,21 @@
+# The whole of the Cog Catcher demo's flow by mouse alone, played by tools/tests/smoke.py:
+# splash, menu, settings, Controls, back twice, play, the pause menu and back to the menu. The
+# smoke stops on the Controls page (frame 100), on the pause menu (262) and at the end.
+# skip the splash
+20 pointer 640 360
+# Settings
+40 pointer 640 399
+# Controls
+70 pointer 640 457
+# Back, to the settings
+110 pointer 941 216
+# Back, to the menu
+140 pointer 640 517
+# Play
+170 pointer 640 340
+# the leftmost lane
+200 pointer 280 400
+# the pause button
+230 pointer 1236 44
+# Quit to menu
+270 pointer 640 497

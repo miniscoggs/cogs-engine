@@ -1,0 +1,30 @@
+# The whole of the Cog Catcher demo's flow by touch alone, played by tools/tests/smoke.py:
+# splash, menu, settings, Controls, back twice, play, the pause menu and back to the menu. The
+# smoke stops on the Controls page (frame 100), on the pause menu (262) and at the end.
+# skip the splash
+20 touch down 640 360
+22 touch up 640 360
+# Settings
+40 touch down 640 399
+42 touch up 640 399
+# Controls
+70 touch down 640 457
+72 touch up 640 457
+# Back, to the settings
+110 touch down 941 216
+112 touch up 941 216
+# Back, to the menu
+140 touch down 640 517
+142 touch up 640 517
+# Play
+170 touch down 640 340
+172 touch up 640 340
+# the leftmost lane
+200 touch down 280 400
+202 touch up 280 400
+# the pause button
+230 touch down 1236 44
+232 touch up 1236 44
+# Quit to menu
+270 touch down 640 497
+272 touch up 640 497

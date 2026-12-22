@@ -91,6 +91,7 @@ ERRORS_HOLD_RUNS = {
 SCRIPTED_SMOKE = REPO_ROOT / "tools" / "tests" / "smoke.py"
 WEB_SMOKE = REPO_ROOT / "tools" / "tests" / "web_smoke.py"
 WEB_SMOKE_SKIPPED = 2  # web_smoke.py's exit code when Edge is not installed
+WEB_SMOKE_TIMEOUT_SECONDS = 660  # more than its two visits may take
 WORKFLOW_LINT = REPO_ROOT / "tools" / "lint_workflows.py"
 PACKAGE_LOCK = REPO_ROOT / "package-lock.json"
 INSTALLED_LOCK = REPO_ROOT / "node_modules" / ".package-lock.json"  # npm's record of the install
@@ -468,7 +469,7 @@ def run_web_smoke(presets):
         return
     command = [sys.executable, str(WEB_SMOKE), "--preset", "web-debug"]
     print(f"\n== web smoke: {' '.join(command)}", flush=True)
-    code = subprocess.run(command, cwd=REPO_ROOT, timeout=SMOKE_TIMEOUT_SECONDS * 2).returncode
+    code = subprocess.run(command, cwd=REPO_ROOT, timeout=WEB_SMOKE_TIMEOUT_SECONDS).returncode
     if code == WEB_SMOKE_SKIPPED:
         print("== web smoke: skipped, Microsoft Edge not found", flush=True)
     elif code != 0:

@@ -85,6 +85,8 @@ SHOTS = [
     Shot("demo", DEMO_PLAY, "demo-gameplay", 200),
     Shot("demo", DEMO_PAUSE, "demo-pause", 130),
     Shot("demo", DEMO_PAUSE + "\n110 key Down\n114 key Return", "demo-pause-settings", 150),
+    Shot("demo", DEMO_PAUSE + "\n110 key Down\n114 key Return\n134 key Down\n138 key Down"
+         "\n142 key Down\n146 key Return", "demo-pause-controls", 180),
     # long enough with no more input for three cogs to get past
     Shot("demo", DEMO_PLAY, "demo-game-over", 1500),
     Shot("ui_gallery", "", "gallery"),

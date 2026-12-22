@@ -2,7 +2,7 @@
 
 import { log, startGame } from "@cogs/engine";
 
-import { controls, loadRecords, onQuit, recordScore, screens, settings } from "./control";
+import { bestScore, controls, loadRecords, onQuit, recordScore, screens, settings } from "./control";
 import { cogCatcherGame } from "./rules/cog_catcher";
 import { DESIGN_SIZE } from "./view/layout";
 import { controlsScreen, gameOver, gameplay, menu, pause, sceneStack, settingsScreen, splash } from "./view";
@@ -18,6 +18,8 @@ startGame({
     scenes: [splash, menu, settingsScreen, controlsScreen, gameplay, pause, gameOver],
     start: (app) => {
         loadRecords();
+        // what was saved, for a scripted run to check across launches
+        log(`cog catcher: best score ${tostring(bestScore())}, ui scale ${tostring(settings.get("ui.scale"))}`);
         onQuit(() => app.quit());
     },
     // here rather than in a scene, as it holds whichever is on top

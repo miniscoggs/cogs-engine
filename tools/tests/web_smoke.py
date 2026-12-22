@@ -3,10 +3,12 @@
 
     python tools/tests/web_smoke.py [--preset web-debug]
 
-Serves build/<preset>/apps/demo/ and tests/fixtures on a local port, opens the demo's page with
-launch arguments in its query (see apps/demo/shell.html), plays tests/fixtures/demo.sim and reads
-the JSON run summary the page copies into its #log element. The server and the browser are always
-stopped, on failure too. Exit 0 means it passed; exit 2 means no Edge, which
+Serves build/<preset>/apps/demo/ and the input script on a local port and opens the demo's page
+with launch arguments in its query (see apps/demo/shell.html), twice in one browser profile. The
+first visit plays tests/fixtures/demo_flow_keyboard.sim, raises the UI scale and then plays games;
+the second reloads the page and must find that scale and the best score again, from IndexedDB.
+Each run's output is what the page copies into its #log element. The server and the browser are
+always stopped, on failure too. Exit 0 means it passed; exit 2 means no Edge, which
 tools/verify.py --full reports and skips.
 """
 
@@ -14,6 +16,7 @@ import argparse
 import functools
 import http.server
 import json
+import re
 import shutil
 import subprocess
 import sys
@@ -26,8 +29,18 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 from toolchain_env import ToolError  # noqa: E402
 from verify import REPO_ROOT  # noqa: E402
 
-FRAMES = 360
-TIMEOUT_SECONDS = 120
+FRAMES = 3000  # long enough for about ten games, so that one of them scores
+RELOAD_FRAMES = 60
+FLOW = REPO_ROOT / "tests" / "fixtures" / "demo_flow_keyboard.sim"
+# after the flow, which ends on the menu: into the settings, to the UI scale from wherever the
+# focus was left, up a step, back, and play
+CHANGE_AND_PLAY = ["300 key Down", "304 key Return", "320 key Up", "324 key Up", "328 key Up",
+                   "332 key Down", "336 key Right", "350 key Escape", "370 key Up", "374 key Return"]
+CONFIRM_FRAMES = [*range(480, FRAMES - 60, 60), FRAMES - 4]  # starts a new game after each one
+SCALE = 1.25
+SAVED_PATTERN = re.compile(r"cog catcher: best score (\d+), ui scale ([\d.]+)")
+SCORE_PATTERN = re.compile(r"cog catcher: game over, score (\d+)")
+TIMEOUT_SECONDS = 300
 SKIPPED = 2
 EDGE_PATHS = [
     r"C:\Program Files (x86)\Microsoft\Edge\Application\msedge.exe",
@@ -92,21 +105,59 @@ def run_edge(edge, url, profile, server):
         process.wait()
 
 
-def check(summary):
+def visit(edge, base, profile, server, query):
+    """Opens the demo's page once; returns its output and JSON summary."""
+    server.handler.result = None
+    server.handler.posted.clear()
+    url = f"{base}?{urllib.parse.urlencode({**query, 'report': '1'})}"
+    print(f"== web demo: {url}", flush=True)
+    output = run_edge(edge, url, profile, server)
+    lines = [line for line in output.splitlines() if line.startswith('{"app"')]
+    if not lines:
+        raise ToolError("the web demo printed no JSON summary:\n" + output[-1500:])
+    summary = json.loads(lines[-1])
+    print(f"== web demo: {json.dumps(summary)}", flush=True)
+    return output, summary
+
+
+def saved_values(output):
+    """The best score and UI scale the demo had when it started."""
+    found = SAVED_PATTERN.search(output)
+    if found is None:
+        raise ToolError("the web demo did not say what it had saved:\n" + output[-1500:])
+    return int(found.group(1)), float(found.group(2))
+
+
+def check_run(summary, frames):
     failures = []
-    if summary.get("frames") != FRAMES:
-        failures.append(f"ran {summary.get('frames')} frames, expected {FRAMES}")
+    if summary.get("frames") != frames:
+        failures.append(f"ran {summary.get('frames')} frames, expected {frames}")
     for key in ("script_errors", "gpu_errors", "paused_ticks"):
         if summary.get(key) != 0:
             failures.append(f"{key} is {summary.get(key)}, expected 0")
-    if summary.get("scenes") != ["gameplay"]:
-        failures.append(f"ended on scenes {summary.get('scenes')}, expected ['gameplay']")
-    if not summary.get("ticks"):
-        failures.append("ran no ticks")
     if not summary.get("sprites"):
         failures.append("drew no sprites")
-    if summary.get("paused_frames", 0) < 60:
-        failures.append(f"was paused {summary.get('paused_frames')} frames, expected 60 or more")
+    return failures
+
+
+def check(first, reload):
+    """first and reload are each (output, summary)."""
+    failures = check_run(first[1], FRAMES) + check_run(reload[1], RELOAD_FRAMES)
+    if first[1].get("scenes") not in (["gameplay"], ["gameplay", "gameover"]):
+        failures.append(f"ended on scenes {first[1].get('scenes')}, expected gameplay")
+    if not first[1].get("ticks"):
+        failures.append("ran no ticks")
+    if saved_values(first[0]) != (0, 1.0):
+        failures.append(f"a new profile started with {saved_values(first[0])}, expected (0, 1.0)")
+    best = max((int(score) for score in SCORE_PATTERN.findall(first[0])), default=0)
+    if best == 0:
+        failures.append("no game scored, so there was no best score to keep")
+    if saved_values(reload[0]) != (best, SCALE):
+        failures.append(f"after a reload had best score and UI scale {saved_values(reload[0])}, "
+                        f"expected {(best, SCALE)}")
+    if reload[1].get("screen_width") != first[1].get("screen_width"):
+        failures.append(f"after a reload was {reload[1].get('screen_width')} dp wide, not "
+                        f"{first[1].get('screen_width')}")
     if failures:
         raise ToolError("web demo: " + "; ".join(failures))
 
@@ -125,26 +176,24 @@ def smoke(preset):
     profile = Path(tempfile.mkdtemp(prefix="web_profile_", dir=build))
     server = None
     try:
-        for source in list(demo_dir.glob("demo.*")) + [REPO_ROOT / "tests" / "fixtures" / "demo.sim"]:
+        for source in demo_dir.glob("demo.*"):
             shutil.copy(source, root / source.name)
+        lines = CHANGE_AND_PLAY + [f"{frame} confirm" for frame in CONFIRM_FRAMES]
+        (root / "web.sim").write_text(FLOW.read_text(encoding="utf-8") + "\n".join(lines) + "\n",
+                                      encoding="utf-8")
         server, port = serve(root)
-        query = urllib.parse.urlencode({
-            "args": f"--frames {FRAMES} --exit --simulate /input.sim", "sim": "demo.sim", "report": "1"})
-        url = f"http://localhost:{port}/demo.html?{query}"
-        print(f"== web demo: {url}", flush=True)
-        output = run_edge(edge, url, profile, server)
+        base = f"http://localhost:{port}/demo.html"  # one port, as storage is kept per origin
+        first = visit(edge, base, profile, server,
+                      {"args": f"--frames {FRAMES} --exit --simulate /input.sim", "sim": "web.sim"})
+        reload = visit(edge, base, profile, server, {"args": f"--frames {RELOAD_FRAMES} --exit"})
     finally:
         if server is not None:
             server.shutdown()
             server.server_close()
         shutil.rmtree(root, ignore_errors=True)
         shutil.rmtree(profile, ignore_errors=True)
-    lines = [line for line in output.splitlines() if line.startswith('{"app"')]
-    if not lines:
-        raise ToolError("the web demo printed no JSON summary:\n" + output[-1500:])
-    summary = json.loads(lines[-1])
-    check(summary)
-    print(f"== web demo: ok, {json.dumps(summary)}", flush=True)
+    check(first, reload)
+    print("== web demo: ok", flush=True)
     return 0
 
 

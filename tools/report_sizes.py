@@ -4,7 +4,8 @@
     python tools/report_sizes.py --preset windows-msvc-release [--preset web-release ...]
 
 Native presets report the executable; web presets report the .js, .wasm and .data files and
-their total, which is what a browser downloads. CI appends the table to $GITHUB_STEP_SUMMARY.
+their total, which is what a browser downloads. A scripted app also gets its script bundle, which on
+web is already inside the .data file. CI appends the table to $GITHUB_STEP_SUMMARY.
 """
 
 import argparse
@@ -15,6 +16,7 @@ from verify import IS_WINDOWS, REPO_ROOT, is_web
 
 WEB_EXTENSIONS = (".js", ".wasm", ".data")
 APPS = ("playground", "demo")  # each under apps/<name>/, its executable named after it
+SCRIPTED_APPS = ("demo",)  # those with a script bundle, scripts/<name>/<name>.lua
 
 
 def preset_files(preset, app):
@@ -24,16 +26,21 @@ def preset_files(preset, app):
     return [app_dir / (f"{app}.exe" if IS_WINDOWS else app)]
 
 
+def bundle_file(preset, app):
+    return REPO_ROOT / "build" / preset / "scripts" / app / f"{app}.lua"
+
+
 def size_rows(preset, app):
     """Returns (file name, bytes) rows for an app in preset, with a total row for web."""
     files = preset_files(preset, app)
-    missing = [str(path) for path in files if not path.is_file()]
+    bundles = [bundle_file(preset, app)] if app in SCRIPTED_APPS else []
+    missing = [str(path) for path in files + bundles if not path.is_file()]
     if missing:
         raise ToolError(f"{preset} is not built: missing {', '.join(missing)}")
     rows = [(path.name, path.stat().st_size) for path in files]
     if is_web(preset):
         rows.append((f"**{app} total**", sum(size for _, size in rows)))
-    return rows
+    return rows + [(f"{path.name} (script bundle)", path.stat().st_size) for path in bundles]
 
 
 def format_table(presets):

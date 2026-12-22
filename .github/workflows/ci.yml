@@ -41,6 +41,11 @@ jobs:
         shell: bash
         run: python tools/tests/smoke.py --preset ${{ matrix.preset }}
 
+      - name: UI pictures of the demo and the widget gallery
+        if: runner.os == 'Windows'
+        shell: bash
+        run: python tools/tests/ui_shots.py --preset ${{ matrix.preset }}
+
       - name: Size summary
         shell: bash
         run: python tools/report_sizes.py --preset ${{ matrix.preset }} >> "$GITHUB_STEP_SUMMARY"
@@ -76,6 +81,7 @@ jobs:
             build/f1_smoke.log
             build/demo_*.png
             build/demo_*.log
+            build/shots/*.png
           if-no-files-found: warn
 
   release-sizes:

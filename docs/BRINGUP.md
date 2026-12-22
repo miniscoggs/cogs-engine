@@ -43,6 +43,9 @@ Code and configuration that was written on Windows but only runs on macOS or in 
 - The error panel (`engine/debug/src/debug_host.cpp`) on a Retina display, by touch and in a browser: only a simulated mouse at one pixel per point has pressed Resume, and nobody has pressed Copy. Check both work, and that presses on the panel do not reach the game.
 - The errors smoke (`run_errors_smoke` in `tools/verify.py`) on macOS: `resume.sim` presses Resume at a window pixel, which misses on a display with two pixels per point.
 - The message shown when the script cannot go on (`ScriptedApp::draw_failure`) on phones and the web: drawn only on Windows. Check it fits a narrow screen, that a tap closes it, and what a web page shows after the app has ended with a failure.
+- `tools/tests/web_smoke.py` is not in `ci.yml`: the `web-debug` job runs on Linux and the script finds and stops Edge the Windows way. So the web demo, its persistence across a reload included, is checked only by `verify.py --full` on Windows.
+- `tools/tests/web_smoke.py` persistence: the second visit reads what IndexedDB kept, after Edge is stopped with `taskkill` and started again on the same profile. A plain reload of an open tab, and closing a tab by hand, have not been tried.
+- `ci.yml` UI pictures: `ui_shots.py` has only run on a desktop with a WARP adapter. Check the Windows runner can open its largest window (1600x900 pixels, 1170x2532 for the phone) and writes every picture; a runner's screen may be smaller.
 
 ## Resolved
 

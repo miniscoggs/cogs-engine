@@ -1,0 +1,25 @@
+# The whole of the Cog Catcher demo's flow by a controller alone, played by tools/tests/smoke.py:
+# splash, menu, settings, Controls, back twice, play, the pause menu and back to the menu. The
+# smoke stops on the Controls page (frame 100), on the pause menu (262) and at the end.
+# skip the splash
+20 pad south
+# down from Play to Settings
+36 pad dpad_down
+40 pad south
+# from the volume slider down to Controls
+56 pad dpad_down
+60 pad dpad_down
+64 pad dpad_down
+70 pad south
+# back to the settings, then to the menu
+110 pad east
+140 pad east
+# up to Play
+156 pad dpad_up
+170 pad south
+# move, then open the pause menu and go down to Quit to menu
+200 pad dpad_left
+230 pad start
+250 pad dpad_down
+256 pad dpad_down
+270 pad south
