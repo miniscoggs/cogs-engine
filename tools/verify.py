@@ -59,6 +59,10 @@ SHADER_REBUILD_CHECK = REPO_ROOT / "tools" / "tests" / "check_shader_rebuild.py"
 GENERATED_ASSETS_CHECK = REPO_ROOT / "tools" / "assets" / "gen_test_assets.py"
 SCRIPTED_APP = "scripted_fixture_app"  # tests/scripted_app, a game executable from a bundle
 DEMO_APP = "demo"  # apps/demo, Cog Catcher
+# the window flags smoke's window, in points; no display has this scale, so ignoring the flag shows
+WINDOW_POINTS = (800, 450)
+WINDOW_DISPLAY_SCALE = 1.6
+WINDOW_SAFE_POINTS = (8, 16, 24, 32)  # left, top, right, bottom
 SCRIPTED_SMOKE = REPO_ROOT / "tools" / "tests" / "smoke.py"
 WEB_SMOKE = REPO_ROOT / "tools" / "tests" / "web_smoke.py"
 WEB_SMOKE_SKIPPED = 2  # web_smoke.py's exit code when Edge is not installed
@@ -185,9 +189,10 @@ def run_overlay_smoke(preset, executable, environment):
         raise VerifyError(f"{preset} overlay smoke: the playground did not draw the overlay")
 
 
-def run_scripted_app_smoke(preset, environment, app, app_dir, label):
+def run_scripted_app_smoke(preset, environment, app, app_dir, label, flags=()):
     """Runs a scripted app, a game built from a bundle, which must draw, quit cleanly and end its
-    report with a JSON summary showing no script or WebGPU errors."""
+    report with a JSON summary showing no script or WebGPU errors. Returns the summary, or None
+    on web, where the app is not run."""
     label = f"{preset} {label}"
     if is_web(preset):
         # needs a browser canvas, so only the outputs are checked
@@ -196,11 +201,11 @@ def run_scripted_app_smoke(preset, environment, app, app_dir, label):
         if missing:
             raise VerifyError(f"{label}: missing {', '.join(missing)}")
         print(f"\n== {label}: found {', '.join(names)}", flush=True)
-        return
+        return None
     executable = app_dir / (f"{app}.exe" if IS_WINDOWS else app)
     storage = REPO_ROOT / "build" / preset / "smoke" / "storage" / app  # not the player's folder
     command = [str(executable), "--frames", "20", "--exit", *SOFTWARE_FLAGS, "--storage",
-               str(storage)]
+               str(storage), *flags]
     output = run(label, command, environment, SMOKE_TIMEOUT_SECONDS, capture_output=True)
     if DEVICE_ERRORS_TEXT in output:
         raise VerifyError(f"{label}: the app reported WebGPU errors")
@@ -215,6 +220,30 @@ def run_scripted_app_smoke(preset, environment, app, app_dir, label):
         raise VerifyError(f"{label}: the summary reports errors: {lines[-1]}")
     if not summary.get("frames_drawn") or not summary.get("sprites"):
         raise VerifyError(f"{label}: the app drew nothing: {lines[-1]}")
+    return summary
+
+
+def run_window_flags_smoke(preset, environment, app, app_dir):
+    """Runs a native scripted app with --size, --display-scale and --safe-area, whose summary must
+    show the screen and safe area they give, in dp."""
+    label = "window flags smoke"
+    flags = ["--size", "x".join(str(length) for length in WINDOW_POINTS), "--display-scale",
+             str(WINDOW_DISPLAY_SCALE), "--safe-area",
+             ",".join(str(inset) for inset in WINDOW_SAFE_POINTS)]
+    summary = run_scripted_app_smoke(preset, environment, app, app_dir, label, flags)
+    try:
+        reported = [float(summary["screen_width"]), float(summary["screen_height"]),
+                    *(float(inset) for inset in summary["safe_area"])]
+    except (KeyError, TypeError, ValueError):
+        raise VerifyError(f"{preset} {label}: the summary has no screen size and safe area")
+    # pixels per point, a whole number: 2 on a Retina display
+    density = max(round(reported[0] * WINDOW_DISPLAY_SCALE / WINDOW_POINTS[0]), 1)
+    expected = [points * density / WINDOW_DISPLAY_SCALE
+                for points in (*WINDOW_POINTS, *WINDOW_SAFE_POINTS)]
+    if len(reported) != len(expected) or any(
+            abs(got - wanted) > 0.01 for got, wanted in zip(reported, expected)):
+        raise VerifyError(f"{preset} {label}: the screen and safe area should be {expected} dp, "
+                          f"not {reported}")
 
 
 def run_smoke_checks(preset, environment):
@@ -228,6 +257,7 @@ def run_smoke_checks(preset, environment):
     if is_web(preset):
         check_web_outputs(preset, playground_dir)
         return
+    run_window_flags_smoke(preset, environment, SCRIPTED_APP, build_dir / "tests" / "scripted_app")
     executable = playground_dir / ("playground.exe" if IS_WINDOWS else "playground")
     command = [str(executable), "--frames", "120", "--exit"]
     run_playground(f"{preset} smoke", command, environment)

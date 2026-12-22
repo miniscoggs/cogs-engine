@@ -305,12 +305,17 @@ void ScriptedApp::quit() {
     std::uint64_t script_errors = 0;
     std::size_t nodes = 0;
     view::Vec2 screen;
+    view::EdgeInsets safe; // dp
     std::string scenes = "[";
     if (runtime_ != nullptr) {
         ticks = runtime_->clock().tick_count();
         script_errors = runtime_->error_count();
         nodes = runtime_->node_count();
         screen = runtime_->tree().screen_size();
+        const float scale = runtime_->tree().pixels_per_dp();
+        const view::EdgeInsets &insets = runtime_->tree().metrics().safe_insets;
+        safe = {insets.left / scale, insets.top / scale, insets.right / scale,
+                insets.bottom / scale};
         for (const std::string &scene : runtime_->scene_stack()) {
             scenes += (scenes.size() > 1 ? "," : "") + json_string(scene);
         }
@@ -342,10 +347,11 @@ void ScriptedApp::quit() {
                 ",\"paused_frames\":%" PRIu64 ",\"paused_ticks\":%" PRIu64
                 ",\"draw_calls\":%u,\"sprites\":%u,\"script_errors\":%" PRIu64
                 ",\"nodes\":%zu,\"scenes\":%s,\"screen_width\":%g,\"screen_height\":%g"
-                ",\"gpu_errors\":%" PRIu64 ",\"memory_peak_bytes\":{",
+                ",\"safe_area\":[%g,%g,%g,%g],\"gpu_errors\":%" PRIu64 ",\"memory_peak_bytes\":{",
                 json_string(name_).c_str(), frames_, frames_drawn_, ticks, paused_frames_,
                 paused_ticks_, last_frame.draw_calls, last_frame.sprites, script_errors, nodes,
-                scenes.c_str(), screen.x, screen.y, gpu_errors);
+                scenes.c_str(), screen.x, screen.y, safe.left, safe.top, safe.right, safe.bottom,
+                gpu_errors);
     for (std::size_t index = 0; index < mem_category_count; ++index) {
         std::printf("%s\"%s\":%" PRIu64, index == 0 ? "" : ",",
                     mem_category_name(static_cast<MemCategory>(index)),
