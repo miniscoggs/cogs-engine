@@ -1,8 +1,10 @@
-// SceneContext: what a scene's hooks are handed. It owns the scene's two root nodes and its tasks,
-// so everything made through it goes when the scene exits.
+// SceneContext: what a scene's hooks are handed. It owns the scene's two root nodes, its tasks and
+// its mounted UI, so everything made through it goes when the scene exits.
 
 import { audio } from "../app/services";
 import type { GameAction } from "../rules";
+import { mountUi } from "../ui";
+import type { UiNode, UiRoot } from "../ui";
 import { ViewTween } from "../view";
 import type { ViewNode } from "../view";
 import type { SceneAssetHandles } from "./scene";
@@ -138,6 +140,7 @@ class SceneContext<State, Action extends GameAction, Assets, Memory> {
     private readonly dispatcher: (this: void, action: Action) => boolean;
     private readonly stateReader: (this: void) => State;
     private tasks: SceneTask[] = [];
+    private uiRoots: UiRoot[] = [];
 
     /**
      * Creates the context with its two roots; the director calls this.
@@ -177,6 +180,24 @@ class SceneContext<State, Action extends GameAction, Assets, Memory> {
      */
     random(): number {
         return math.random();
+    }
+
+    /**
+     * Shows a UI element under the scene's screen node until the scene exits.
+     *
+     * @param element - What to show.
+     * @returns The mounted UI, to update or unmount it early.
+     *
+     * @example
+     * ```tsx
+     * ctx.mount(<Hud font={ctx.assets.font} />);
+     * ```
+     */
+    mount(element: UiNode): UiRoot {
+        const root = mountUi(this.screen, element, `scene ${this.id} ui`);
+        this.uiRoots = this.uiRoots.filter((other) => other.mounted);
+        this.uiRoots.push(root);
+        return root;
     }
 
     /**
@@ -229,6 +250,15 @@ class SceneContext<State, Action extends GameAction, Assets, Memory> {
             task.cancel();
         }
         this.tasks = [];
+    }
+
+    /** Unmounts the scene's UI, then destroys its nodes; the director calls this when the scene exits. */
+    destroyView(): void {
+        const roots = this.uiRoots;
+        this.uiRoots = [];
+        roots.forEach((root) => root.unmount());
+        this.world.destroy();
+        this.screen.destroy();
     }
 }
 

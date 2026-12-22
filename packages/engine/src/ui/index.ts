@@ -1,4 +1,10 @@
+// eslint-disable-next-line @typescript-eslint/triple-slash-reference -- cogs_native is a global, not a module
+/// <reference path="./native.d.ts" />
+
 // @cogs/engine/ui: the component layer.
+
+export { createContext, useContext, useEffect, useMemo, useReducer, useRef, useState } from "./hooks";
+export type { UiContext, UiDependencies, UiEffectCleanup, UiRef, UiSetState } from "./hooks";
 
 export { Fragment, h } from "./jsx";
 export type {
@@ -12,3 +18,5 @@ export type {
     UiNode,
     UiTextProps,
 } from "./jsx";
+export { mountUi } from "./root";
+export type { UiRoot } from "./root";

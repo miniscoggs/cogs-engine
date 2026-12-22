@@ -2,6 +2,8 @@ import { describe, expect, it } from "../testing";
 import { Fragment, h } from "./index";
 import type { UiChild, UiElement, UiNode } from "./index";
 
+const FONT = 1 as cogs_native.FontHandle;
+
 /** Returns each child's text: a string or number itself, an element's key or tag. */
 function labels(children: UiChild[]): (string | number)[] {
     return children.map((child) => {
@@ -34,19 +36,19 @@ describe("jsx", () => {
 
     it("counts children past holes", () => {
         const missing: UiNode = undefined;
-        const element = <box>{missing}<text>a</text>{missing}<image />{missing}</box>;
+        const element = <box>{missing}<text font={FONT}>a</text>{missing}<image />{missing}</box>;
         expect(labels(element.props.children)).toEqual(["text", "image"]);
     });
 
     it("drops the children of false and true conditions", () => {
         const shown: boolean = true;
         const hidden: boolean = false;
-        const element = <box>{hidden && <image />}{shown && <text />}{shown}{hidden}</box>;
+        const element = <box>{hidden && <image />}{shown && <text font={FONT} />}{shown}{hidden}</box>;
         expect(labels(element.props.children)).toEqual(["text"]);
     });
 
     it("keeps numbers, zero and empty strings", () => {
-        const element = <text>Score: {0}{""}</text>;
+        const element = <text font={FONT}>Score: {0}{""}</text>;
         expect(element.props.children).toEqual(["Score: ", 0, ""]);
     });
 
@@ -54,8 +56,8 @@ describe("jsx", () => {
         const names = ["ada", "bo"];
         const element = (
             <box>
-                <text key="title" />
-                {names.map((name) => <text key={name}>{name}</text>)}
+                <text font={FONT} key="title" />
+                {names.map((name) => <text font={FONT} key={name}>{name}</text>)}
             </box>
         );
         expect(labels(element.props.children)).toEqual(["title", "ada", "bo"]);
@@ -64,7 +66,7 @@ describe("jsx", () => {
     it("flattens a mapped list with holes, even at its start", () => {
         const element = (
             <box>
-                {[1, 2, 3, 4].map((id) => (id % 2 === 0 ? <text key={id} /> : undefined))}
+                {[1, 2, 3, 4].map((id) => (id % 2 === 0 ? <text font={FONT} key={id} /> : undefined))}
             </box>
         );
         expect(labels(element.props.children)).toEqual([2, 4]);
@@ -83,7 +85,7 @@ describe("jsx", () => {
     it("builds a fragment that returns its children", () => {
         const element = (
             <>
-                <text />
+                <text font={FONT} />
                 {false}
                 <image />
             </>

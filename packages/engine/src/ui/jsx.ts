@@ -1,5 +1,8 @@
 // The JSX factory games compile to (tsconfig.base.json's jsxFactory), and the types of what it
-// builds. Building an element calls no component.
+// builds. Building an element calls no component; root.ts does, when it renders.
+
+import type { ViewColor, ViewLayoutStyle, ViewNode } from "../view";
+import type { UiRef } from "./hooks";
 
 /** Tells an element apart from its siblings between renders. */
 type UiKey = string | number;
@@ -26,21 +29,58 @@ interface UiElement {
     props: UiElementProps;
 }
 
-/** The props of `<box>`. */
-interface UiBoxProps {
+/** What every host element takes besides its layout. */
+interface UiSharedProps {
     key?: UiKey;
+    /** Holds the element's node while it is mounted, eg to tween it. */
+    ref?: UiRef<ViewNode | undefined>;
+    /** 0 to 1, multiplied down the tree. Default 1. */
+    opacity?: number;
+    /** Whether to draw it and what is inside; hidden, it keeps its space. Default true. */
+    visible?: boolean;
+    /** Orders drawing; what is inside does not take it on. Default 0. */
+    layer?: number;
+}
+
+/** The layout of an element with nothing laid out inside it. */
+type UiLeafLayout = Omit<ViewLayoutStyle, "direction" | "padding" | "gap" | "alignX" | "alignY">;
+
+/** The props of `<box>`: a rectangle, or without a fill or border just a group, laying out its children. */
+interface UiBoxProps extends UiSharedProps, ViewLayoutStyle {
+    /** Default none. */
+    fill?: ViewColor;
+    /** The corners' radius in dp. Default 0. */
+    radius?: number;
+    /** The border's width in dp, inside the edge. Default 0. */
+    border?: number;
+    /** Default black. */
+    borderColor?: ViewColor;
     children?: UiNode;
 }
 
 /** The props of `<text>`. */
-interface UiTextProps {
-    key?: UiKey;
+interface UiTextProps extends UiSharedProps, UiLeafLayout {
+    font: cogs_native.FontHandle;
+    /** The words, in place of children. */
+    value?: string | number;
+    /** The em size in dp. Default 16. */
+    size?: number;
+    /** Default white. */
+    color?: ViewColor;
+    /** How each line sits across the element. Default "left". */
+    textAlign?: cogs_native.HorizontalAnchor;
+    /** Whether a line too wide for the element breaks between words. Default true. */
+    wrap?: boolean;
+    /** Strings and numbers, joined. */
     children?: UiNode;
 }
 
-/** The props of `<image>`. */
-interface UiImageProps {
-    key?: UiKey;
+/** The props of `<image>`, which fills its box, so needs a width and a height. */
+interface UiImageProps extends UiSharedProps, UiLeafLayout {
+    /** Absent draws the tint alone. */
+    texture?: cogs_native.TextureHandle;
+    /** Default white. */
+    tint?: ViewColor;
     children?: undefined;
 }
 
@@ -89,6 +129,17 @@ function appendChild(children: UiChild[], child: unknown): void {
 }
 
 /**
+ * Returns what a component returned, or a prop holds, as a flat list of children.
+ *
+ * @param node - The children.
+ */
+function flattenChildren(node: UiNode): UiChild[] {
+    const children: UiChild[] = [];
+    appendChild(children, node);
+    return children;
+}
+
+/**
  * Builds the element for one JSX tag; the compiler calls it, so games import it without calling it.
  *
  * @param type - A host element's name or a component.
@@ -99,7 +150,7 @@ function appendChild(children: UiChild[], child: unknown): void {
  * ```tsx
  * import { h } from "@cogs/engine/ui";
  *
- * const title = <text key="title">Castle</text>;
+ * const title = <text key="title" font={font}>Castle</text>;
  * ```
  */
 function h(
@@ -129,14 +180,14 @@ function h(
  * ```tsx
  * import { Fragment, h } from "@cogs/engine/ui";
  *
- * const lines = <><text>one</text><text>two</text></>;
+ * const lines = <><text font={font}>one</text><text font={font}>two</text></>;
  * ```
  */
 function Fragment(props: { children?: UiNode }): UiNode {
     return props.children;
 }
 
-export { Fragment, h };
+export { flattenChildren, Fragment, h };
 export type {
     UiBoxProps,
     UiChild,

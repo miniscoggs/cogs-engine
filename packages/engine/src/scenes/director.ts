@@ -571,8 +571,7 @@ class SceneDirector<State, Action extends GameAction, Event> {
         }
         this.stack.pop();
         ctx.cancelTasks();
-        world.destroy();
-        screen.destroy();
+        ctx.destroyView();
         cogs_native.asset_release_scope(live.scope);
         this.log(`scene ${id}: enter failed, so the scene was removed and the stack left below it`);
         return undefined;
@@ -688,8 +687,7 @@ class SceneDirector<State, Action extends GameAction, Event> {
             if (memory !== undefined) {
                 this.memories.set(live.definition.id, memory);
             }
-            ctx.world.destroy();
-            ctx.screen.destroy();
+            ctx.destroyView();
             live.ctx = undefined;
         }
         cogs_native.asset_release_scope(live.scope);

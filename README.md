@@ -71,6 +71,25 @@ export default defineScene(cogCatcherGame, {
 
 Add it to `startGame`'s `scenes` and return it from the controller (`sceneStack`) to show it. `apps/demo/src/view/` has the real ones.
 
+### UI components
+
+`@cogs/engine/ui` draws menus and HUDs from function components in `.tsx` files, for an app built with `MODULES ui`. The host elements are `<box>` (`fill`, `radius`, `border`, `borderColor`), `<text>` (`font`, `size`, `color`, `textAlign`, `wrap`, its words as `value` or children) and `<image>` (`texture`, `tint`); each is one view node, takes the layout properties of `setLayout` plus `opacity`, `visible` and `layer`, and hands its `ViewNode` to a `ref`, eg to tween it. A render sets only the properties that changed. The hooks are `useState`, `useReducer`, `useEffect`, `useRef`, `useMemo` and `useContext` (with `createContext`).
+
+```tsx
+import type { FontHandle } from "@cogs/engine";
+import { h } from "@cogs/engine/ui";
+
+function Lives(props: { font: FontHandle; lives: number }) {
+    return (
+        <box anchor="topLeft" offset={{ x: 16, y: 16 }} direction="row" gap={8}>
+            <text font={props.font}>Lives {props.lives}</text>
+        </box>
+    );
+}
+```
+
+A scene shows it with `ctx.mount(<Lives font={ctx.assets.font} lives={3} />)` until it exits; elsewhere `mountUi(parent, element)` does. Both return a handle with `update(element)` and `unmount()`. Setting state renders nothing at once: `startGame` renders what changed once after each dispatch and once a frame, after the scenes. A component whose props are all the same (`===`) as in the last render is skipped, unless its state or a context it reads changed. Siblings are matched by `key`, and those without one by type, in order, so give a key to siblings of one component that come and go. A component or effect that throws is logged and takes down only the UI it was mounted with, which a later `update` mounts again.
+
 ### Controls
 
 `defineControls({ contexts, presets })` names a game's actions, each in one context, and for each device (`keyboard`, which counts the mouse, and `controller`) a list of named presets, the first being the default. A preset maps actions to bindings: SDL scancode names, `mouse:left`/`middle`/`right`, `pad:south`, `axis:left_x+`, `touch` or `drag`. A preset binding an unknown action, or a scene naming an unknown context, is a compile error. A scene lists the `contexts` whose actions work while it is on top (`"ui"` for the engine's menu actions); `contextsStayActive` keeps them under other scenes too. A game with no scenes has all of its contexts active. The engine's own `confirm`, `cancel`, `pointer_press`, `pointer_drag` and `quit` always work.

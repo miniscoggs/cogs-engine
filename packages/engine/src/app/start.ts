@@ -9,6 +9,7 @@ import { playReplay } from "../game/replay";
 import type { Game, GameAction } from "../rules";
 import { SceneDirector } from "../scenes/director";
 import type { Scene } from "../scenes/scene";
+import { flushUi } from "../ui/root";
 import type { ViewMetrics } from "../view";
 import { finishTweens } from "../view/tween";
 import { endCapture, installControls } from "./input";
@@ -144,6 +145,7 @@ class AppGame<State, Action extends GameAction, Event, Observation, Player> {
         }
         this.deliver(result.events);
         this.scenes?.reconcile();
+        flushUi();
         return true;
     }
 
@@ -159,7 +161,8 @@ class AppGame<State, Action extends GameAction, Event, Observation, Player> {
     }
 
     /**
-     * Runs one frame: input, finished tweens, ticks, the frame hook, then the scenes.
+     * Runs one frame: input, finished tweens, ticks, the frame hook, the scenes, then the UI whose state
+     * changed.
      *
      * @param batch - The engine's frame batch.
      */
@@ -195,6 +198,7 @@ class AppGame<State, Action extends GameAction, Event, Observation, Player> {
             cogs_native.guard("frame", frameHook, this, frame);
         }
         this.scenes?.frame(frame);
+        flushUi();
     }
 
     /**

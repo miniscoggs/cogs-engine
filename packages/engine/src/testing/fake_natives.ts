@@ -24,6 +24,8 @@ interface FakeNode {
     text?: string;
     textAlign?: cogs_native.HorizontalAnchor;
     wrap?: boolean;
+    /** Red, green, blue and alpha, as node_set_tint last gave them; white at first. */
+    tint: [number, number, number, number];
     /** What node_set_layout last gave it; nothing is laid out by it. */
     layout?: cogs_native.LayoutStyle;
 }
@@ -58,6 +60,8 @@ interface FakeNatives {
     assetReferences(): number;
     /** A node's opacity, visibility and layer. */
     node(handle: number): Readonly<FakeNode> | undefined;
+    /** The names of the node_set_* and node_clear_* natives called, in order; empty it to start afresh. */
+    nodeCalls: string[];
     /** The nodes under the world or screen root. */
     rootChildren(root: cogs_native.RootName): readonly number[];
     /** Gives a node the box a layout would, its position relative to its parent. */
@@ -159,6 +163,7 @@ function installFakeNatives(): FakeNatives {
             layer: 0,
             scale: [1, 1],
             position: [0, 0],
+            tint: [1, 1, 1, 1],
             interactive: false,
             focusable: false,
             inert: false,
@@ -249,8 +254,8 @@ function installFakeNatives(): FakeNatives {
         node_set_layer: (handle: number, layer: number) => {
             live(handle).layer = layer;
         },
-        node_set_tint: (handle: number) => {
-            live(handle);
+        node_set_tint: (handle: number, r: number, g: number, b: number, a: number) => {
+            live(handle).tint = [r, g, b, a];
         },
         node_set_size: (handle: number, width?: number, height?: number) => {
             live(handle).size = width === undefined || height === undefined ? undefined : [width, height];
@@ -445,7 +450,14 @@ function installFakeNatives(): FakeNatives {
     const saved = new Map<string, unknown>();
     for (const [name, fn] of Object.entries(fakes)) {
         saved.set(name, table[name]);
-        table[name] = fn;
+        if (name.startsWith("node_set_") || name.startsWith("node_clear_")) {
+            table[name] = (...args: unknown[]) => {
+                fake.nodeCalls.push(name);
+                (fn as (...args: unknown[]) => void)(...args);
+            };
+        } else {
+            table[name] = fn;
+        }
     }
 
     const fake: FakeNatives = {
@@ -459,6 +471,7 @@ function installFakeNatives(): FakeNatives {
             return count;
         },
         node: (handle) => nodes.get(handle),
+        nodeCalls: [],
         rootChildren: (root) => [...live(root === "world" ? worldRoot : screenRoot).children],
         setBox: (handle, box) => {
             const node = live(handle);
