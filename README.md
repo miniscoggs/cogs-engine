@@ -106,7 +106,7 @@ function Button(props: { onClick: (this: void) => void; children?: UiNode }) {
 }
 ```
 
-The top scene is a scope, and everything under the topmost `overlay` scene is inert. When a scope comes on top while the player uses keys or a controller and the `"ui"` context is active, the focus goes back to where it was in that scope, else to its `autoFocus` element, else to the first focusable one. A scene remembers that place after it exits and across a hot reload. A running transition drops presses, directions, confirms and cancels. In tests, `installFakeNatives()` has `fireUi(node, type)` to send an element an event and `runFrame({ ticks, events })` to run a frame of the game `startGame` started.
+The top scene is a scope, and everything under the topmost `overlay` scene is inert. When a scope comes on top while the player uses keys or a controller and the `"ui"` context is active, the focus goes back to where it was in that scope, else to its `autoFocus` element, else to the first focusable one; the first direction pressed with nothing focused does the same, eg after a pointer opened the scope. A scene remembers that place after it exits and across a hot reload. A running transition drops presses, directions, confirms and cancels. In tests, `installFakeNatives()` has `fireUi(node, type)` to send an element an event and `runFrame({ ticks, events })` to run a frame of the game `startGame` started.
 
 ### Widgets
 

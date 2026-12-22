@@ -64,9 +64,9 @@ SCRIPTED_APP = "scripted_fixture_app"  # tests/scripted_app, a game executable f
 DEMO_APP = "demo"  # apps/demo, Cog Catcher
 GALLERY_APP = "ui_gallery"  # tests/ui_gallery, every widget on one screen
 GALLERY_SCRIPT = REPO_ROOT / "tests" / "fixtures" / "ui_gallery.sim"
-GALLERY_FRAMES = 120  # past the script's last line
-# what the gallery logs as the script presses it, first with the pointer and then with keys
-GALLERY_LOG = ["gallery: play pressed", "gallery: dialog opened", "gallery: dialog closed"] * 2
+GALLERY_FRAMES = 170  # past the script's last line
+# what the gallery logs as the script presses it: with the pointer, with keys, then with a controller
+GALLERY_LOG = ["gallery: play pressed", "gallery: dialog opened", "gallery: dialog closed"] * 3
 # the window flags smoke's window, in points; no display has this scale, so ignoring the flag shows
 WINDOW_POINTS = (800, 450)
 WINDOW_DISPLAY_SCALE = 1.6

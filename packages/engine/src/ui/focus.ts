@@ -86,6 +86,18 @@ class UiFocusKeeper {
     }
 
     /**
+     * Focuses an element of the top scope as when it came on top, eg at the first direction pressed
+     * after a pointer opened it.
+     *
+     * @param savedPath - Returns where the focus was in a scope built again since.
+     * @returns Whether one took the focus.
+     */
+    enterTop(savedPath: (this: void, scope: number) => UiFocusPath | undefined): boolean {
+        const scope = cogs_native.ui_scope();
+        return scope !== 0 && this.enter(scope, savedPath(scope));
+    }
+
+    /**
      * Returns where the focus last was in a scene's scope, or undefined when it was nowhere in it.
      *
      * @param scope - The scene's screen node.
@@ -109,12 +121,13 @@ class UiFocusKeeper {
      *
      * @param scope - The scope's node.
      * @param savedPath - Where the focus was in it before it was built again.
+     * @returns Whether one took the focus.
      */
-    private enter(scope: number, savedPath: UiFocusPath | undefined): void {
+    private enter(scope: number, savedPath: UiFocusPath | undefined): boolean {
         const element = findElement(scope);
         const tops = element === undefined ? containersUnder(scope) : [element];
         if (focusElement(findElement(this.last.get(scope) ?? 0))) {
-            return;
+            return true;
         }
         if (savedPath !== undefined) {
             let found: UiInstance | undefined;
@@ -124,13 +137,13 @@ class UiFocusKeeper {
                 level = found?.children ?? [];
             }
             if (focusElement(found)) {
-                return;
+                return true;
             }
         }
         const wanting: UiInstance[] = [];
         const others: UiInstance[] = [];
         collectFocusable(tops, wanting, others);
-        [...wanting, ...others].some((candidate) => focusElement(candidate));
+        return [...wanting, ...others].some((candidate) => focusElement(candidate));
     }
 }
 

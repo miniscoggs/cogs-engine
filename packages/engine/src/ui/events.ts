@@ -29,6 +29,9 @@ interface UiNavEvent extends UiEvent {
 /** Handles an event; returning true keeps it from the elements around. */
 type UiEventHandler<Event extends UiEvent> = (this: void, event: Event) => boolean | void;
 
+/** Focuses an element of the top scope for a direction that finds none focused; false leaves it to the engine. */
+type UiScopeEntry = (this: void) => boolean;
+
 /** The event handlers every host element takes. Pointer events need `interactive` on the element or one inside. */
 interface UiEventProps {
     /** A pointer went down on it, and is its own until let go. */
@@ -123,8 +126,9 @@ function bubble(from: UiInstance, name: keyof UiEventProps, event: UiEvent): boo
  *
  * @param type - The event's type.
  * @param direction - For uiNav.
+ * @param enterScope - Tried before the engine's own choice when a direction finds nothing focused.
  */
-function routeAction(type: "uiNav" | "uiConfirm" | "uiCancel", direction: cogs_native.UiDirection): void {
+function routeAction(type: "uiNav" | "uiConfirm" | "uiCancel", direction: cogs_native.UiDirection, enterScope: UiScopeEntry | undefined): void {
     const focused = cogs_native.ui_focused();
     const target = focused === 0 ? cogs_native.ui_scope() : focused;
     const element = findElement(target);
@@ -138,7 +142,9 @@ function routeAction(type: "uiNav" | "uiConfirm" | "uiCancel", direction: cogs_n
         }
     }
     if (type === "uiNav") {
-        cogs_native.ui_move_focus(direction);
+        if (focused !== 0 || enterScope?.() !== true) {
+            cogs_native.ui_move_focus(direction);
+        }
     } else if (type === "uiConfirm" && focused !== 0 && element?.node !== undefined) {
         bubble(element, "onClick", { node: element.node });
     }
@@ -148,11 +154,12 @@ function routeAction(type: "uiNav" | "uiConfirm" | "uiCancel", direction: cogs_n
  * Hands a ui event to the element it is for. One whose element is gone is dropped.
  *
  * @param event - The event, from the frame batch.
+ * @param enterScope - Focuses an element of the top scope for a direction that finds none focused.
  */
-function routeUiEvent(event: cogs_native.FrameEvent & { type: cogs_native.UiEventType }): void {
+function routeUiEvent(event: cogs_native.FrameEvent & { type: cogs_native.UiEventType }, enterScope?: UiScopeEntry): void {
     const type = event.type;
     if (type === "uiNav" || type === "uiConfirm" || type === "uiCancel") {
-        routeAction(type, event.direction);
+        routeAction(type, event.direction, enterScope);
         return;
     }
     const element = findElement(event.node);

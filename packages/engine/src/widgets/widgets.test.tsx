@@ -353,6 +353,15 @@ describe("slider", () => {
         expect(fake.focusMoves).toEqual(["up", "down"]);
     });
 
+    it("steps by key from a maximum between its steps back onto them", () => {
+        const slider = mountLevel(<Level start={10} step={3} />);
+        fake.fireUi(slider, "uiNav", { direction: "left" });
+        fake.fireUi(slider, "uiNav", { direction: "left" });
+        fake.fireUi(slider, "uiNav", { direction: "right" });
+        fake.fireUi(slider, "uiNav", { direction: "right" });
+        expect(calls).toEqual(["change 9", "commit 9", "change 6", "commit 6", "change 9", "commit 9", "change 10", "commit 10"]);
+    });
+
     it("does nothing while disabled", () => {
         const slider = mountLevel(<Level start={5} disabled />);
         fake.fireUi(slider, "uiPress", { x: 112 });

@@ -6,6 +6,7 @@ import { useTheme } from "./theme";
 
 const THUMB = 24; // dp
 const RAIL = 6; // dp
+const STEP_SLACK = 0.001; // of a step: a value this near one is on it
 
 /** The props of {@link Slider}. */
 interface SliderProps extends Pick<UiBoxProps, "width" | "minWidth" | "maxWidth" | "anchor" | "pivot" | "offset"> {
@@ -105,7 +106,10 @@ function Slider(props: SliderProps): UiNode {
                 if (disabled || (event.direction !== "left" && event.direction !== "right")) {
                     return false;
                 }
-                if (change(latest.current + (event.direction === "left" ? -step : step))) {
+                // to the step beside the value, which is between two at a `max` no step reaches
+                const steps = (latest.current - min) / step;
+                const beside = event.direction === "left" ? Math.ceil(steps - 1 - STEP_SLACK) : Math.floor(steps + 1 + STEP_SLACK);
+                if (change(min + beside * step)) {
                     onCommit?.(latest.current);
                 }
                 return true;

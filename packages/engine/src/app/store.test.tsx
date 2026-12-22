@@ -180,6 +180,26 @@ describe("state selectors", () => {
         expect(fake.nodeCount()).toBe(before - 1);
         expect(calls).toEqual(["item 3"]);
     });
+
+    it("leave the game and the other scenes' components alone when one throws as it renders", () => {
+        function Fragile(): UiNode {
+            if (useGameState((state: PlayState) => state.score) > 0) {
+                throw new Error("render broken on purpose");
+            }
+            return <box />;
+        }
+        function Score(): UiNode {
+            const score = useGameState((state: PlayState) => state.score);
+            calls.push(`score ${score}`);
+            return <box />;
+        }
+        const game = start({ hud: Fragile, menu: Score });
+        show("hud", "menu");
+        calls = [];
+        expect(game.dispatch({ type: "score" })).toBe(true);
+        expect(game.host.state.score).toBe(1);
+        expect(calls).toEqual(["score 1"]);
+    });
 });
 
 describe("the app store", () => {
@@ -249,6 +269,18 @@ describe("scenes and the focus", () => {
         fake.focusVisible = false;
         show("first");
         expect(fake.focused).toBe(0);
+    });
+
+    it("focuses the element asking for it at the first direction after a pointer opened its scope", () => {
+        start({ hud: list, asking: () => <box><box focusable /><box focusable autoFocus /></box> });
+        show("asking");
+        expect(fake.focused).toBe(0);
+        fake.focusVisible = true;
+        fake.runFrame({ events: [{ type: "uiNav", direction: "down" }] });
+        expect(fake.focused).toBe(focusable(1));
+        expect(fake.focusMoves).toEqual([]);
+        fake.runFrame({ events: [{ type: "uiNav", direction: "down" }] });
+        expect(fake.focusMoves).toEqual(["down"]); // the engine's to move from there
     });
 
     it("puts the focus back when a scene is uncovered, and when it is built again", () => {

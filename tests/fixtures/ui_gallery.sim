@@ -12,3 +12,12 @@
 74 key Right
 78 key Return
 95 key Escape
+# with a controller: the d-pad goes back across and up to Play, then down and across again to Open
+# dialog, and east cancels it
+110 pad dpad_left
+114 pad dpad_up
+118 pad south
+124 pad dpad_down
+128 pad dpad_right
+132 pad south
+150 pad east

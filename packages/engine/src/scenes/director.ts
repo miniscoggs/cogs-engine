@@ -257,7 +257,7 @@ class SceneDirector<State, Action extends GameAction, Event> {
         if (type === "uiConfirm") {
             this.focus.remember(); // it may open another scope
         }
-        this.runHook(() => routeUiEvent(event));
+        this.runHook(() => routeUiEvent(event, () => this.focus.enterTop((scope) => this.savedFocusPath(scope))));
     }
 
     /**
@@ -265,10 +265,7 @@ class SceneDirector<State, Action extends GameAction, Event> {
      * keys or a controller and the "ui" context is active. Called once a frame, after the UI rendered.
      */
     followFocus(): void {
-        const top = this.stack[this.stack.length - 1];
-        this.focus.follow(this.menuActive && cogs_native.ui_focus_visible(), (scope) =>
-            top?.ctx?.screen.handle === scope ? this.exitedFocus.get(top.definition.id) : undefined,
-        );
+        this.focus.follow(this.menuActive && cogs_native.ui_focus_visible(), (scope) => this.savedFocusPath(scope));
     }
 
     /**
@@ -774,6 +771,16 @@ class SceneDirector<State, Action extends GameAction, Event> {
      */
     private focusPath(live: LiveScene<State, Action, Event>): UiFocusPath | undefined {
         return live.ctx === undefined ? undefined : this.focus.path(live.ctx.screen.handle);
+    }
+
+    /**
+     * Returns where the focus was in the top scene when it last exited, if the scope is that scene's.
+     *
+     * @param scope - The top scope's node.
+     */
+    private savedFocusPath(scope: number): UiFocusPath | undefined {
+        const top = this.stack[this.stack.length - 1];
+        return top?.ctx?.screen.handle === scope ? this.exitedFocus.get(top.definition.id) : undefined;
     }
 
     /**
