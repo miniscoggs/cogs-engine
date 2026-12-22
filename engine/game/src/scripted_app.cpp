@@ -19,9 +19,14 @@ class HotReload {}; // never made: hot reload is compiled out
 #include <SDL3/SDL_timer.h>
 #include <SDL3/SDL_video.h>
 
+#ifdef SDL_PLATFORM_EMSCRIPTEN
+#include <emscripten/html5.h>
+#endif
+
 #include <array>
 #include <cinttypes>
 #include <cstdio>
+#include <optional>
 #include <string_view>
 #include <utility>
 
@@ -42,6 +47,28 @@ AppConfig scripted_config(const std::string &name) {
     // the script reads input once a frame and keeps its own clock, paused or not
     config.input_every_frame = true;
     return config;
+}
+
+// Phones have only fullscreen; a browser says whether its pages may ask, as some phones' may not.
+bool supports_fullscreen() {
+#if defined(SDL_PLATFORM_EMSCRIPTEN)
+    EmscriptenFullscreenChangeEvent status{};
+    return emscripten_get_fullscreen_status(&status) == EMSCRIPTEN_RESULT_SUCCESS &&
+           status.fullscreenEnabled;
+#elif defined(SDL_PLATFORM_IOS) || defined(SDL_PLATFORM_ANDROID)
+    return false;
+#else
+    return true;
+#endif
+}
+
+// Whether a game may close itself: a page cannot, and phones leave it to the system.
+constexpr bool supports_quit() {
+#if defined(SDL_PLATFORM_EMSCRIPTEN) || defined(SDL_PLATFORM_IOS) || defined(SDL_PLATFORM_ANDROID)
+    return false;
+#else
+    return true;
+#endif
 }
 
 std::uint32_t button_bit(std::uint8_t button) {
@@ -93,6 +120,8 @@ AppResult ScriptedApp::init() {
     runtime_options.storage_dir = command_line.storage_dir;
     runtime_options.use_player_folder = true;
     runtime_options.modules = app_config_.modules;
+    runtime_options.supports_fullscreen = supports_fullscreen();
+    runtime_options.supports_quit = supports_quit();
     runtime_ = std::make_unique<GameRuntime>(assets_, audio_, runtime_options);
     runtime_->connect_input(input_source());
     update_metrics(); // start() may place things by them
@@ -115,6 +144,18 @@ void ScriptedApp::adopt_setup() {
     // the runtime has set this map already; again here to drop a frame gathered under the last
     // script's action ids
     set_action_map(runtime_->action_map());
+    apply_fullscreen();
+}
+
+void ScriptedApp::apply_fullscreen() {
+    const std::optional<bool> wanted = runtime_->take_fullscreen_request();
+    if (!wanted || !runtime_->options().supports_fullscreen) {
+        return;
+    }
+    const bool is_fullscreen = (SDL_GetWindowFlags(window()) & SDL_WINDOW_FULLSCREEN) != 0;
+    if (*wanted != is_fullscreen && !SDL_SetWindowFullscreen(window(), *wanted)) {
+        SDL_Log("%s: cannot change fullscreen: %s", name_.c_str(), SDL_GetError());
+    }
 }
 
 bool ScriptedApp::over_overlay(float x, float y) const {
@@ -261,6 +302,7 @@ void ScriptedApp::frame(std::uint64_t real_delta_ns) {
         ++paused_frames_;
         paused_ticks_ += report.ticks;
     }
+    apply_fullscreen();
     if (runtime_->quit_requested()) {
         request_quit();
     }
@@ -290,6 +332,9 @@ void ScriptedApp::render(double /*alpha*/) {
 }
 
 void ScriptedApp::quit() {
+    if (runtime_ != nullptr) {
+        runtime_->flush_files(); // first, however the app came to close
+    }
     const char *name = name_.c_str();
     const std::string &capture_path = config().command_line.capture_path;
     if (!capture_path.empty() && render::write_png(renderer_.capture(), capture_path.c_str())) {

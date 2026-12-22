@@ -4,10 +4,13 @@
 
 #include "runtime_impl.h"
 
+#include "cogs/core/version.h"
 #include "cogs/game/native_args.h"
 #include "cogs/input/binding_names.h"
 
 #include <SDL3/SDL_log.h>
+#include <SDL3/SDL_time.h>
+#include <SDL3/SDL_timer.h>
 
 #include <lauxlib.h>
 #include <lua.h>
@@ -725,6 +728,11 @@ int audio_playing(lua_State *state) {
     return 1;
 }
 
+int audio_set_master_volume(lua_State *state) {
+    runtime(state).audio.set_master_volume(number_arg(state, 1));
+    return 0;
+}
+
 // ---- clock
 
 int clock_pause(lua_State *state) {
@@ -1008,8 +1016,9 @@ int app_configure(lua_State *state) {
     return 0;
 }
 
-// app_start(frame, save): the function the engine calls once a frame with the frame batch, and
-// the one that returns the game as plain-data text for a reload to carry over
+// app_start(frame, save, flush): the function the engine calls once a frame with the frame batch,
+// the one that returns the game as plain-data text for a reload to carry over and, optionally, the
+// one that writes unsaved files before the app closes or goes to the background
 int app_start(lua_State *state) {
     RuntimeState &impl = runtime(state);
     luaL_checktype(state, 1, LUA_TFUNCTION);
@@ -1017,13 +1026,22 @@ int app_start(lua_State *state) {
     if (!impl.loading) {
         return luaL_error(state, "cogs_native.app_start: only startGame starts the app");
     }
-    lua_settop(state, 2);
+    lua_settop(state, 3);
+    int flush_reference = LUA_NOREF;
+    if (lua_isnil(state, 3)) {
+        lua_pop(state, 1);
+    } else {
+        luaL_checktype(state, 3, LUA_TFUNCTION);
+        flush_reference = luaL_ref(state, LUA_REGISTRYINDEX);
+    }
     int save_reference = luaL_ref(state, LUA_REGISTRYINDEX);
     int frame_reference = luaL_ref(state, LUA_REGISTRYINDEX);
     luaL_unref(state, LUA_REGISTRYINDEX, impl.frame_ref);
     luaL_unref(state, LUA_REGISTRYINDEX, impl.save_ref);
+    luaL_unref(state, LUA_REGISTRYINDEX, impl.flush_ref);
     impl.frame_ref = frame_reference;
     impl.save_ref = save_reference;
+    impl.flush_ref = flush_reference;
     impl.setup.started = true;
     return 0;
 }
@@ -1053,6 +1071,36 @@ int app_set_camera(lua_State *state) {
 int app_quit(lua_State *state) {
     runtime(state).quit_requested = true;
     return 0;
+}
+
+int app_set_fullscreen(lua_State *state) {
+    luaL_checktype(state, 1, LUA_TBOOLEAN);
+    runtime(state).fullscreen_request = lua_toboolean(state, 1) != 0;
+    return 0;
+}
+
+constexpr std::array<std::pair<const char *, bool GameRuntimeOptions::*>, 2> feature_names = {{
+    {"fullscreen", &GameRuntimeOptions::supports_fullscreen},
+    {"quit", &GameRuntimeOptions::supports_quit},
+}};
+
+int app_supports(lua_State *state) {
+    const auto feature = option_arg(state, 1, feature_names, "app_supports");
+    lua_pushboolean(state, runtime(state).options.*feature ? 1 : 0);
+    return 1;
+}
+
+int app_engine_version(lua_State *state) {
+    lua_pushstring(state, version());
+    return 1;
+}
+
+// app_wall_time(): whole seconds since 1970 in UTC, 0 when the system has no clock
+int app_wall_time(lua_State *state) {
+    SDL_Time now = 0;
+    SDL_GetCurrentTime(&now);
+    lua_pushinteger(state, static_cast<lua_Integer>(SDL_NS_TO_SECONDS(now)));
+    return 1;
 }
 
 // app_collect_garbage(): a full garbage collection at the end of this frame, in place of its step
@@ -1130,6 +1178,7 @@ constexpr luaL_Reg natives[] = {
     {"audio_play", audio_play},
     {"audio_stop", audio_stop},
     {"audio_playing", audio_playing},
+    {"audio_set_master_volume", audio_set_master_volume},
     {"clock_pause", clock_pause},
     {"clock_resume", clock_resume},
     {"clock_paused", clock_paused},
@@ -1155,6 +1204,10 @@ constexpr luaL_Reg natives[] = {
     {"app_carried_state", app_carried_state},
     {"app_set_camera", app_set_camera},
     {"app_quit", app_quit},
+    {"app_set_fullscreen", app_set_fullscreen},
+    {"app_supports", app_supports},
+    {"app_engine_version", app_engine_version},
+    {"app_wall_time", app_wall_time},
     {"app_collect_garbage", app_collect_garbage},
     {"debug_scene_stack", debug_scene_stack},
     {"debug_node_count", debug_node_count},

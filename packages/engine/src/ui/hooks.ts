@@ -67,7 +67,7 @@ interface UiContextHook {
 
 /** Any hook that reads a store. */
 interface UiStoreHook {
-    kind: "useGameState" | "useAppState" | "useFocusable" | "useInputLabel";
+    kind: "useGameState" | "useAppState" | "useFocusable" | "useInputLabel" | "useSetting";
     instance: UiInstance;
     store: UiStore;
     selector: (this: void, state: unknown) => unknown;

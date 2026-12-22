@@ -49,6 +49,7 @@ class ScriptedApp : public App {
 
   private:
     void adopt_setup(); // the window title and actions startGame asked for
+    void apply_fullscreen(); // does what the script last asked for, if anything
     view::Vec2 window_pixels() const;
     void update_metrics(); // hands the window's size, scale and safe area to the tree
     bool over_overlay(float x, float y) const;

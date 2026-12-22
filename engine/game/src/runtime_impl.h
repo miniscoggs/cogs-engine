@@ -142,6 +142,7 @@ struct RuntimeState {
 
     int frame_ref = -2; // LUA_NOREF: the frame function startGame gave
     int save_ref = -2;  // the function startGame gave that saves the game as text
+    int flush_ref = -2; // the function startGame gave that writes unsaved files, if any
     int batch_ref = -2; // the table handed to it every frame, made on first use
     std::uint32_t batch_ticks = 0;
     double batch_alpha = 0.0;
@@ -150,6 +151,7 @@ struct RuntimeState {
 
     std::vector<std::string> scene_stack;
     bool quit_requested = false;
+    std::optional<bool> fullscreen_request; // until take_fullscreen_request()
     bool collect_full_requested = false; // a full collection replaces this frame's step
     std::unordered_set<std::string> reported_functions; // lenient handles log once per function
     std::vector<assets::AssetScope> created_scopes;      // released when the runtime goes

@@ -4,6 +4,7 @@
 #include "cogs/assets/assets.h"
 #include "cogs/assets/vfs.h"
 #include "cogs/audio/audio.h"
+#include "cogs/core/version.h"
 #include "cogs/game/game_runtime.h"
 #include "cogs/input/input.h"
 
@@ -15,6 +16,7 @@
 #include <doctest/doctest.h>
 
 #include <cstdint>
+#include <optional>
 #include <string>
 #include <vector>
 
@@ -310,6 +312,75 @@ return {
     REQUIRE(homeless.load(script, "storage.lua"));
     CHECK(call(homeless, "write", {name, std::string("one")}) == ScriptValue{false});
     CHECK(call(homeless, "read", {name}) == ScriptValue{});
+}
+
+TEST_CASE("a script writes its files as the app goes to the background and when it closes") {
+    constexpr std::string_view script = R"lua(
+local native = cogs_native
+local flushes = 0
+native.app_configure("flush-test", "", 1, 1, 0)
+native.app_start(function() end, function() return "" end, function()
+    flushes = flushes + 1
+    if flushes == 3 then error("broken on purpose") end
+end)
+return { flushes = function() return flushes end }
+)lua";
+    cogs::assets::Vfs vfs;
+    CpuTextureLoader loader;
+    cogs::assets::Assets assets{vfs, loader, {0}};
+    cogs::audio::Audio audio;
+    GameRuntime runtime(assets, audio);
+    runtime.flush_files(); // before a script has started
+    REQUIRE(runtime.load(script, "flush.lua"));
+    auto flushes = [&runtime] {
+        return std::get<std::int64_t>(runtime.script().call("flushes", {}).value);
+    };
+    runtime.set_backgrounded(true); // at once, with no frame
+    CHECK(flushes() == 1);
+    runtime.set_backgrounded(true);
+    runtime.set_backgrounded(false);
+    CHECK(flushes() == 1);
+    runtime.flush_files();
+    CHECK(flushes() == 2);
+    CHECK(runtime.error_count() == 0);
+    runtime.flush_files();
+    CHECK(runtime.error_count() == 1);
+}
+
+TEST_CASE("a script sets the volume and fullscreen and asks what the platform supports") {
+    constexpr std::string_view script = R"lua(
+local native = cogs_native
+native.app_configure("platform-test", "", 1, 1, 0)
+native.app_start(function() end, function() return "" end)
+native.audio_set_master_volume(0.5)
+native.app_set_fullscreen(false)
+native.app_set_fullscreen(true)
+return {
+    supports = function(feature) return native.app_supports(feature) end,
+    version = function() return native.app_engine_version() end,
+    time = function() return native.app_wall_time() end,
+}
+)lua";
+    cogs::assets::Vfs vfs;
+    CpuTextureLoader loader;
+    cogs::assets::Assets assets{vfs, loader, {0}};
+    cogs::audio::Audio audio;
+    GameRuntimeOptions options;
+    options.supports_fullscreen = true;
+    GameRuntime runtime(assets, audio, options);
+    REQUIRE(runtime.load(script, "platform.lua"));
+    CHECK(audio.master_volume() == 0.5f);
+    CHECK(runtime.take_fullscreen_request() == std::optional<bool>(true));
+    CHECK(runtime.take_fullscreen_request() == std::nullopt);
+
+    auto call = [&runtime](std::string_view function, std::vector<ScriptValue> arguments = {}) {
+        return runtime.script().call(function, arguments);
+    };
+    CHECK(call("supports", {std::string("fullscreen")}).value == ScriptValue{true});
+    CHECK(call("supports", {std::string("quit")}).value == ScriptValue{false});
+    CHECK_FALSE(call("supports", {std::string("flight")}).ok());
+    CHECK(call("version").value == ScriptValue{std::string(cogs::version())});
+    CHECK(std::get<std::int64_t>(call("time").value) > 1'700'000'000); // late 2023
 }
 
 TEST_CASE("a game id that cannot name a folder stops the game starting") {

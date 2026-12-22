@@ -90,6 +90,24 @@ TEST_CASE("stop invalidates the voice at once") {
     CHECK_FALSE(audio.is_playing(second));
 }
 
+TEST_CASE("the master volume reaches the device, and is kept while it is closed") {
+    use_dummy_driver();
+    Audio audio;
+    CHECK(audio.master_volume() == 1.0f);
+    audio.set_master_volume(0.25f);
+    REQUIRE(audio.init());
+    CHECK(audio.master_volume() == 0.25f); // read back from SDL while open
+    CHECK(audio.is_playing(audio.play(load_click())));
+    audio.set_master_volume(0.5f);
+    CHECK(audio.master_volume() == 0.5f);
+    audio.set_master_volume(2.0f);
+    CHECK(audio.master_volume() == 1.0f);
+    audio.set_master_volume(-1.0f);
+    CHECK(audio.master_volume() == 0.0f);
+    audio.shutdown();
+    CHECK(audio.master_volume() == 0.0f);
+}
+
 TEST_CASE("audio memory returns to its baseline once a voice is released") {
     use_dummy_driver();
     Audio audio;

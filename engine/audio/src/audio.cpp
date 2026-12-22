@@ -2,6 +2,8 @@
 
 #include <SDL3/SDL.h>
 
+#include <algorithm>
+
 namespace cogs::audio {
 
 namespace {
@@ -38,6 +40,7 @@ bool Audio::init() {
         SDL_QuitSubSystem(SDL_INIT_AUDIO);
         return false;
     }
+    set_master_volume(master_volume_);
     return true;
 }
 
@@ -55,6 +58,17 @@ void Audio::shutdown() {
 const char *Audio::driver_name() const {
     const char *name = is_open() ? SDL_GetCurrentAudioDriver() : nullptr;
     return name != nullptr ? name : "";
+}
+
+void Audio::set_master_volume(float volume) {
+    master_volume_ = volume > 0.0f ? std::min(volume, 1.0f) : 0.0f; // NaN is silent too
+    if (is_open() && !SDL_SetAudioDeviceGain(device_, master_volume_)) {
+        SDL_Log("cogs: audio: cannot set the volume: %s", SDL_GetError());
+    }
+}
+
+float Audio::master_volume() const {
+    return is_open() ? SDL_GetAudioDeviceGain(device_) : master_volume_;
 }
 
 VoiceHandle Audio::play(const Sound &sound, float volume) {

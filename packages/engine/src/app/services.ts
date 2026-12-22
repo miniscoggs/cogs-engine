@@ -1,4 +1,4 @@
-// The engine services a game reaches while it runs: assets, audio and the game clock.
+// The engine services a game reaches while it runs: assets, audio, the game clock and the platform.
 // Each is a plain object of functions over cogs_native.
 
 /** The engine's handle types, branded so one kind cannot be passed for another. */
@@ -9,6 +9,9 @@ type FontHandle = cogs_native.FontHandle;
 type SoundHandle = cogs_native.SoundHandle;
 type AssetScopeHandle = cogs_native.AssetScopeHandle;
 type VoiceHandle = cogs_native.VoiceHandle;
+
+/** What only some platforms can do. */
+type PlatformFeature = cogs_native.PlatformFeature;
 
 /** How far a scope's loads have got, counting each asset once. */
 interface AssetsProgress {
@@ -206,12 +209,34 @@ const clock = {
     },
 };
 
-export { assets, audio, clock };
+/**
+ * What the player's platform can do.
+ *
+ * @example
+ * ```ts
+ * import { platform } from "@cogs/engine";
+ *
+ * const showQuit = platform.supports("quit");
+ * ```
+ */
+const platform = {
+    /**
+     * Returns whether to offer the player a feature: a web page cannot quit, eg.
+     *
+     * @param feature - The feature.
+     */
+    supports(feature: cogs_native.PlatformFeature): boolean {
+        return cogs_native.app_supports(feature);
+    },
+};
+
+export { assets, audio, clock, platform };
 export type {
     AssetScopeHandle,
     AssetsProgress,
     FontHandle,
     NodeHandle,
+    PlatformFeature,
     SoundHandle,
     TextureHandle,
     TweenHandle,

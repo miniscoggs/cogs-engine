@@ -35,6 +35,9 @@ struct GameRuntimeOptions {
     // kept, so a test touches no folder unless it names one.
     std::string storage_dir;
     bool use_player_folder = false; // without a storage_dir, storage::player_folder(setup().id)
+    // What app_supports answers: whether the player can be offered fullscreen, and a way to quit.
+    bool supports_fullscreen = false;
+    bool supports_quit = false;
     std::vector<RuntimeModuleFactory> modules; // eg ui::make_ui_module; each runtime makes its own
 };
 
@@ -113,8 +116,12 @@ class GameRuntime {
     // coordinates by the tree's metrics. What the UI takes (see view::UiRouter) becomes ui events. Set those first (tree().set_metrics(), also before
     // load()): when they changed since the last call or frame, a resize event is queued.
     void queue_input(const input::InputFrame &frame);
-    // Holds or lifts the clock's Background pause reason, queueing the event when it changes.
+    // Holds or lifts the clock's Background pause reason, queueing the event when it changes. Going
+    // to the background also calls flush_files() at once, as there may be no further frame.
     void set_backgrounded(bool backgrounded);
+
+    // Has the script write what it has not yet saved, protected; call it before the app closes.
+    void flush_files();
 
     // Advances the clock and tweens by real_delta_ns, calls the script's frame function with the
     // queued events and then each module, and steps the garbage collector within its budget.
@@ -129,6 +136,9 @@ class GameRuntime {
     std::uint64_t error_count() const;
     const std::vector<std::string> &scene_stack() const; // as the script last reported it
     bool quit_requested() const;
+    // Whether the script last asked for fullscreen or a window; nothing when it has not since the
+    // last call.
+    std::optional<bool> take_fullscreen_request();
 
     // The natives registered in cogs_native that native.d.ts and the modules' typings do not
     // declare, and those they declare that are not registered. A debug build logs both when the runtime starts.

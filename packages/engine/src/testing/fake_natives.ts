@@ -140,6 +140,14 @@ interface FakeNatives {
     readonly held: Set<string>;
     /** The stored files by name; a backup's ends in ".bak" and one set aside in ".corrupt". */
     readonly files: Map<string, string>;
+    /** What app_wall_time answers, in seconds; 1000 at first. */
+    wallTime: number;
+    /** What audio_set_master_volume last gave; 1 at first. */
+    masterVolume: number;
+    /** What app_set_fullscreen last asked for; false at first. */
+    fullscreen: boolean;
+    /** What app_supports answers true for; everything at first. */
+    readonly supported: Set<cogs_native.PlatformFeature>;
     /** How many full collections were asked for. */
     collections: number;
     /**
@@ -148,10 +156,15 @@ interface FakeNatives {
      * it then is, else to the top scope.
      */
     fireUi(node: number, type: cogs_native.UiEventType, fields?: Partial<cogs_native.FrameEvent>): void;
-    /** Runs one frame of the game startGame started, tweens not finishing by themselves. */
+    /**
+     * Runs one frame of the game startGame started, tweens not finishing by themselves. A
+     * backgrounded event has the game write its files first, as in the engine.
+     */
     runFrame(frame?: FakeFrame): void;
     /** What a hot reload would carry over from that game: give it to the next fake's `carried`. */
     save(): string;
+    /** Has that game write what it has not yet saved, as the engine does before the app closes. */
+    flush(): void;
     /** What app_carried_state answers. */
     carried: string | undefined;
     /** Whether the game asked to quit. */
@@ -275,6 +288,7 @@ function installFakeNatives(): FakeNatives {
         ({ node: 0, id: 0, touch: false, x: 0, y: 0, worldX: 0, worldY: 0, action: "", ...event }) as cogs_native.FrameEvent;
     let frameFunction: ((batch: cogs_native.FrameBatch) => void) | undefined;
     let saveFunction: (() => string) | undefined;
+    let flushFunction: (() => void) | undefined;
     const destroy = (handle: number): void => {
         const node = live(handle);
         for (const child of [...node.children]) {
@@ -464,6 +478,9 @@ function installFakeNatives(): FakeNatives {
             fake.sounds.push({ path: assetPaths.get(sound) ?? "", volume });
             return nextHandle++;
         },
+        audio_set_master_volume: (volume: number) => {
+            fake.masterVolume = volume;
+        },
         asset_state: (asset: number) => stateOf(assetPaths.get(asset) ?? ""),
         asset_scope_progress: (scope: number) => {
             const held = scopes.get(scope);
@@ -548,14 +565,21 @@ function installFakeNatives(): FakeNatives {
             fake.collections++;
         },
         app_configure: () => undefined,
-        app_start: (frame: (batch: cogs_native.FrameBatch) => void, save: () => string) => {
+        app_start: (frame: (batch: cogs_native.FrameBatch) => void, save: () => string, flush?: () => void) => {
             frameFunction = frame;
             saveFunction = save;
+            flushFunction = flush;
         },
         app_carried_state: () => fake.carried,
         app_quit: () => {
             fake.quit = true;
         },
+        app_set_fullscreen: (fullscreen: boolean) => {
+            fake.fullscreen = fullscreen;
+        },
+        app_supports: (feature: cogs_native.PlatformFeature) => fake.supported.has(feature),
+        app_engine_version: () => "0.0.0-fake",
+        app_wall_time: () => fake.wallTime,
         clock_play_time: () => 0,
     };
 
@@ -611,6 +635,10 @@ function installFakeNatives(): FakeNatives {
         device: "keyboard",
         held: new Set<string>(),
         files: new Map<string, string>(),
+        wallTime: 1000,
+        masterVolume: 1,
+        fullscreen: false,
+        supported: new Set<cogs_native.PlatformFeature>(["fullscreen", "quit"]),
         collections: 0,
         fireUi: (node, type, fields) => {
             if (type === "uiNav" || type === "uiConfirm" || type === "uiCancel") {
@@ -624,9 +652,13 @@ function installFakeNatives(): FakeNatives {
             if (frameFunction === undefined) {
                 error("fake natives: runFrame needs a game started with startGame", 2);
             }
+            if (events.some((event) => event.type === "backgrounded")) {
+                fake.flush();
+            }
             frameFunction({ ticks, alpha: 0, delta, finished: [], finishedCount: 0, events: events.map((event) => makeEvent(event)), eventCount: events.length });
         },
         save: () => saveFunction?.() ?? "",
+        flush: () => flushFunction?.(),
         carried: undefined,
         quit: false,
         restore: () => {

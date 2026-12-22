@@ -20,7 +20,7 @@ function log(message: string): void {
 }
 
 export { log };
-export { AppGame, AppStore, assets, audio, clock, defineApp, input, startGame } from "./app";
+export { AppGame, AppStore, assets, audio, clock, defineApp, defineSettings, input, platform, Settings, startGame } from "./app";
 export type {
     AppConfig,
     AppDefinition,
@@ -32,6 +32,11 @@ export type {
     InputCaptureDone,
     InputDevice,
     NodeHandle,
+    PlatformFeature,
+    SettingsDefinition,
+    SettingsEngineValues,
+    SettingsValue,
+    SettingsValues,
     SoundHandle,
     TextureHandle,
     TweenHandle,
@@ -57,6 +62,8 @@ export type {
     ControlsResolvedBinding,
     ControlsSelection,
 } from "./controls";
+export { definePersisted, defineProgress, PersistedFile } from "./storage";
+export type { PersistedDefinition, PersistedLoad, PersistedOutcome, ProgressDefinition, ProgressFile } from "./storage";
 export { createNode, createSprite, createText, setCamera, setUiScale, viewMetrics, ViewNode, ViewTween, wait } from "./view";
 export type {
     ViewBoxStyle,

@@ -39,6 +39,8 @@ declare namespace cogs_native {
         | "bounceOut"
         | "bounceInOut";
     type AssetState = "loading" | "ready" | "failed" | "unloaded";
+    /** What only some platforms can do: a game closing itself, eg, is not for phones or web pages. */
+    type PlatformFeature = "fullscreen" | "quit";
     type PauseReason = "tactical" | "menu" | "background" | "debug";
 
     /** What the player used last; keyboard and mouse count as one. */
@@ -301,6 +303,8 @@ declare namespace cogs_native {
     /** Stops a voice; one already finished is left alone. */
     function audio_stop(voice: VoiceHandle | NullHandle): void;
     function audio_playing(voice: VoiceHandle | NullHandle): boolean;
+    /** Scales every sound, playing or to come; held to 0 (silent) to 1. */
+    function audio_set_master_volume(volume: number): void;
 
     // clock: the game clock behind pause reasons and a time scale
 
@@ -354,15 +358,23 @@ declare namespace cogs_native {
     function app_configure(id: string, title: string, designWidth: number, designHeight: number, tickRate: number): void;
     /**
      * Registers the function the engine calls once a frame, and the one that saves the game as
-     * plain-data text for a hot reload to carry over. Only while startGame runs.
+     * plain-data text for a hot reload to carry over. Flush writes files not yet saved: it is called
+     * before the app closes, and as it goes to the background. Only while startGame runs.
      */
-    function app_start(frame: (batch: FrameBatch) => void, save: () => string): void;
+    function app_start(frame: (batch: FrameBatch) => void, save: () => string, flush?: () => void): void;
     /** While startGame runs after a hot reload, what the previous script saved; else undefined. */
     function app_carried_state(): string | undefined;
     /** Where the world camera looks: the world point at the design area's centre, and design pixels per world unit. */
     function app_set_camera(x: number, y: number, zoom: number): void;
     /** Quits with success after this frame. */
     function app_quit(): void;
+    /** Fills the screen or goes back to a window, after this frame; nothing where it is not supported. */
+    function app_set_fullscreen(fullscreen: boolean): void;
+    function app_supports(feature: PlatformFeature): boolean;
+    /** Eg "0.0.0-f1". */
+    function app_engine_version(): string;
+    /** Whole seconds since 1970, UTC, to stamp files with. */
+    function app_wall_time(): number;
     /** Runs a full garbage collection at the end of this frame, in place of its budgeted step. */
     function app_collect_garbage(): void;
 

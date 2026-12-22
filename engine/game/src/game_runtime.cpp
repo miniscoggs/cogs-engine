@@ -252,6 +252,14 @@ int save_entry(lua_State *state) {
     return 0;
 }
 
+// Run protected: the flush function.
+int flush_entry(lua_State *state) {
+    auto &impl = *static_cast<RuntimeState *>(lua_touserdata(state, 1));
+    lua_rawgeti(state, LUA_REGISTRYINDEX, impl.flush_ref);
+    lua_call(state, 0, 0);
+    return 0;
+}
+
 void queue_metrics_change(RuntimeState &impl) {
     if (impl.tree.metrics() == impl.announced_metrics) {
         return;
@@ -551,6 +559,20 @@ void GameRuntime::set_backgrounded(bool backgrounded) {
     QueuedEvent event;
     event.type = backgrounded ? EventType::Backgrounded : EventType::Foregrounded;
     impl_->events.push_back(event);
+    if (backgrounded) {
+        flush_files();
+    }
+}
+
+void GameRuntime::flush_files() {
+    RuntimeState &impl = *impl_;
+    if (impl.flush_ref == LUA_NOREF) {
+        return;
+    }
+    lua_State *state = script::ScriptHostAccess::state(impl.script);
+    lua_pushcfunction(state, flush_entry);
+    lua_pushlightuserdata(state, &impl);
+    script::ScriptHostAccess::call(impl.script, "flush", 1);
 }
 
 FrameReport GameRuntime::frame(std::uint64_t real_delta_ns) {
@@ -596,6 +618,10 @@ std::size_t GameRuntime::node_count() const { return impl_->tree.size() - 2; }
 std::uint64_t GameRuntime::error_count() const { return impl_->script.error_count(); }
 const std::vector<std::string> &GameRuntime::scene_stack() const { return impl_->scene_stack; }
 bool GameRuntime::quit_requested() const { return impl_->quit_requested; }
+
+std::optional<bool> GameRuntime::take_fullscreen_request() {
+    return std::exchange(impl_->fullscreen_request, std::nullopt);
+}
 
 std::vector<std::string> GameRuntime::undeclared_natives() {
     const std::vector<std::string_view> declared = declared_natives(*impl_);

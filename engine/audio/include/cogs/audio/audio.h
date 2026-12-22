@@ -34,6 +34,11 @@ class Audio {
     bool is_open() const { return device_ != 0; }
     const char *driver_name() const; // "" when closed
 
+    // Scales every voice, playing or to come: 0 is silent, 1 (the most) as each was played. Kept
+    // while closed, for the next init().
+    void set_master_volume(float volume);
+    float master_volume() const; // the open device's own, else the one it will open with
+
     // Starts `sound` at `volume` (1 = as decoded). Null when closed, the sound is empty or SDL
     // refused, which logs.
     VoiceHandle play(const Sound &sound, float volume = 1.0f);
@@ -53,6 +58,7 @@ class Audio {
     void release(VoiceHandle voice);
 
     std::uint32_t device_ = 0; // SDL_AudioDeviceID
+    float master_volume_ = 1.0f;
     SlotMap<Voice, VoiceTag> voices_{memory::allocator(MemCategory::audio)};
 };
 

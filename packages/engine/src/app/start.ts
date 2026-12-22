@@ -9,6 +9,7 @@ import { playReplay } from "../game/replay";
 import type { Game, GameAction } from "../rules";
 import { SceneDirector } from "../scenes/director";
 import type { Scene } from "../scenes/scene";
+import { identifyGame } from "../storage/persisted";
 import { checkFocusVisibility } from "../ui/behaviours";
 import { isUiEvent, routeUiEvent } from "../ui/events";
 import type { UiFocusPath } from "../ui/focus";
@@ -18,6 +19,7 @@ import type { UiStore } from "../ui/stores";
 import type { ViewMetrics } from "../view";
 import { finishTweens } from "../view/tween";
 import { checkInputLabels, endCapture, installControls } from "./input";
+import type { SettingsLink } from "./settings";
 import type { AppStoreLink } from "./store";
 
 /** An input or window event, valid only during the call it is passed to. */
@@ -60,6 +62,8 @@ interface AppConfig<State, Action extends GameAction, Event, Observation, Player
      * it later loses sight of what players have saved.
      */
     id: string;
+    /** The game's version, eg "1.2.0", noted in the player's files; "0.0.0" by default. */
+    version?: string;
     /** The window's title. */
     title: string;
     /** The area of the world the camera shows, fitted to the window and centred. */
@@ -73,6 +77,11 @@ interface AppConfig<State, Action extends GameAction, Event, Observation, Player
     game: Game<State, Action, Event, Observation, Player>;
     /** The app's own state, from defineApp: what is not the game's, eg the current screen. */
     app?: AppStoreLink;
+    /**
+     * The player's settings, from defineSettings. They are loaded and in force before start is
+     * called, with the controls the player chose.
+     */
+    settings?: SettingsLink;
     /** The rules' seed; a random one by default. */
     seed?: number;
     /** Called once, while the bundle loads, eg to load assets and build the view. */
@@ -131,6 +140,8 @@ class AppGame<State, Action extends GameAction, Event, Observation, Player> {
             this.appStore = appStore;
             appState.connect(() => this.follow(appStore));
         }
+        const settings = config.settings;
+        settings?.connect(() => this.follow(settings.store));
         connectStores(this.gameStore, this.appStore);
         const controller = config.controller;
         this.scenes =
@@ -170,8 +181,12 @@ class AppGame<State, Action extends GameAction, Event, Observation, Player> {
         return true;
     }
 
-    /** Returns the game, the app's state and what the scenes remember as text, for a hot reload to carry over. */
+    /**
+     * Returns the game, the app's state and what the scenes remember as text, for a hot reload to carry
+     * over; what goes to a file instead, eg the settings, is saved there for the new script to load.
+     */
     save(): string {
+        this.flush();
         const carried: AppCarried<State, Action> = {
             host: this.host.save(),
             viewMemories: this.scenes?.viewMemories() ?? {},
@@ -179,6 +194,11 @@ class AppGame<State, Action extends GameAction, Event, Observation, Player> {
             app: this.config.app?.save(),
         };
         return serialisePlain(carried, "carried");
+    }
+
+    /** Saves now what is waiting to be: the engine calls this before the app closes or goes to the background. */
+    flush(): void {
+        this.config.settings?.flush();
     }
 
     /** Quits the app with success after this frame. */
@@ -193,6 +213,7 @@ class AppGame<State, Action extends GameAction, Event, Observation, Player> {
      * @param batch - The engine's frame batch.
      */
     runFrame(batch: cogs_native.FrameBatch): void {
+        this.config.settings?.update(batch.delta);
         const inputHook = this.config.input;
         for (let index = 0; index < batch.eventCount; index++) {
             const event = batch.events[index];
@@ -386,9 +407,11 @@ function startGame<State, Action extends GameAction, Event, Observation, Player,
         config.designSize.height,
         config.game.tickRate ?? 0,
     );
+    identifyGame(config.id, config.version ?? "0.0.0");
     if (config.controls !== undefined) {
         installControls(config.controls);
     }
+    config.settings?.load(config.controls);
     const seed = config.seed ?? math.random(1, 2147483646);
     const carried = readCarried<State, Action>();
     const host = carried === undefined ? new GameHost(config.game, seed) : carriedHost(config.game, carried.host, seed);
@@ -404,6 +427,9 @@ function startGame<State, Action extends GameAction, Event, Observation, Player,
             app.runFrame(batch);
         },
         () => app.save(),
+        () => {
+            app.flush();
+        },
     );
     const start = config.start;
     if (start !== undefined) {

@@ -127,6 +127,48 @@ function defaultControls(controls: Controls): ControlsSelection {
 }
 
 /**
+ * Returns a stored choice as far as it still holds: a device whose preset or any of whose changed
+ * actions the game no longer has goes back to its default preset, and so does one that is unreadable.
+ *
+ * @param controls - The game's controls.
+ * @param stored - What was stored, if anything.
+ */
+function restoreControls(controls: Controls, stored: unknown): ControlsSelection {
+    const defaults = defaultControls(controls);
+    if (typeof stored !== "object" || stored === null) {
+        return defaults;
+    }
+    const chosen = (device: ControlsDevice): ControlsDeviceSelection => {
+        const candidate = (stored as Partial<Record<ControlsDevice, unknown>>)[device];
+        return isCurrentSelection(controls, device, candidate) ? candidate : defaults[device];
+    };
+    return { keyboard: chosen("keyboard"), controller: chosen("controller") };
+}
+
+/**
+ * Returns whether a stored value is a choice for a device that names only what the game has.
+ *
+ * @param controls - The game's controls.
+ * @param device - The device.
+ * @param value - The stored value.
+ */
+function isCurrentSelection(controls: Controls, device: ControlsDevice, value: unknown): value is ControlsDeviceSelection {
+    if (typeof value !== "object" || value === null) {
+        return false;
+    }
+    const { preset, overrides } = value as { preset?: unknown; overrides?: unknown };
+    if (!controls.presets[device].some((candidate) => candidate.id === preset) || typeof overrides !== "object" || overrides === null) {
+        return false;
+    }
+    return Object.entries(overrides).every(
+        ([action, bindings]) =>
+            controls.contexts.some((context) => context.actions.includes(action)) &&
+            Array.isArray(bindings) &&
+            bindings.every((binding) => typeof binding === "string"),
+    );
+}
+
+/**
  * Returns the bindings an action has on a device: the player's own, else the preset's. A preset
  * the game no longer has counts as the default one.
  *
@@ -282,6 +324,7 @@ export {
     rebindControls,
     resetControls,
     resolveControls,
+    restoreControls,
 };
 export type {
     Controls,

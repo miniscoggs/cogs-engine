@@ -35,6 +35,9 @@ Code and configuration that was written on Windows but only runs on macOS or in 
 - `cogs_add_scripted_app(... MODULES ui)` on macOS: `cogs_ui` and `cogs_game` have been linked into a scripted app only by MSVC and Emscripten, and the pixels of a script's layout tested only on Windows. Check the demo links and that `cogs_tests -tc="ui module:*"` passes.
 - `tests/ui_gallery` on macOS: the gallery smoke's pointer positions (`tests/fixtures/ui_gallery.sim`) and those in `tools/tests/ui_shots.py` are window pixels for a display with one pixel per point. On a Retina display the window has twice the pixels, so the presses may miss; run `python tools/verify.py --quick` and look at one `ui_shots.py` picture.
 - `tests/ui_gallery` on web: linked by Emscripten but not opened in a browser. Check that its buttons and dialog work with a mouse and a finger.
+- `display.fullscreen` (`ScriptedApp::apply_fullscreen`): only the request has been tested, not a window going fullscreen. Check it on Windows, macOS and in Chrome, where a page may enter fullscreen only on a press, so one saved as on should take effect at the first press after loading. Leaving with Escape or the system's own button does not change the setting.
+- `supports_fullscreen` in `engine/game/src/scripted_app.cpp`: on web it is the browser's own answer (`fullscreenEnabled`), never seen in a browser. Check it is true in desktop Chrome and false in Safari on an iPhone, and that no Quit is offered on web.
+- Saving in the background: `GameRuntime::flush_files` runs inside the background event, tested only by calling it. On a phone check a setting changed just before switching away is kept. In a browser SDL may hold that event until the page is shown again, so check what closing the tab within half a second of a change loses.
 
 ## Resolved
 

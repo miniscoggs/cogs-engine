@@ -15,6 +15,7 @@ type InputCaptureDone = (this: void, binding: string | undefined) => void;
 
 let installed: { controls: Controls; selection: ControlsSelection } | undefined;
 let captureDone: InputCaptureDone | undefined;
+let watcher: ((this: void) => void) | undefined;
 let applied = 0; // counts choices put in force
 
 /** What a label depends on: the device used last and the bindings in force. */
@@ -59,6 +60,7 @@ const input = {
         cogs_native.input_set_bindings(resolveControls(current.controls, selection));
         current.selection = selection;
         applied++;
+        watcher?.();
     },
     /** Returns the player's choice of controls in force. */
     selection(): ControlsSelection {
@@ -115,6 +117,15 @@ function useInputLabel(action: string): string | undefined {
     return input.label(action);
 }
 
+/**
+ * Sets what to call each time a choice of controls is put in force, until controls are installed again.
+ *
+ * @param changed - Called after input.apply.
+ */
+function watchControls(changed: (this: void) => void): void {
+    watcher = changed;
+}
+
 /** Returns the installed controls; throws when startGame was given none. */
 function requireInstalled(): { controls: Controls; selection: ControlsSelection } {
     if (installed === undefined) {
@@ -130,6 +141,7 @@ function requireInstalled(): { controls: Controls; selection: ControlsSelection 
  */
 function installControls(controls: Controls): void {
     installed = { controls, selection: defaultControls(controls) };
+    watcher = undefined;
     input.apply(installed.selection);
 }
 
@@ -148,5 +160,5 @@ function endCapture(binding: string | undefined): void {
     done(binding);
 }
 
-export { checkInputLabels, endCapture, input, installControls, useInputLabel };
+export { checkInputLabels, endCapture, input, installControls, useInputLabel, watchControls };
 export type { InputCaptureDone, InputDevice };

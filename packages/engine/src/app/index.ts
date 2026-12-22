@@ -4,16 +4,19 @@ export { AppStore, defineApp } from "./store";
 export type { AppDefinition } from "./store";
 export { input } from "./input";
 export type { InputCaptureDone, InputDevice } from "./input";
-export { assets, audio, clock } from "./services";
+export { assets, audio, clock, platform } from "./services";
 export type {
     AssetScopeHandle,
     AssetsProgress,
     FontHandle,
     NodeHandle,
+    PlatformFeature,
     SoundHandle,
     TextureHandle,
     TweenHandle,
     VoiceHandle,
 } from "./services";
+export { defineSettings, Settings } from "./settings";
+export type { SettingsDefinition, SettingsEngineValues, SettingsValue, SettingsValues } from "./settings";
 export { AppGame, startGame } from "./start";
 export type { AppConfig, AppFrame, AppInputEvent } from "./start";
