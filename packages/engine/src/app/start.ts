@@ -48,8 +48,8 @@ interface AppConfig<State, Action extends GameAction, Event, Observation, Player
     designSize: { width: number; height: number };
     /**
      * Actions and what drives them: SDL key names (eg "Space", "A", "Left"), "mouse:left",
-     * "mouse:middle", "mouse:right", "touch" or "drag". Added to the engine's defaults (confirm,
-     * cancel, pointer_press, pointer_drag and quit).
+     * "mouse:middle", "mouse:right", "pad:south", "axis:left_x+", "touch" or "drag". Added to the
+     * engine's defaults (confirm, cancel, pointer_press, pointer_drag and quit).
      */
     actions?: Readonly<Record<string, readonly string[]>>;
     game: Game<State, Action, Event, Observation, Player>;

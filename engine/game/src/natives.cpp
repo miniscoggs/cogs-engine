@@ -4,9 +4,9 @@
 
 #include "runtime_impl.h"
 
-#include <SDL3/SDL_keyboard.h>
+#include "cogs/input/binding_names.h"
+
 #include <SDL3/SDL_log.h>
-#include <SDL3/SDL_mouse.h>
 
 #include <lauxlib.h>
 #include <lua.h>
@@ -200,12 +200,6 @@ constexpr std::array<std::pair<const char *, PauseReason>, 4> pause_reason_names
     {"menu", PauseReason::Menu},
     {"background", PauseReason::Background},
     {"debug", PauseReason::Debug},
-}};
-
-constexpr std::array<std::pair<const char *, std::uint32_t>, 3> mouse_button_names = {{
-    {"mouse:left", SDL_BUTTON_LEFT},
-    {"mouse:middle", SDL_BUTTON_MIDDLE},
-    {"mouse:right", SDL_BUTTON_RIGHT},
 }};
 
 // ---- node
@@ -714,8 +708,7 @@ int clock_play_time(lua_State *state) {
 
 // ---- input
 
-// input_bind(action, source): source is a key name as SDL names it (eg "Space", "A", "Left"),
-// "mouse:left", "mouse:middle", "mouse:right", "touch" or "drag". Only while the bundle loads.
+// input_bind(action, source): source as input::parse_binding reads it. Only while the bundle loads.
 int input_bind(lua_State *state) {
     RuntimeState &impl = runtime(state);
     const char *action = luaL_checkstring(state, 1);
@@ -725,29 +718,14 @@ int input_bind(lua_State *state) {
     }
     GameSetup::Binding binding;
     binding.action = action;
-    bool known = true;
-    if (source == "touch") {
-        binding.source = input::InputSource::Touch;
-    } else if (source == "drag") {
-        binding.source = input::InputSource::PointerDrag;
-    } else if (source.starts_with("mouse:")) {
-        binding.source = input::InputSource::MouseButton;
-        known = false;
-        for (const auto &[name, button] : mouse_button_names) {
-            if (source == name) {
-                binding.code = button;
-                known = true;
-            }
-        }
-    } else {
-        SDL_Scancode scancode = SDL_GetScancodeFromName(lua_tostring(state, 2));
-        binding.code = static_cast<std::uint32_t>(scancode);
-        known = scancode != SDL_SCANCODE_UNKNOWN;
-    }
-    if (!known) {
+    const std::optional<input::BindingSource> parsed = input::parse_binding(source);
+    if (!parsed) {
         return luaL_error(state, "cogs_native.input_bind: '%s' is not a key name, mouse button, "
-                                 "touch or drag", lua_tostring(state, 2));
+                                 "controller button or axis, touch or drag",
+                          lua_tostring(state, 2));
     }
+    binding.source = parsed->source;
+    binding.code = parsed->code;
     impl.setup.bindings.push_back(std::move(binding));
     return 0;
 }

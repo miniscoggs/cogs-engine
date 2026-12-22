@@ -241,7 +241,8 @@ declare namespace cogs_native {
 
     /**
      * Binds an action to a source: an SDL key name (eg "Space", "A", "Left"), "mouse:left",
-     * "mouse:middle", "mouse:right", "touch" or "drag". Only while startGame runs.
+     * "mouse:middle", "mouse:right", "pad:south", "axis:left_x+", "touch" or "drag". Only while
+     * startGame runs.
      */
     function input_bind(action: string, source: string): void;
     function input_held(action: string): boolean;

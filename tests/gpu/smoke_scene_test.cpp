@@ -155,7 +155,7 @@ TEST_CASE("the f1_smoke scene draws its background, text and a cog where the scr
              ++next_line) {
             std::vector<SDL_Event> events;
             std::string error;
-            REQUIRE(cogs::append_script_events(script.lines[next_line], smoke.actions, 0, 1.0f,
+            REQUIRE(cogs::append_script_events(script.lines[next_line], smoke.actions, {},
                                                events, error));
             for (const SDL_Event &event : events) {
                 smoke.input.handle_event(event);

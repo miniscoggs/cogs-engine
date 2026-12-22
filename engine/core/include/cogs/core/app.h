@@ -99,6 +99,8 @@ class App {
     // Replaces the actions, eg once a script has bound its own; held actions release, without
     // edges, and input() is empty until the next batch closes.
     void set_action_map(input::ActionMap map);
+    // For active contexts, capture, the device used last and labels; the host feeds it events.
+    input::Input &input_source() { return input_; }
     // The host quits after this frame, with success unless `result` is Failure.
     void request_quit(AppResult result = AppResult::Success) {
         quit_requested_ = true;

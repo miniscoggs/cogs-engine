@@ -320,12 +320,14 @@ void GameRuntime::queue_input(const input::InputFrame &frame) {
     std::span<const input::PointerEvent> pointers = frame.pointer_events();
     for (const input::InputEvent &input_event : frame.events()) {
         QueuedEvent event;
-        if (input_event.kind != input::InputEvent::Kind::Pointer) {
+        if (input_event.kind == input::InputEvent::Kind::ActionPressed ||
+            input_event.kind == input::InputEvent::Kind::ActionReleased) {
             event.type = input_event.kind == input::InputEvent::Kind::ActionPressed
                              ? EventType::ActionPressed
                              : EventType::ActionReleased;
             event.action = input_event.action;
-        } else if (input_event.pointer < pointers.size()) {
+        } else if (input_event.kind == input::InputEvent::Kind::Pointer &&
+                   input_event.pointer < pointers.size()) {
             const input::PointerEvent &pointer = pointers[input_event.pointer];
             constexpr std::array<EventType, 3> pointer_types = {
                 EventType::PointerDown, EventType::PointerMove, EventType::PointerUp};

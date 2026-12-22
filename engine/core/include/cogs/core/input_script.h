@@ -13,17 +13,27 @@
 namespace cogs {
 
 // One step of an input script, played at the start of frame `frame` (0 is the first frame).
+// Coordinates are window pixels from the top left, as PointerEvent; names are binding_names.h's.
 struct InputScriptLine {
     enum class Kind : std::uint8_t {
-        Action,  // `frame action`: press and release a key bound to `action`
-        Pointer, // `frame pointer x y`: a left click at x, y
+        Action,    // `frame action`: press and release a key bound to `action`
+        Pointer,   // `frame pointer [down|move|up] x y`: the left button; a click with no word
+        Touch,     // `frame touch down|move|up x y`: one finger
+        Key,       // `frame key|keydown|keyup NAME`: a key by name, eg `Left Shift`
+        PadButton, // `frame pad|paddown|padup BUTTON`, on a simulated controller
+        PadAxis,   // `frame axis NAME VALUE`: from -1 to 1, held until the next one
+        PadRemove, // `frame padremove`: unplug the simulated controller
     };
+    enum class Phase : std::uint8_t { Tap, Down, Move, Up }; // Tap is down, then up
 
     std::uint64_t frame = 0;
     Kind kind = Kind::Action;
+    Phase phase = Phase::Tap; // for Pointer, Touch, Key and PadButton
     std::string action;
-    std::int32_t x = 0; // window pixels from the top left, as PointerEvent
+    std::int32_t x = 0;
     std::int32_t y = 0;
+    std::uint32_t code = 0; // an SDL_Scancode, SDL_GamepadButton or SDL_GamepadAxis
+    float axis_value = 0.0f;
 };
 
 struct InputScript {
@@ -34,10 +44,18 @@ struct InputScript {
 // One line per step; `#` starts a comment and blank lines are skipped.
 InputScript parse_input_script(std::string_view text);
 
-// Appends the SDL events that play `line` on the window `window_id` of `pixel_density`. False,
-// with `error` set, when the action is unknown or has no key bound.
+// The window a script plays on.
+struct ScriptWindow {
+    SDL_WindowID id = 0;
+    float width_pixels = 1.0f;
+    float height_pixels = 1.0f;
+    float pixel_density = 1.0f;
+};
+
+// Appends the SDL events that play `line` on `window`. False, with `error` set, when the action is
+// unknown or has no key bound.
 bool append_script_events(const InputScriptLine &line, const input::ActionMap &actions,
-                          SDL_WindowID window_id, float pixel_density,
-                          std::vector<SDL_Event> &events, std::string &error);
+                          const ScriptWindow &window, std::vector<SDL_Event> &events,
+                          std::string &error);
 
 } // namespace cogs

@@ -8,6 +8,7 @@
 #include <SDL3/SDL_stdinc.h>
 #include <SDL3/SDL_video.h>
 
+#include <algorithm>
 #include <string_view>
 #include <utility>
 
@@ -49,8 +50,8 @@ bool load_input_script(HostState &state, const std::string &path) {
     std::string error = state.script.error;
     const std::vector<InputScriptLine> &lines = state.script.lines;
     for (std::size_t index = 0; error.empty() && index < lines.size(); ++index) {
-        append_script_events(lines[index], state.app->action_map(), 0, 1.0f, state.script_events,
-                             error);
+        append_script_events(lines[index], state.app->action_map(), ScriptWindow{},
+                             state.script_events, error);
     }
     state.script_events.clear();
     if (!error.empty()) {
@@ -131,6 +132,9 @@ SDL_AppResult AppHost::init(void **appstate, AppFactory make_app, int argc, char
         SDL_Log("cogs: SDL_Init failed: %s", SDL_GetError());
         return SDL_APP_FAILURE;
     }
+    if (!SDL_InitSubSystem(SDL_INIT_GAMEPAD)) { // playable without
+        SDL_Log("cogs: no controller support: %s", SDL_GetError());
+    }
     const AppConfig &config = hosted_app.config_;
     hosted_app.window_ =
         SDL_CreateWindow(config.title.c_str(), config.width, config.height, SDL_WINDOW_RESIZABLE);
@@ -163,13 +167,19 @@ SDL_AppResult AppHost::play_script(void *appstate) {
     HostState &state = *static_cast<HostState *>(appstate);
     App &app = *state.app;
     const std::vector<InputScriptLine> &lines = state.script.lines;
+    int width_pixels = 0;
+    int height_pixels = 0;
+    SDL_GetWindowSizeInPixels(app.window_, &width_pixels, &height_pixels);
+    const float density = SDL_GetWindowPixelDensity(app.window_); // 0 on failure
+    const ScriptWindow window = {
+        SDL_GetWindowID(app.window_), static_cast<float>(std::max(width_pixels, 1)),
+        static_cast<float>(std::max(height_pixels, 1)), density > 0.0f ? density : 1.0f};
     for (; state.next_script_line < lines.size() &&
            lines[state.next_script_line].frame <= state.frames_run;
          ++state.next_script_line) {
         state.script_events.clear();
         std::string error; // the lines were checked when the script was loaded
-        append_script_events(lines[state.next_script_line], app.action_map(),
-                             SDL_GetWindowID(app.window_), SDL_GetWindowPixelDensity(app.window_),
+        append_script_events(lines[state.next_script_line], app.action_map(), window,
                              state.script_events, error);
         for (SDL_Event &event : state.script_events) {
             SDL_AppResult result = AppHost::event(appstate, &event);

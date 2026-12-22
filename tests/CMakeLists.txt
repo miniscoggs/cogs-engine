@@ -10,7 +10,8 @@ CPMAddPackage(
 add_executable(cogs_tests main.cpp assets/assets_test.cpp assets/vfs_test.cpp audio/decode_test.cpp
     core/app_config_test.cpp core/asset_id_test.cpp core/game_clock_test.cpp
     core/input_script_test.cpp core/memory_test.cpp core/slot_map_test.cpp core/time_test.cpp
-    core/version_test.cpp game/game_runtime_test.cpp input/input_test.cpp render/sprite_batch_test.cpp
+    core/version_test.cpp game/game_runtime_test.cpp input/binding_names_test.cpp
+    input/gamepad_test.cpp input/input_test.cpp render/sprite_batch_test.cpp
     render/text_layout_test.cpp script/script_host_test.cpp script/source_map_test.cpp
     view/tweens_test.cpp view/view_tree_test.cpp)
 if(NOT EMSCRIPTEN)
@@ -19,6 +20,8 @@ if(NOT EMSCRIPTEN)
     target_sources(cogs_tests PRIVATE audio/voice_test.cpp)
     # drives an App through its host on SDL's dummy video driver, which web builds lack
     target_sources(cogs_tests PRIVATE core/app_frame_test.cpp)
+    # opens SDL's virtual gamepad, which comes with HIDAPI
+    target_sources(cogs_tests PRIVATE input/gamepad_device_test.cpp)
 endif()
 target_link_libraries(cogs_tests PRIVATE cogs_core cogs_assets cogs_audio cogs_input cogs_render
     cogs_script_private cogs_view cogs_game doctest::doctest)

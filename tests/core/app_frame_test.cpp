@@ -19,6 +19,7 @@ namespace {
 
 constexpr cogs::input::Binding jump_bindings[] = {
     {"jump", cogs::input::InputSource::Key, SDL_SCANCODE_J},
+    {"jump", cogs::input::InputSource::GamepadButton, SDL_GAMEPAD_BUTTON_SOUTH},
 };
 
 struct Record {
@@ -80,7 +81,7 @@ SDL_AppResult run(bool every_frame, const std::string &script, int frames) {
         cogs::AppHost::iterate(state);
     }
     cogs::AppHost::quit(state, result);
-    SDL_QuitSubSystem(SDL_INIT_VIDEO);
+    SDL_QuitSubSystem(SDL_INIT_VIDEO | SDL_INIT_GAMEPAD);
     return result;
 }
 
@@ -100,6 +101,13 @@ TEST_CASE("with input every frame, frame() sees each frame's input even when not
     CHECK(record.frame_jumps == std::vector<bool>{false, true, false, true, false});
     CHECK(record.ticks == 0);
     CHECK(record.renders == 5);
+}
+
+TEST_CASE("a scripted controller drives an app with no real one connected") {
+    DummyVideo video;
+    const std::string script = write_script("cogs_app_frame_test.txt", "1 pad south\n");
+    REQUIRE(run(true, script, 3) == SDL_APP_CONTINUE);
+    CHECK(record.frame_jumps == std::vector<bool>{false, true, false});
 }
 
 TEST_CASE("by default frame() is not called and input waits for a tick") {
