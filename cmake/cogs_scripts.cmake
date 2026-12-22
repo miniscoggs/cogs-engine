@@ -25,6 +25,48 @@ function(_cogs_add_bundle_command project_file name comment)
     )
 endfunction()
 
+# Sets out_var to the project's scripts and every package's; a new or deleted one re-runs configure,
+# so a bundle's DEPENDS stays complete.
+function(_cogs_glob_scripts out_var project_dir)
+    file(GLOB_RECURSE sources CONFIGURE_DEPENDS "${project_dir}/src/*.ts"
+        "${project_dir}/src/*.tsx" "${PROJECT_SOURCE_DIR}/packages/*/src/*.ts"
+        "${PROJECT_SOURCE_DIR}/packages/*/src/*.tsx")
+    set(${out_var} "${sources}" PARENT_SCOPE)
+endfunction()
+
+# Sets out_var to the JSON "paths" of a test tsconfig in generated_dir: @cogs/engine, then the
+# project file's own entries. TSTL resolves an inherited entry against generated_dir and joins each
+# target onto it, so every target is rewritten relative to that directory.
+function(_cogs_test_paths out_var project_file generated_dir)
+    cmake_path(RELATIVE_PATH PROJECT_SOURCE_DIR BASE_DIRECTORY "${generated_dir}"
+        OUTPUT_VARIABLE repo_from_generated)
+    set(engine_src "${repo_from_generated}/packages/engine/src")
+    set(paths "{}")
+    string(JSON paths SET "${paths}" "@cogs/engine" "[\"${engine_src}/index.ts\"]")
+    string(JSON paths SET "${paths}" "@cogs/engine/*" "[\"${engine_src}/*\"]")
+
+    file(READ "${project_file}" project_json)
+    string(JSON count ERROR_VARIABLE no_paths LENGTH "${project_json}" compilerOptions paths)
+    if(NOT no_paths AND count GREATER 0)
+        cmake_path(GET project_file PARENT_PATH project_dir)
+        math(EXPR last "${count} - 1")
+        foreach(index RANGE ${last})
+            string(JSON alias MEMBER "${project_json}" compilerOptions paths ${index})
+            string(JSON targets GET "${project_json}" compilerOptions paths "${alias}")
+            string(JSON target_count LENGTH "${targets}")
+            math(EXPR target_last "${target_count} - 1")
+            foreach(target_index RANGE ${target_last})
+                string(JSON target GET "${targets}" ${target_index})
+                cmake_path(ABSOLUTE_PATH target BASE_DIRECTORY "${project_dir}" NORMALIZE)
+                cmake_path(RELATIVE_PATH target BASE_DIRECTORY "${generated_dir}")
+                string(JSON targets SET "${targets}" ${target_index} "\"${target}\"")
+            endforeach()
+            string(JSON paths SET "${paths}" "${alias}" "${targets}")
+        endforeach()
+    endif()
+    set(${out_var} "${paths}" PARENT_SCOPE)
+endfunction()
+
 function(cogs_add_scripts target)
     cmake_parse_arguments(PARSE_ARGV 1 arg "" "PROJECT;OUTPUT_NAME" "")
     if(NOT arg_PROJECT OR NOT arg_OUTPUT_NAME)
@@ -40,10 +82,9 @@ function(cogs_add_scripts target)
         NORMALIZE OUTPUT_VARIABLE project_file)
     cmake_path(GET project_file PARENT_PATH project_dir)
     # CONFIGURE_DEPENDS: a new or deleted script re-runs configure, so DEPENDS stays complete
-    file(GLOB_RECURSE script_sources CONFIGURE_DEPENDS "${project_dir}/src/*.ts"
-        "${PROJECT_SOURCE_DIR}/packages/*/src/*.ts")
+    _cogs_glob_scripts(script_sources "${project_dir}")
     if(NOT script_sources)
-        message(FATAL_ERROR "cogs_add_scripts(${target}): no .ts files in ${project_dir}/src")
+        message(FATAL_ERROR "cogs_add_scripts(${target}): no .ts or .tsx files in ${project_dir}/src")
     endif()
 
     set(output_dir "${CMAKE_BINARY_DIR}/scripts/${arg_OUTPUT_NAME}")
@@ -60,7 +101,7 @@ function(cogs_add_scripts target)
     endif()
 endfunction()
 
-# cogs_add_script_tests(<name> PROJECT <tsconfig>) bundles every *.test.ts under the project's src/
+# cogs_add_script_tests(<name> PROJECT <tsconfig>) bundles every *.test.ts(x) under the project's src/
 # into ${CMAKE_BINARY_DIR}/scripts/<name>/<name>.lua and registers the CTest test <name>, which runs
 # it with `cogs_headless test` from the repository root (so failures name repo-relative .ts files).
 # A TSTL bundle has one entry file, so an entry importing each test file is generated in the build
@@ -78,10 +119,10 @@ function(cogs_add_script_tests name)
     cmake_path(ABSOLUTE_PATH arg_PROJECT BASE_DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}"
         NORMALIZE OUTPUT_VARIABLE project_file)
     cmake_path(GET project_file PARENT_PATH project_dir)
-    file(GLOB_RECURSE test_files CONFIGURE_DEPENDS "${project_dir}/src/*.test.ts")
+    file(GLOB_RECURSE test_files CONFIGURE_DEPENDS "${project_dir}/src/*.test.ts"
+        "${project_dir}/src/*.test.tsx")
     list(SORT test_files)
-    file(GLOB_RECURSE script_sources CONFIGURE_DEPENDS "${project_dir}/src/*.ts"
-        "${PROJECT_SOURCE_DIR}/packages/*/src/*.ts")
+    _cogs_glob_scripts(script_sources "${project_dir}")
 
     set(generated_dir "${CMAKE_BINARY_DIR}/script_tests/${name}")
     set(entry "${generated_dir}/${name}.ts")
@@ -90,7 +131,7 @@ function(cogs_add_script_tests name)
         cmake_path(RELATIVE_PATH test_file BASE_DIRECTORY "${generated_dir}"
             OUTPUT_VARIABLE import_path)
         # TSTL cannot resolve relative imports with an extension
-        string(REGEX REPLACE "\\.ts$" "" import_path "${import_path}")
+        string(REGEX REPLACE "\\.tsx?$" "" import_path "${import_path}")
         if(NOT import_path MATCHES "^\\.")
             set(import_path "./${import_path}")
         endif()
@@ -103,21 +144,13 @@ ${entry_imports}
 export { nextFailure, runTests } from \"@cogs/engine/testing\";
 " @ONLY)
 
-    # paths are set again here: TSTL resolves an inherited paths entry against this directory, and
-    # joins each target onto it, so the targets must be relative
-    cmake_path(RELATIVE_PATH PROJECT_SOURCE_DIR BASE_DIRECTORY "${generated_dir}"
-        OUTPUT_VARIABLE repo_from_generated)
-    set(engine_src "${repo_from_generated}/packages/engine/src")
+    _cogs_test_paths(test_paths "${project_file}" "${generated_dir}")
+    set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${project_file}")
     set(test_project "${generated_dir}/tsconfig.json")
     file(CONFIGURE OUTPUT "${test_project}" CONTENT
 "{
   \"extends\": \"${project_file}\",
-  \"compilerOptions\": {
-    \"paths\": {
-      \"@cogs/engine\": [\"${engine_src}/index.ts\"],
-      \"@cogs/engine/*\": [\"${engine_src}/*\"]
-    }
-  },
+  \"compilerOptions\": { \"paths\": ${test_paths} },
   \"include\": [\"${project_dir}/src\", \"${entry}\"],
   \"tstl\": { \"luaBundleEntry\": \"${entry}\" }
 }
@@ -152,8 +185,7 @@ function(cogs_add_script_replay_test name)
     cmake_path(GET project_file PARENT_PATH project_dir)
     cmake_path(ABSOLUTE_PATH arg_REPLAY BASE_DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}"
         NORMALIZE OUTPUT_VARIABLE replay_file)
-    file(GLOB_RECURSE script_sources CONFIGURE_DEPENDS "${project_dir}/src/*.ts"
-        "${PROJECT_SOURCE_DIR}/packages/*/src/*.ts")
+    _cogs_glob_scripts(script_sources "${project_dir}")
 
     set(bundle "${CMAKE_BINARY_DIR}/scripts/${name}/${name}.lua")
     _cogs_add_bundle_command("${project_file}" "${name}" "Compiling ${arg_PROJECT} to ${name}.lua"

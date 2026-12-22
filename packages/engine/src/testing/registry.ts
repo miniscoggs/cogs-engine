@@ -94,6 +94,21 @@ function beforeEach(hook: TestingHook): void {
 }
 
 /**
+ * Returns where a frame's .ts or .tsx file name ends, or -1 when it names neither.
+ *
+ * @param frame - One line of a traceback.
+ */
+function fileNameEnd(frame: string): number {
+    for (const extension of [".ts:", ".tsx:"]) {
+        const start = frame.indexOf(extension);
+        if (start >= 0) {
+            return start + extension.length - 1;
+        }
+    }
+    return -1;
+}
+
+/**
  * Returns the first TypeScript location in a traceback outside the testing module, eg
  * "apps/demo/src/rules/move.test.ts:12", or undefined when there is none.
  *
@@ -102,19 +117,19 @@ function beforeEach(hook: TestingHook): void {
 function failureLocation(traceback: string): string | undefined {
     for (const frame of traceback.split("\n")) {
         const text = frame.trim();
-        const extension = text.indexOf(".ts:");
-        if (extension < 0) {
+        const nameEnd = fileNameEnd(text);
+        if (nameEnd < 0) {
             continue;
         }
-        const file = text.substring(0, extension + 3);
-        if (file.includes(testingModule) && !file.endsWith(".test.ts")) {
+        const file = text.substring(0, nameEnd);
+        if (file.includes(testingModule) && !file.includes(".test.")) {
             continue;
         }
-        let end = extension + 4;
+        let end = nameEnd + 1;
         while (end < text.length && digits.includes(text.charAt(end))) {
             end++;
         }
-        if (end > extension + 4) {
+        if (end > nameEnd + 1) {
             return text.substring(0, end);
         }
     }

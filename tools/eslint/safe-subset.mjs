@@ -102,7 +102,7 @@ const safeSubsetRules = {
 
 const safeSubsetConfig = {
     name: "cogs/rules-safe-subset",
-    files: ["**/src/rules/**/*.ts", "**/src/bots/**/*.ts"],
+    files: ["**/src/rules/**/*.{ts,tsx}", "**/src/bots/**/*.{ts,tsx}"],
     plugins: { "cogs-rules": plugin },
     rules: safeSubsetRules,
 };
@@ -115,7 +115,7 @@ const safeSubsetTestRules = {
 
 const safeSubsetTestConfig = {
     name: "cogs/rules-safe-subset-tests",
-    files: ["**/src/rules/**/*.test.ts", "**/src/bots/**/*.test.ts"],
+    files: ["**/src/rules/**/*.test.{ts,tsx}", "**/src/bots/**/*.test.{ts,tsx}"],
     rules: safeSubsetTestRules,
 };
 
