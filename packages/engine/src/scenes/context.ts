@@ -1,6 +1,7 @@
 // SceneContext: what a scene's hooks are handed. It owns the scene's two root nodes, its tasks and
 // its mounted UI, so everything made through it goes when the scene exits.
 
+import { guarded } from "../errors/guarded";
 import { audio } from "../app/services";
 import type { GameAction } from "../rules";
 import { mountUi } from "../ui";
@@ -74,7 +75,7 @@ class SceneTask {
         const condition = this.waitCondition;
         if (condition !== undefined) {
             let met = false;
-            const checked = cogs_native.guard(`${this.label} task condition`, () => {
+            const checked = guarded(`${this.label} task condition`, () => {
                 met = condition();
             });
             if (!checked) {
@@ -93,7 +94,7 @@ class SceneTask {
     resume(): void {
         let result: IteratorResult<SceneWait, void> | undefined;
         const body = this.body;
-        const resumed = cogs_native.guard(`${this.label} task`, () => {
+        const resumed = guarded(`${this.label} task`, () => {
             result = body.next();
         });
         if (!resumed || result === undefined || result.done === true) {

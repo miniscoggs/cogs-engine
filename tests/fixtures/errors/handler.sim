@@ -1,0 +1,5 @@
+# A UI handler throws once; the state reported before and after must be the same.
+5 add
+10 report
+15 key Up
+20 report

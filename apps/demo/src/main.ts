@@ -36,4 +36,7 @@ startGame({
         }
     },
     controller: (app) => sceneStack(screens.state, app.state.phase === "over"),
+    recover: () => {
+        screens.dispatch({ type: "recover" });
+    },
 });

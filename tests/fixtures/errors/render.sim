@@ -1,0 +1,5 @@
+# The view cannot render the state an action leaves, until the game is rolled back.
+5 add
+10 report
+15 poison
+30 report

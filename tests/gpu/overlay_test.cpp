@@ -125,6 +125,23 @@ TEST_CASE("the overlay changes the frame inside its panel and nothing outside it
     cogs::test::check_no_device_errors(scene.renderer);
 }
 
+TEST_CASE("the error panel shows with the overlay hidden, until it is hidden") {
+    OverlayScene scene;
+    const cogs::render::Image without = scene.draw();
+    scene.host.show_error({"scene play update", "it broke", "stack traceback:\n\tplay.ts:3"});
+    CHECK_FALSE(scene.host.visible());
+    const cogs::render::Image with = scene.draw();
+    CHECK(scene.host.error_panel_rect().width > 100.0f);
+    CHECK(scene.host.panel_rect().width == 0.0f);
+    CHECK(with.pixels != without.pixels);
+    CHECK_FALSE(scene.host.take_resume());
+
+    scene.host.hide_error();
+    CHECK(scene.draw().pixels == without.pixels);
+    CHECK(scene.host.error_panel_rect().width == 0.0f);
+    cogs::test::check_no_device_errors(scene.renderer);
+}
+
 TEST_CASE("ImGui's memory counts as ui and is returned at shutdown") {
     const std::uint64_t baseline = cogs::memory::stats()[cogs::MemCategory::ui].current_bytes;
     {

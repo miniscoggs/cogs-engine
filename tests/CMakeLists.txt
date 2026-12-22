@@ -10,7 +10,7 @@ CPMAddPackage(
 add_executable(cogs_tests main.cpp assets/assets_test.cpp assets/vfs_test.cpp audio/decode_test.cpp
     core/app_config_test.cpp core/asset_id_test.cpp core/game_clock_test.cpp
     core/input_script_test.cpp core/memory_test.cpp core/slot_map_test.cpp core/time_test.cpp
-    core/version_test.cpp game/game_runtime_test.cpp input/binding_names_test.cpp
+    core/version_test.cpp game/error_ladder_test.cpp game/game_runtime_test.cpp input/binding_names_test.cpp
     input/gamepad_test.cpp input/input_test.cpp render/sprite_batch_test.cpp
     render/text_layout_test.cpp script/script_host_test.cpp script/source_map_test.cpp
     storage/storage_test.cpp ui/layout_pass_test.cpp ui/ui_module_test.cpp
@@ -126,5 +126,8 @@ cogs_add_script_replay_test(game_fixture_replay PROJECT fixtures/games/tsconfig.
 cogs_add_script_tests(demo_script_tests PROJECT ../apps/demo/tsconfig.json)
 
 add_subdirectory(gpu)
+if(NOT EMSCRIPTEN) # only ever run natively
+    add_subdirectory(errors)
+endif()
 add_subdirectory(scripted_app)
 add_subdirectory(ui_gallery)

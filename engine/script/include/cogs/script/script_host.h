@@ -61,8 +61,12 @@ class ScriptHost {
     void collect_full();
 
     std::size_t memory_bytes() const; // what Lua has allocated, as it counts it
-    // Errors logged so far: failed loads and calls, and failures inside a labelled guard().
+    // Errors logged so far: failed loads and calls, and what was given to report_error() here or
+    // in the script.
     std::uint64_t error_count() const;
+    const std::optional<ScriptError> &last_error() const; // the latest of those
+    // Logs, counts and keeps an error found outside a call, eg a bundle that cannot be read.
+    void report_error(ScriptError error);
 
   private:
     friend struct ScriptHostAccess;

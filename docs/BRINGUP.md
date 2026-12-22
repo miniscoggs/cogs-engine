@@ -40,6 +40,9 @@ Code and configuration that was written on Windows but only runs on macOS or in 
 - `display.fullscreen` (`ScriptedApp::apply_fullscreen`): only the request has been tested, not a window going fullscreen. Check it on Windows, macOS and in Chrome, where a page may enter fullscreen only on a press, so one saved as on should take effect at the first press after loading. Leaving with Escape or the system's own button does not change the setting.
 - `supports_fullscreen` in `engine/game/src/scripted_app.cpp`: on web it is the browser's own answer (`fullscreenEnabled`), never seen in a browser. Check it is true in desktop Chrome and false in Safari on an iPhone, and that no Quit is offered on web.
 - Saving in the background: `GameRuntime::flush_files` runs inside the background event, tested only by calling it. On a phone check a setting changed just before switching away is kept. In a browser SDL may hold that event until the page is shown again, so check what closing the tab within half a second of a change loses.
+- The error panel (`engine/debug/src/debug_host.cpp`) on a Retina display, by touch and in a browser: only a simulated mouse at one pixel per point has pressed Resume, and nobody has pressed Copy. Check both work, and that presses on the panel do not reach the game.
+- The errors smoke (`run_errors_smoke` in `tools/verify.py`) on macOS: `resume.sim` presses Resume at a window pixel, which misses on a display with two pixels per point.
+- The message shown when the script cannot go on (`ScriptedApp::draw_failure`) on phones and the web: drawn only on Windows. Check it fits a narrow screen, that a tap closes it, and what a web page shows after the app has ended with a failure.
 
 ## Resolved
 

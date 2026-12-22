@@ -1,6 +1,7 @@
 // Settings: the player's preferences, typed by their defaults and saved by themselves. The engine
 // owns three, which it applies, and keeps the player's choice of controls in the same file.
 
+import { guarded } from "../errors/guarded";
 import { restoreControls } from "../controls/controls";
 import type { Controls, ControlsSelection } from "../controls";
 import { checkPlain } from "../game";
@@ -166,7 +167,7 @@ class Settings<Own extends Readonly<Record<string, SettingsValue>>> implements S
         }
         this.hasControls = controls !== undefined;
         if (controls !== undefined) {
-            const failure = cogs_native.guard(() => {
+            const [failure] = cogs_native.guard(() => {
                 input.apply(restoreControls(controls, data.controls));
             });
             if (failure !== undefined) {
@@ -197,7 +198,7 @@ class Settings<Own extends Readonly<Record<string, SettingsValue>>> implements S
             return;
         }
         this.untilSave = undefined;
-        cogs_native.guard("settings", () => {
+        guarded("settings", () => {
             this.file.save({ values: this.values, controls: this.hasControls ? input.selection() : undefined });
         });
     }

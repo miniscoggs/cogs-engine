@@ -373,20 +373,48 @@ TEST_CASE("a script project built by cogs_add_scripts runs and its errors name T
           std::string::npos);
 }
 
-TEST_CASE("cogs_native.guard returns nothing on success and the error with a traceback on failure") {
+TEST_CASE("cogs_native.guard returns nothing on success, and the message and traceback on failure") {
     ScriptHost host;
     load_or_fail(host, R"(
         local function boom() error("boom") end
         return {
             fine = function() return cogs_native.guard(function() end) == nil end,
-            failing = function() return cogs_native.guard(boom) end,
+            message = function() return (cogs_native.guard(boom)) end,
+            traceback = function() return (select(2, cogs_native.guard(boom))) end,
+            arguments = function()
+                local sum
+                cogs_native.guard(function(left, right) sum = left + right end, 2, 3)
+                return sum
+            end,
             after = function() return 7 end,
         }
     )", "guarded.lua");
     CHECK(std::get<bool>(call_or_fail(host, "fine")));
-    std::string failure = std::get<std::string>(call_or_fail(host, "failing"));
-    CHECK(failure.starts_with("guarded.lua:2: boom\nstack traceback:"));
-    CHECK(failure.find("guarded.lua:2: in") != std::string::npos);
+    CHECK(std::get<std::string>(call_or_fail(host, "message")) == "guarded.lua:2: boom");
+    std::string traceback = std::get<std::string>(call_or_fail(host, "traceback"));
+    CHECK(traceback.starts_with("stack traceback:"));
+    CHECK(traceback.find("guarded.lua:2: in") != std::string::npos);
+    CHECK(std::get<std::int64_t>(call_or_fail(host, "arguments")) == 5);
+    CHECK(host.error_count() == 0); // the caller decides what a failure means
     // the state stays usable after a guarded failure
     CHECK(std::get<std::int64_t>(call_or_fail(host, "after")) == 7);
+}
+
+TEST_CASE("the latest error is kept, whether a call failed or it was reported") {
+    ScriptHost host;
+    CHECK_FALSE(host.last_error().has_value());
+    load_or_fail(host, R"(
+        return {
+            fail = function() error("boom", 0) end,
+            report = function() cogs_native.report_error("a hook", "bang", "stack traceback:") end,
+        }
+    )", "errors.lua");
+    host.call("fail");
+    REQUIRE(host.last_error().has_value());
+    CHECK(host.last_error()->label == "call fail");
+    CHECK(host.last_error()->message == "boom");
+    call_or_fail(host, "report");
+    CHECK(host.last_error()->label == "a hook");
+    CHECK(host.last_error()->message == "bang");
+    CHECK(host.error_count() == 2);
 }

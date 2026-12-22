@@ -1,6 +1,7 @@
 // Hooks: what a function component keeps between renders. Each call takes the next slot of the
 // component being rendered, so a component must call the same hooks in the same order every time.
 
+import { guarded } from "../errors/guarded";
 import { shallowEqual } from "./equal";
 import type { UiInstance } from "./instance";
 import type { UiComponent, UiElementProps, UiNode } from "./jsx";
@@ -396,7 +397,7 @@ function useStore<State, Selected>(kind: UiStoreHook["kind"], store: UiStore<Sta
  */
 function checkStoreHook(hook: UiStoreHook): void {
     let selected: unknown;
-    const failure = cogs_native.guard(() => {
+    const [failure] = cogs_native.guard(() => {
         selected = hook.selector(hook.store.read());
     });
     if (failure !== undefined || !shallowEqual(hook.value, selected)) {
@@ -428,7 +429,7 @@ function cleanUpEffects(instance: UiInstance, label: string, pendingOnly: boolea
         const cleanup = hook.cleanup;
         hook.cleanup = undefined;
         if (cleanup !== undefined) {
-            cogs_native.guard(`${label} effect cleanup`, cleanup);
+            guarded(`${label} effect cleanup`, cleanup);
         }
     }
 }

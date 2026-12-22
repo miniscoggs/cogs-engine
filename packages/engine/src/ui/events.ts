@@ -1,6 +1,7 @@
 // UI events: each goes from the element it is for up through the elements around it, until a
 // handler says it dealt with it.
 
+import { guarded } from "../errors/guarded";
 import type { ViewNode } from "../view";
 import type { UiInstance } from "./instance";
 import { containersUnder, findElement, topElements } from "./root";
@@ -97,7 +98,7 @@ function callHandler(element: UiInstance, name: keyof UiEventProps, event: UiEve
         return false;
     }
     let handled = false;
-    const returned = cogs_native.guard(`${element.root.label} ${name}`, () => {
+    const returned = guarded(`${element.root.label} ${name}`, () => {
         handled = handler(event) === true;
     });
     return handled || !returned;

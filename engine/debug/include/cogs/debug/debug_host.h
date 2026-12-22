@@ -5,6 +5,7 @@
 #include "cogs/render/renderer.h"
 
 #include <memory>
+#include <string>
 
 struct SDL_Window;
 union SDL_Event;
@@ -19,7 +20,16 @@ struct PanelRect {
     float height = 0.0f;
 };
 
+// What the error panel shows. Plain text, so this library knows nothing of scripts.
+struct ErrorReport {
+    std::string what; // what was running
+    std::string message;
+    std::string traceback;
+};
+
 #if COGS_DEBUG_HOST
+
+inline constexpr bool debug_host_built = true;
 
 // Dear ImGui over the engine's renderer, with a frame-stats overlay toggled by F1. Per frame,
 // inside Renderer::begin_frame() / end_frame(): begin_frame(app.last_step()), any ImGui calls of
@@ -43,12 +53,19 @@ class DebugHost {
     void set_visible(bool visible);
     bool visible() const;
 
+    // Opens the error panel, or replaces what it shows, whether or not the overlay is visible; it
+    // stays until its Resume button is pressed or hide_error().
+    void show_error(ErrorReport report);
+    void hide_error();
+    bool take_resume(); // whether Resume was pressed since the last call
+
     // Records the frame's timing for the overlay; true when an ImGui frame is open, that is when
-    // initialised and visible.
+    // initialised with the overlay or the error panel shown.
     bool begin_frame(const StepResult &step);
     void end_frame(render::RenderPass &pass);
 
-    PanelRect panel_rect() const;
+    PanelRect panel_rect() const;       // the stats panel
+    PanelRect error_panel_rect() const; // likewise all zero while there is no error to show
 
   private:
     struct Impl;
@@ -56,6 +73,8 @@ class DebugHost {
 };
 
 #else
+
+inline constexpr bool debug_host_built = false;
 
 // COGS_DEBUG_HOST=OFF (Release): the same calls, doing nothing, so no ImGui is built or linked.
 class DebugHost {
@@ -66,9 +85,13 @@ class DebugHost {
     bool process_event(const SDL_Event &) { return false; }
     void set_visible(bool) {}
     bool visible() const { return false; }
+    void show_error(ErrorReport) {}
+    void hide_error() {}
+    bool take_resume() { return false; }
     bool begin_frame(const StepResult &) { return false; }
     void end_frame(render::RenderPass &) {}
     PanelRect panel_rect() const { return {}; }
+    PanelRect error_panel_rect() const { return {}; }
 };
 
 #endif

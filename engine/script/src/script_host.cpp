@@ -35,6 +35,7 @@ struct HostState {
     std::string pending_traceback; // written by the message handler during a protected call
     bool generational = true;
     std::uint64_t error_count = 0;
+    std::optional<ScriptError> last_error;
 
     static HostState &of(lua_State *state) {
         void *user_data = nullptr;
@@ -90,14 +91,20 @@ struct HostState {
         return resized;
     }
 
-    // Maps, logs and counts a failure.
+    // `text` with the loaded chunk's lines as TypeScript ones.
+    std::string mapped(std::string text) const {
+        return source_map ? source_map->rewrite(text, chunk_name) : text;
+    }
+
+    // Maps and records a failure.
     ScriptError error(std::string label, std::string message, std::string traceback) {
+        return record({std::move(label), mapped(std::move(message)), mapped(std::move(traceback))});
+    }
+
+    // Logs, counts and keeps an error: every one caught comes here.
+    ScriptError record(ScriptError script_error) {
         ++error_count;
-        if (source_map) {
-            message = source_map->rewrite(message, chunk_name);
-            traceback = source_map->rewrite(traceback, chunk_name);
-        }
-        ScriptError script_error{std::move(label), std::move(message), std::move(traceback)};
+        last_error = script_error;
         SDL_Log("script: %s failed: %s%s%s", script_error.label.c_str(),
                 script_error.message.c_str(), script_error.traceback.empty() ? "" : "\n",
                 script_error.traceback.c_str());
@@ -178,46 +185,35 @@ std::string failure_message(lua_State *state, int status) {
     return "a native function threw something other than a Lua error";
 }
 
-// cogs_native.guard(fn): calls fn protected; nothing when it returns, else one string, the error's
-// message, a newline and its traceback, with the loaded chunk's lines rewritten to TypeScript.
-// It does not log: the caller decides what a failure means.
-// cogs_native.guard(label, fn, ...): calls fn(...) protected and returns whether it returned; a
-// failure is logged under `label` with its TypeScript traceback and counted, as the host's own
-// calls are.
+// cogs_native.guard(fn, ...): calls fn(...) protected; nothing when it returns, else the error's
+// message and its traceback, with the loaded chunk's lines rewritten to TypeScript. It does not
+// log: the caller decides what a failure means.
 int guard(lua_State *state) {
-    HostState &impl = HostState::of(state);
-    if (lua_type(state, 1) == LUA_TSTRING) {
-        luaL_checktype(state, 2, LUA_TFUNCTION);
-        int argument_count = lua_gettop(state) - 2;
-        lua_pushcfunction(state, message_handler);
-        lua_insert(state, 2); // label, handler, fn, arguments
-        impl.pending_traceback.clear();
-        int status = lua_pcall(state, argument_count, 0, 2);
-        if (status != LUA_OK) {
-            impl.error(lua_tostring(state, 1), failure_message(state, status),
-                       std::move(impl.pending_traceback));
-        }
-        lua_pushboolean(state, status == LUA_OK ? 1 : 0);
-        return 1;
-    }
     luaL_checktype(state, 1, LUA_TFUNCTION);
-    lua_settop(state, 1);
+    HostState &impl = HostState::of(state);
+    int argument_count = lua_gettop(state) - 1;
     lua_pushcfunction(state, message_handler);
-    lua_insert(state, 1); // handler, fn
+    lua_insert(state, 1); // handler, fn, arguments
     impl.pending_traceback.clear();
-    int status = lua_pcall(state, 0, 0, 1);
+    int status = lua_pcall(state, argument_count, 0, 1);
     if (status == LUA_OK) {
         return 0;
     }
-    std::string message = failure_message(state, status);
-    std::string traceback = std::move(impl.pending_traceback);
-    if (impl.source_map) {
-        message = impl.source_map->rewrite(message, impl.chunk_name);
-        traceback = impl.source_map->rewrite(traceback, impl.chunk_name);
-    }
-    message.append("\n").append(traceback);
+    std::string message = impl.mapped(failure_message(state, status));
+    std::string traceback = impl.mapped(std::move(impl.pending_traceback));
     lua_pushlstring(state, message.data(), message.size());
-    return 1;
+    lua_pushlstring(state, traceback.data(), traceback.size());
+    return 2;
+}
+
+// cogs_native.report_error(label, message, traceback): logs, counts and keeps an error guard
+// returned.
+int report_error(lua_State *state) {
+    const char *label = luaL_checkstring(state, 1);
+    const char *message = luaL_checkstring(state, 2);
+    const char *traceback = luaL_checkstring(state, 3);
+    HostState::of(state).record({label, message, traceback});
+    return 0;
 }
 
 int panic(lua_State *state) {
@@ -254,6 +250,8 @@ void open_libraries(lua_State *state) {
     lua_setfield(state, -2, "log");
     lua_pushcfunction(state, guard);
     lua_setfield(state, -2, "guard");
+    lua_pushcfunction(state, report_error);
+    lua_setfield(state, -2, "report_error");
     lua_setglobal(state, "cogs_native");
     sol::state_view(state).set_exception_handler(native_exception_handler);
     lua_gc(state, LUA_GCGEN, 0, 0);
@@ -454,6 +452,10 @@ std::size_t ScriptHost::memory_bytes() const {
 }
 
 std::uint64_t ScriptHost::error_count() const { return impl_->error_count; }
+
+const std::optional<ScriptError> &ScriptHost::last_error() const { return impl_->last_error; }
+
+void ScriptHost::report_error(ScriptError error) { impl_->record(std::move(error)); }
 
 lua_State *ScriptHostAccess::state(ScriptHost &host) { return host.impl_->state; }
 

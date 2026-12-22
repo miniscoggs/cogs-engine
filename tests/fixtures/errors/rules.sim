@@ -1,0 +1,5 @@
+# The rules throw on an action, which changes the state first.
+5 add
+10 report
+15 refuse
+20 report

@@ -160,7 +160,8 @@ SDL_AppResult AppHost::event(void *appstate, SDL_Event *event) {
     if (!app.claims_input(*event)) {
         app.input_.handle_event(*event);
     }
-    return to_sdl(app.event(*event));
+    const AppResult result = app.event(*event);
+    return to_sdl(result == AppResult::Success ? app.quit_result_ : result);
 }
 
 SDL_AppResult AppHost::play_script(void *appstate) {
@@ -205,7 +206,8 @@ SDL_AppResult AppHost::iterate(void *appstate) {
     }
     std::uint64_t exit_after = state.app->config_.command_line.exit_after_frames();
     bool frames_done = exit_after > 0 && state.frames_run >= exit_after;
-    return state.app->quit_requested_ || frames_done ? SDL_APP_SUCCESS : SDL_APP_CONTINUE;
+    return state.app->quit_requested_ || frames_done ? to_sdl(state.app->quit_result_)
+                                                     : SDL_APP_CONTINUE;
 }
 
 void AppHost::quit(void *appstate, SDL_AppResult /*result*/) {

@@ -24,6 +24,7 @@ struct CommandLine {
     bool software = false;            // --software: render on a CPU adapter, eg WARP
     std::string capture_path;         // --capture FILE: write the last frame there as PNG
     bool overlay = false;             // --overlay: start with the debug overlay shown
+    bool no_error_pause = false; // --no-error-pause: a debug build recovers from script errors itself
     std::string scene;                // --scene NAME: which scene an app with several starts in
     std::string simulate_path;        // --simulate FILE: an input script, see input_script.h
     int width = 0;                    // --size WxH: the window's size in points; 0 when absent
@@ -108,6 +109,10 @@ class App {
         quit_failed_ = quit_failed_ || result == AppResult::Failure;
     }
 
+    // What the host reports when the app quits in the ordinary way, eg its window is closed or its
+    // frames have run: Failure for an app that is only still open to say it failed.
+    void set_quit_result(AppResult result) { quit_result_ = result; }
+
   private:
     friend struct AppHost;
 
@@ -124,6 +129,7 @@ class App {
     input::InputFrame input_frame_;
     bool quit_requested_ = false;
     bool quit_failed_ = false;
+    AppResult quit_result_ = AppResult::Success;
 };
 
 } // namespace cogs

@@ -5,7 +5,7 @@
     python tools/verify.py --quick         host native debug preset only
     python tools/verify.py --full          also the release presets, the shader rebuild check,
                                            the generated assets check, that no ImGui is in a
-                                           release playground and no hot reload in a release
+                                           release playground or scripted app and no hot reload in a release
                                            scripted app nor Clay in one without the ui
                                            module, the scripted f1_smoke scene and
                                            demo runs, the demo played in headless Edge
@@ -71,6 +71,23 @@ GALLERY_LOG = ["gallery: play pressed", "gallery: dialog opened", "gallery: dial
 WINDOW_POINTS = (800, 450)
 WINDOW_DISPLAY_SCALE = 1.6
 WINDOW_SAFE_POINTS = (8, 16, 24, 32)  # left, top, right, bottom
+ERRORS_APP = "errors"  # tests/errors, a game that throws on request
+ERRORS_SCRIPTS = REPO_ROOT / "tests" / "fixtures" / "errors"
+ERRORS_LOG = "faulty: "  # what starts the lines it logs
+ERRORS_MENU_LINE = "faulty: back to the menu"
+# each run: its input script, its frames, the exit code and the rungs of the engine's error ladder
+# it must reach. In the last the engine gives up and the script then closes the app.
+ERRORS_RUNS = {
+    "handler": ("handler", 40, 0, [1]),
+    "rules": ("rules", 40, 0, [1]),
+    "render": ("render", 50, 0, [1, 2, 3]),
+    "frames": ("frames", 200, 1, [1, 2, 3, 4, 5]),
+}
+# debug builds without --no-error-pause: held at the error, then resumed from the panel
+ERRORS_HOLD_RUNS = {
+    "hold": ("handler", 40, 0, []),
+    "resume": ("resume", 80, 0, [1]),
+}
 SCRIPTED_SMOKE = REPO_ROOT / "tools" / "tests" / "smoke.py"
 WEB_SMOKE = REPO_ROOT / "tools" / "tests" / "web_smoke.py"
 WEB_SMOKE_SKIPPED = 2  # web_smoke.py's exit code when Edge is not installed
@@ -104,8 +121,9 @@ def echo(captured):
     return captured.decode("utf-8", errors="replace")
 
 
-def run(label, command, environment, timeout_seconds=None, capture_output=False):
-    """Runs command, which must exit 0 in time; returns its output when that is captured."""
+def run(label, command, environment, timeout_seconds=None, capture_output=False, exit_code=0):
+    """Runs command, which must exit with exit_code in time; returns its output when that is
+    captured."""
     print(f"\n== {label}: {' '.join(str(part) for part in command)}", flush=True)
     started = time.monotonic()
     # shell on Windows so PATH lookups honour the imported environment and .bat launchers;
@@ -125,8 +143,9 @@ def run(label, command, environment, timeout_seconds=None, capture_output=False)
         echo(expired.stdout)
         raise VerifyError(f"{label} had not exited after {timeout_seconds} s and was stopped")
     output = echo(completed.stdout) if capture_output else ""
-    if completed.returncode != 0:
-        raise VerifyError(f"{label} failed with exit code {completed.returncode}")
+    if completed.returncode != exit_code:
+        raise VerifyError(f"{label} failed with exit code {completed.returncode}" +
+                          (f", expected {exit_code}" if exit_code != 0 else ""))
     print(f"== {label}: ok in {time.monotonic() - started:.1f}s", flush=True)
     return output
 
@@ -197,6 +216,18 @@ def run_overlay_smoke(preset, executable, environment):
         raise VerifyError(f"{preset} overlay smoke: the playground did not draw the overlay")
 
 
+def json_summary(label, output):
+    """The JSON summary a scripted app prints as its last line."""
+    lines = output.strip().splitlines()
+    try:
+        summary = json.loads(lines[-1]) if lines else None
+    except json.JSONDecodeError:
+        summary = None
+    if not isinstance(summary, dict):
+        raise VerifyError(f"{label}: the last line is not the JSON summary")
+    return summary
+
+
 def run_scripted_app_smoke(preset, environment, app, app_dir, label, flags=(), frames=20,
                            log_prefix=None, expected_log=()):
     """Runs a scripted app, a game built from a bundle, which must draw, quit cleanly and end its
@@ -220,12 +251,7 @@ def run_scripted_app_smoke(preset, environment, app, app_dir, label, flags=(), f
     if DEVICE_ERRORS_TEXT in output:
         raise VerifyError(f"{label}: the app reported WebGPU errors")
     lines = output.strip().splitlines()
-    try:
-        summary = json.loads(lines[-1]) if lines else None
-    except json.JSONDecodeError:
-        summary = None
-    if not isinstance(summary, dict):
-        raise VerifyError(f"{label}: the last line is not the JSON summary")
+    summary = json_summary(label, output)
     if summary.get("script_errors") != 0 or summary.get("gpu_errors") != 0:
         raise VerifyError(f"{label}: the summary reports errors: {lines[-1]}")
     if not summary.get("frames_drawn") or not summary.get("sprites"):
@@ -260,6 +286,47 @@ def run_window_flags_smoke(preset, environment, app, app_dir):
                           f"not {reported}")
 
 
+def run_errors_smoke(preset, environment, app_dir):
+    """Runs the game that throws on request: what it throws must reach the expected rungs of the
+    engine's error ladder and leave its state alone, and hold a debug build under its panel."""
+    executable = app_dir / (f"{ERRORS_APP}.exe" if IS_WINDOWS else ERRORS_APP)
+    storage = REPO_ROOT / "build" / preset / "smoke" / "storage" / ERRORS_APP
+    is_debug = preset.endswith("-debug")
+    runs = [(name, *expected, False) for name, expected in ERRORS_RUNS.items()]
+    if is_debug:
+        runs += [(name, *expected, True) for name, expected in ERRORS_HOLD_RUNS.items()]
+    for name, script, frames, exit_code, rungs, holds in runs:
+        label = f"{preset} errors {name} smoke"
+        flags = ["--no-error-pause"] if is_debug and not holds else []  # release never holds
+        command = [str(executable), "--frames", str(frames), "--exit", *SOFTWARE_FLAGS, "--size",
+                   "1280x720", "--display-scale", "1", "--storage", str(storage), "--simulate",
+                   str(ERRORS_SCRIPTS / f"{script}.sim"), "--capture",
+                   str(REPO_ROOT / "build" / preset / "smoke" / f"errors_{name}.png"), *flags]
+        output = run(label, command, environment, SMOKE_TIMEOUT_SECONDS, capture_output=True,
+                     exit_code=exit_code)
+        summary = json_summary(label, output)
+        logged = [line for line in output.splitlines() if line.startswith(ERRORS_LOG)]
+        states = [line for line in logged if line != ERRORS_MENU_LINE]
+        failures = []
+        if summary.get("recovery_rungs") != rungs:
+            failures.append(f"reached rungs {summary.get('recovery_rungs')}, expected {rungs}")
+        if not summary.get("script_errors") or summary.get("gpu_errors") != 0:
+            failures.append("should have script errors and no WebGPU errors")
+        if (summary.get("error_holds") == 1) != holds or \
+                (summary.get("error_panel_frames", 0) > 0) != holds or \
+                (summary.get("paused_frames", 0) > 0) != holds:
+            failures.append("was not held under the error panel" if holds else "was held")
+        # reports made while held are never seen
+        if len(states) != {"frames": 0, "hold": 1}.get(name, 2) or len(set(states)) > 1:
+            failures.append(f"logged {logged}, not the same state before and after")
+        if (ERRORS_MENU_LINE in logged) != (4 in rungs):
+            failures.append("called the recover hook at the wrong time")
+        if exit_code != 0 and summary.get("frames", 0) >= frames:
+            failures.append("was not closed by the key")
+        if failures:
+            raise VerifyError(f"{label}: " + "; ".join(failures))
+
+
 def run_smoke_checks(preset, environment):
     """Runs the built playground for a few frames; every later smoke check is added here."""
     build_dir = REPO_ROOT / "build" / preset
@@ -278,6 +345,7 @@ def run_smoke_checks(preset, environment):
         check_web_outputs(preset, playground_dir)
         return
     run_window_flags_smoke(preset, environment, SCRIPTED_APP, build_dir / "tests" / "scripted_app")
+    run_errors_smoke(preset, environment, build_dir / "tests" / "errors")
     executable = playground_dir / ("playground.exe" if IS_WINDOWS else "playground")
     command = [str(executable), "--frames", "120", "--exit"]
     run_playground(f"{preset} smoke", command, environment)
@@ -333,15 +401,17 @@ def playground_binary(preset):
 
 
 def check_no_imgui_in_release(presets):
-    """A release playground (COGS_DEBUG_HOST=OFF) must carry no Dear ImGui code; its debug twin,
-    which must, proves the search finds it."""
+    """A release playground or scripted app (COGS_DEBUG_HOST=OFF) must carry no Dear ImGui code; its
+    debug twin, which must, proves the search finds it."""
     for preset in [name for name in presets if name.endswith("-release")]:
-        debug_binary = playground_binary(preset.removesuffix("-release") + "-debug")
-        if debug_binary.is_file() and IMGUI_MARKER not in debug_binary.read_bytes().lower():
-            raise VerifyError(f"release ImGui check: {debug_binary} has no ImGui to find")
-        if IMGUI_MARKER in playground_binary(preset).read_bytes().lower():
-            raise VerifyError(f"release ImGui check: {preset}'s playground contains ImGui code")
-        print(f"\n== {preset} release ImGui check: no ImGui in the playground", flush=True)
+        for binary in (playground_binary, scripted_app_binary):
+            debug_binary = binary(preset.removesuffix("-release") + "-debug")
+            if debug_binary.is_file() and IMGUI_MARKER not in debug_binary.read_bytes().lower():
+                raise VerifyError(f"release ImGui check: {debug_binary} has no ImGui to find")
+            if IMGUI_MARKER in binary(preset).read_bytes().lower():
+                raise VerifyError(f"release ImGui check: {binary(preset)} contains ImGui code")
+        print(f"\n== {preset} release ImGui check: no ImGui in the playground or a scripted app",
+              flush=True)
 
 
 def scripted_app_binary(preset):

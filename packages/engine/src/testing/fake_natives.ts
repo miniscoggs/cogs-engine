@@ -4,7 +4,7 @@
 /// <reference path="../ui/native.d.ts" />
 
 // A fake of the engine's natives, for testing view code on the headless runner, which registers only
-// log and guard. It keeps just enough state to count what is alive and to answer the queries the
+// log, guard and report_error. It keeps just enough state to count what is alive and to answer the queries the
 // view and scene code make, and can run a game's frames and send ui events.
 
 import { routeUiEvent } from "../ui/events";
@@ -199,7 +199,7 @@ function checksum(text: string): string {
 
 /**
  * Replaces the engine's natives with fakes until restore is called, and forgets every UI mounted
- * before. Leaves log and guard alone.
+ * before. Leaves log, guard and report_error alone.
  *
  * @returns The fake's state and controls.
  *

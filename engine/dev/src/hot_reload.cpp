@@ -8,10 +8,13 @@
 namespace cogs::dev {
 
 bool reload_game(std::unique_ptr<game::GameRuntime> &runtime, assets::Assets &assets,
-                 audio::Audio &audio, const std::string &bundle_path, assets::AssetScope hold) {
+                 audio::Audio &audio, const std::string &bundle_path, assets::AssetScope hold,
+                 script::ScriptError &failure) {
     std::optional<std::string> saved = runtime->save_state();
     if (!saved) {
         SDL_Log("cogs-dev: hot reload: the running game could not be saved; it keeps running");
+        failure = runtime->last_error().value_or(script::ScriptError{});
+        failure.label = "hot reload: " + failure.label;
         return false;
     }
     runtime->share_assets(hold);
@@ -24,6 +27,8 @@ bool reload_game(std::unique_ptr<game::GameRuntime> &runtime, assets::Assets &as
     if (!fresh->load_file(bundle_path)) {
         SDL_Log("cogs-dev: hot reload: %s did not load; the old version keeps running",
                 bundle_path.c_str());
+        failure = fresh->last_error().value_or(script::ScriptError{});
+        failure.label = "hot reload: " + failure.label;
         return false;
     }
     fresh->continue_from(*runtime);
@@ -79,7 +84,7 @@ ReloadResult HotReload::update(std::unique_ptr<game::GameRuntime> &runtime, std:
     }
     loaded_ = current;
     hold_ = assets_.create_scope();
-    if (!reload_game(runtime, assets_, audio_, bundle_path_, hold_)) {
+    if (!reload_game(runtime, assets_, audio_, bundle_path_, hold_, failure_)) {
         release_hold();
         return ReloadResult::Failed;
     }

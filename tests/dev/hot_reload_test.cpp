@@ -91,12 +91,12 @@ struct ReloadFixture {
     std::unique_ptr<HotReload> reload;
     std::uint64_t now_ns = 0;
 
-    ReloadFixture() {
+    explicit ReloadFixture(const cogs::game::GameRuntimeOptions &options = {}) {
         REQUIRE(vfs.mount(COGS_PROJECT_ASSETS_DIR));
         std::filesystem::remove_all(directory);
         std::filesystem::create_directories(directory);
         install("v1");
-        runtime = std::make_unique<GameRuntime>(assets, audio);
+        runtime = std::make_unique<GameRuntime>(assets, audio, options);
         REQUIRE(runtime->load_file(bundle_path));
         reload = std::make_unique<HotReload>(assets, audio, bundle_path,
                                              cogs::dev::HotReloadOptions{0, settle_ns});
@@ -205,6 +205,9 @@ TEST_CASE("a bundle that fails to load is ignored until a fixed one arrives") {
     GameRuntime *old_runtime = fixture.runtime.get();
     CHECK(fixture.settle() == ReloadResult::Failed);
     CHECK(log.count("did not load; the old version keeps running") == 1);
+    CHECK(fixture.reload->failure().label == "hot reload: load game.lua");
+    CHECK_FALSE(fixture.reload->failure().message.empty());
+    CHECK(fixture.runtime->error_count() == 0);
     CHECK(fixture.runtime.get() == old_runtime);
     CHECK(fixture.integer("version") == 1);
     CHECK(fixture.runtime->node_count() == 5);
@@ -220,6 +223,20 @@ TEST_CASE("a bundle that fails to load is ignored until a fixed one arrives") {
     CHECK(fixture.integer("version") == 2);
     CHECK(fixture.integer("count") == 4);
     CHECK(fixture.reload->reload_count() == 1);
+}
+
+TEST_CASE("a hot reload ends an error's hold") {
+    cogs::game::GameRuntimeOptions options;
+    options.pause_on_error = true;
+    ReloadFixture fixture(options);
+    fixture.runtime->script().report_error({"a hook", "broken on purpose", ""});
+    fixture.run_frame();
+    REQUIRE(fixture.runtime->held_by_error());
+    fixture.install("v2");
+    REQUIRE(fixture.settle() == ReloadResult::Reloaded);
+    CHECK_FALSE(fixture.runtime->held_by_error());
+    CHECK_FALSE(fixture.runtime->clock().paused_for(cogs::PauseReason::Debug));
+    CHECK(fixture.runtime->error_holds() == 1); // still told in the exit report
 }
 
 TEST_CASE("a change still being written is loaded only once it settles") {

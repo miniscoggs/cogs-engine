@@ -2,6 +2,7 @@
 
 #include "cogs/core/memory.h"
 #include "cogs/core/version.h"
+#include "cogs/render/message_screen.h"
 #include "cogs/render/render.h"
 
 #ifdef COGS_DEV_TOOLS
@@ -33,6 +34,12 @@ class HotReload {}; // never made: hot reload is compiled out
 namespace cogs::game {
 
 namespace {
+
+constexpr std::string_view failure_lines[] = {
+    "SOMETHING WENT WRONG", "THE GAME HAS TO CLOSE.", "PRESS ANY KEY OR TAP TO CLOSE IT."};
+constexpr float failure_letter_dp = 3.0f;
+// so that a press meant for the game does not close the message before it is seen
+constexpr std::uint64_t failure_least_frames = 20;
 
 std::string bundle_name(const std::string &bundle_path) {
     std::size_t slash = bundle_path.find_last_of("/\\");
@@ -122,12 +129,17 @@ AppResult ScriptedApp::init() {
     runtime_options.modules = app_config_.modules;
     runtime_options.supports_fullscreen = supports_fullscreen();
     runtime_options.supports_quit = supports_quit();
+    runtime_options.pause_on_error = debug::debug_host_built && !command_line.no_error_pause;
     runtime_ = std::make_unique<GameRuntime>(assets_, audio_, runtime_options);
     runtime_->connect_input(input_source());
     update_metrics(); // start() may place things by them
     if (!runtime_->load_file(app_config_.bundle_path)) {
         SDL_Log("%s: the game did not start", name_.c_str());
-        return AppResult::Failure;
+        if (runtime_options.pause_on_error && runtime_->last_error()) {
+            show_error(*runtime_->last_error());
+        }
+        set_quit_result(AppResult::Failure);
+        return AppResult::Continue; // to say so on screen
     }
     adopt_setup();
 #ifdef COGS_DEV_TOOLS
@@ -159,9 +171,41 @@ void ScriptedApp::apply_fullscreen() {
 }
 
 bool ScriptedApp::over_overlay(float x, float y) const {
-    debug::PanelRect panel = debug_.panel_rect(); // all zero while hidden
-    return panel.width > 0.0f && x >= panel.x && y >= panel.y && x < panel.x + panel.width &&
-           y < panel.y + panel.height;
+    // both all zero while hidden
+    for (const debug::PanelRect &panel : {debug_.panel_rect(), debug_.error_panel_rect()}) {
+        if (panel.width > 0.0f && x >= panel.x && y >= panel.y && x < panel.x + panel.width &&
+            y < panel.y + panel.height) {
+            return true;
+        }
+    }
+    return false;
+}
+
+void ScriptedApp::show_error(const script::ScriptError &error) {
+    debug_.show_error({error.label, error.message, error.traceback});
+}
+
+// A key, a button or a tap once the failure message has been up a moment, but not on a panel.
+bool ScriptedApp::closes_failed_game(const SDL_Event &event) const {
+    if (runtime_ == nullptr || !runtime_->failed() || failure_frames_ < failure_least_frames) {
+        return false;
+    }
+    switch (event.type) {
+    case SDL_EVENT_KEY_DOWN:
+        return !event.key.repeat;
+    case SDL_EVENT_GAMEPAD_BUTTON_DOWN:
+        return true;
+    case SDL_EVENT_MOUSE_BUTTON_DOWN: {
+        const float density = SDL_GetWindowPixelDensity(window());
+        return !over_overlay(event.button.x * density, event.button.y * density);
+    }
+    case SDL_EVENT_FINGER_DOWN: {
+        const view::Vec2 pixels = window_pixels();
+        return !over_overlay(event.tfinger.x * pixels.x, event.tfinger.y * pixels.y);
+    }
+    default:
+        return false;
+    }
 }
 
 // A press that begins on the overlay's panel belongs to the overlay until it is released, and a
@@ -247,6 +291,9 @@ AppResult ScriptedApp::event(const SDL_Event &event) {
     if (debug_.process_event(event)) {
         return AppResult::Continue;
     }
+    if (closes_failed_game(event)) {
+        request_quit(AppResult::Failure);
+    }
     return App::event(event);
 }
 
@@ -287,17 +334,36 @@ void ScriptedApp::update_metrics() {
 }
 
 void ScriptedApp::frame(std::uint64_t real_delta_ns) {
+    if (debug_.take_resume()) {
+        runtime_->resume_from_error();
+    }
 #ifdef COGS_DEV_TOOLS
-    if (hot_reload_->update(runtime_, SDL_GetTicksNS()) == dev::ReloadResult::Reloaded) {
-        adopt_setup();
+    if (!runtime_->failed()) {
+        const dev::ReloadResult reload = hot_reload_->update(runtime_, SDL_GetTicksNS());
+        if (reload == dev::ReloadResult::Reloaded) {
+            debug_.hide_error(); // the new version may have fixed it
+            adopt_setup();
+        } else if (reload == dev::ReloadResult::Failed) {
+            show_error(hot_reload_->failure());
+        }
     }
 #endif
     assets_.pump();
     audio_.pump();
     update_metrics(); // read every frame, so no size, scale or safe-area event is missed
+    if (runtime_->failed()) {
+        return;
+    }
     runtime_->queue_input(input());
     bool paused = runtime_->clock().paused();
+    const bool was_held = runtime_->held_by_error();
     FrameReport report = runtime_->frame(real_delta_ns);
+    if (!was_held && runtime_->held_by_error()) {
+        show_error(*runtime_->last_error());
+    }
+    if (runtime_->failed()) {
+        set_quit_result(AppResult::Failure); // however it then closes
+    }
     if (paused) {
         ++paused_frames_;
         paused_ticks_ += report.ticks;
@@ -306,6 +372,15 @@ void ScriptedApp::frame(std::uint64_t real_delta_ns) {
     if (runtime_->quit_requested()) {
         request_quit();
     }
+}
+
+void ScriptedApp::draw_failure() {
+    ++failure_frames_;
+    const render::Vec2 viewport = {static_cast<float>(renderer_.width()),
+                                   static_cast<float>(renderer_.height())};
+    render::draw_message_screen(sprites_, renderer_.pass(), viewport,
+                                failure_letter_dp * runtime_->tree().pixels_per_dp(),
+                                failure_lines);
 }
 
 void ScriptedApp::render(double /*alpha*/) {
@@ -324,9 +399,14 @@ void ScriptedApp::render(double /*alpha*/) {
         debug_.init(window(), renderer_); // without it the game runs on, with no overlay
         gpu_created_ = true;
     }
-    runtime_->tree().render(renderer_.pass(), sprites_, assets_);
+    if (runtime_->failed()) {
+        draw_failure();
+    } else {
+        runtime_->tree().render(renderer_.pass(), sprites_, assets_);
+    }
     debug_.begin_frame(last_step());
     debug_.end_frame(renderer_.pass()); // last, over the game
+    error_panel_frames_ += debug_.error_panel_rect().width > 0.0f ? 1 : 0;
     renderer_.end_frame();
     ++frames_drawn_;
 }
@@ -353,6 +433,8 @@ void ScriptedApp::quit() {
     view::Vec2 screen;
     view::EdgeInsets safe; // dp
     std::string scenes = "[";
+    std::string rungs = "[";
+    std::uint64_t error_holds = 0;
     if (runtime_ != nullptr) {
         ticks = runtime_->clock().tick_count();
         script_errors = runtime_->error_count();
@@ -365,11 +447,16 @@ void ScriptedApp::quit() {
         for (const std::string &scene : runtime_->scene_stack()) {
             scenes += (scenes.size() > 1 ? "," : "") + json_string(scene);
         }
+        for (int rung : runtime_->recovery_rungs()) {
+            rungs += (rungs.size() > 1 ? "," : "") + std::to_string(rung);
+        }
+        error_holds = runtime_->error_holds();
         if (runtime_->setup().tick_rate == 0) {
             ticks = 0; // a turn-based game's clock runs no ticks it uses
         }
     }
     scenes += "]";
+    rungs += "]";
     std::printf("%s: %" PRIu64 " script errors, %zu nodes, %" PRIu64 " ticks, %" PRIu64
                 " frames (%" PRIu64 " drawn, %" PRIu64 " paused) in %.3f s\n",
                 name, script_errors, nodes, ticks, frames_, frames_drawn_, paused_frames_,
@@ -392,10 +479,12 @@ void ScriptedApp::quit() {
     std::printf("{\"app\":%s,\"frames\":%" PRIu64 ",\"frames_drawn\":%" PRIu64 ",\"ticks\":%" PRIu64
                 ",\"paused_frames\":%" PRIu64 ",\"paused_ticks\":%" PRIu64
                 ",\"draw_calls\":%u,\"sprites\":%u,\"script_errors\":%" PRIu64
+                ",\"recovery_rungs\":%s,\"error_holds\":%" PRIu64 ",\"error_panel_frames\":%" PRIu64
                 ",\"nodes\":%zu,\"scenes\":%s,\"screen_width\":%g,\"screen_height\":%g"
                 ",\"safe_area\":[%g,%g,%g,%g],\"gpu_errors\":%" PRIu64 ",\"memory_peak_bytes\":{",
                 json_string(name_).c_str(), frames_, frames_drawn_, ticks, paused_frames_,
-                paused_ticks_, last_frame.draw_calls, last_frame.sprites, script_errors, nodes,
+                paused_ticks_, last_frame.draw_calls, last_frame.sprites, script_errors,
+                rungs.c_str(), error_holds, error_panel_frames_, nodes,
                 scenes.c_str(), screen.x, screen.y, safe.left, safe.top, safe.right, safe.bottom,
                 gpu_errors);
     for (std::size_t index = 0; index < mem_category_count; ++index) {

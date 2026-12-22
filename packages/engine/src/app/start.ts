@@ -1,8 +1,9 @@
 // startGame: configures the app, hosts the game's rules and runs the frame function the engine
 // calls once a frame. Every hook a game gives is called protected, so a throwing hook is logged
-// with its TypeScript traceback and skipped, and the app runs on.
+// with its TypeScript traceback and skipped, and the app recovers (AppGame.recover) and runs on.
 
 import type { Controls } from "../controls";
+import { guarded, reportError } from "../errors/guarded";
 import { GameHost, parsePlain, serialisePlain } from "../game";
 import type { GameFailure, GameHostSaved, GameStampedEvent } from "../game";
 import { playReplay } from "../game/replay";
@@ -13,7 +14,7 @@ import { identifyGame } from "../storage/persisted";
 import { checkFocusVisibility } from "../ui/behaviours";
 import { isUiEvent, routeUiEvent } from "../ui/events";
 import type { UiFocusPath } from "../ui/focus";
-import { checkStore, flushUi } from "../ui/root";
+import { checkStore, failedRoots, flushUi } from "../ui/root";
 import { connectStores } from "../ui/stores";
 import type { UiStore } from "../ui/stores";
 import type { ViewMetrics } from "../view";
@@ -99,7 +100,15 @@ interface AppConfig<State, Action extends GameAction, Event, Observation, Player
      * Called after start, every dispatch, to the game or the app, and every frame; the stack follows by the smallest change.
      */
     controller?: (this: void, app: AppGame<State, Action, Event, Observation, Player>) => readonly string[];
+    /**
+     * Puts the app store back on the game's menu. Called when errors keep coming although the scenes
+     * were rebuilt and the game rolled back, once the settings are saved and every scene has exited.
+     */
+    recover?: (this: void, app: AppGame<State, Action, Event, Observation, Player>) => void;
 }
+
+/** The rungs of the engine's error ladder that the script carries out, as error_ladder.h numbers them. */
+const RUNG = { skipHandler: 1, rebuildScene: 2, rollBack: 3, returnToMenu: 4 };
 
 /** What a hot reload carries from the old script to the new one, as plain-data text. */
 interface AppCarried<State, Action> {
@@ -173,7 +182,7 @@ class AppGame<State, Action extends GameAction, Event, Observation, Player> {
     dispatch(action: Action): boolean {
         const result = this.host.dispatch(action, cogs_native.clock_play_time());
         if (!result.ok) {
-            logFailure(result.failure);
+            reportFailure(result.failure);
             return false;
         }
         this.deliver(result.events);
@@ -201,6 +210,32 @@ class AppGame<State, Action extends GameAction, Event, Observation, Player> {
         this.config.settings?.flush();
     }
 
+    /**
+     * Recovers from an error the frame had, as far as a rung says; the engine calls it. Whatever threw
+     * was already skipped. UI that a throw took down is mounted again on every rung, or it would stay
+     * gone; one that throws again is an error of the next frame, which goes a rung further.
+     *
+     * @param rung - 1 to 4.
+     */
+    recover(rung: number): void {
+        const roots = failedRoots(); // now, so that one that fails below waits for the next rung
+        if (rung === RUNG.skipHandler) {
+            this.scenes?.retryFailed();
+        } else if (rung === RUNG.rebuildScene) {
+            this.scenes?.rebuild("top");
+        } else if (rung === RUNG.rollBack) {
+            this.host.rollBack();
+            this.scenes?.rebuild("all");
+            checkStore(this.gameStore);
+        } else if (rung === RUNG.returnToMenu) {
+            this.returnToMenu();
+        }
+        roots.forEach((root) => {
+            root.retry();
+        });
+        flushUi();
+    }
+
     /** Quits the app with success after this frame. */
     quit(): void {
         cogs_native.app_quit();
@@ -218,7 +253,7 @@ class AppGame<State, Action extends GameAction, Event, Observation, Player> {
         for (let index = 0; index < batch.eventCount; index++) {
             const event = batch.events[index];
             if (event?.type === "inputCaptured") {
-                cogs_native.guard("input capture", endCapture, event.binding);
+                guarded("input capture", endCapture, event.binding);
             }
             if (event !== undefined && isUiEvent(event)) {
                 if (this.scenes === undefined) {
@@ -232,7 +267,7 @@ class AppGame<State, Action extends GameAction, Event, Observation, Player> {
                 continue;
             }
             if (inputHook !== undefined) {
-                cogs_native.guard("input", inputHook, this, event);
+                guarded("input", inputHook, this, event);
             }
             this.scenes?.input(event);
         }
@@ -243,7 +278,7 @@ class AppGame<State, Action extends GameAction, Event, Observation, Player> {
                 if (result.ok) {
                     this.deliver(result.events);
                 } else {
-                    logFailure(result.failure);
+                    reportFailure(result.failure);
                 }
             }
             if (batch.ticks > 0) {
@@ -253,13 +288,24 @@ class AppGame<State, Action extends GameAction, Event, Observation, Player> {
         const frame: AppFrame = { ticks: batch.ticks, alpha: batch.alpha, delta: batch.delta };
         const frameHook = this.config.frame;
         if (frameHook !== undefined) {
-            cogs_native.guard("frame", frameHook, this, frame);
+            guarded("frame", frameHook, this, frame);
         }
         this.scenes?.frame(frame);
         checkFocusVisibility();
         checkInputLabels();
         flushUi();
         this.scenes?.followFocus();
+    }
+
+    /** Starts the scenes afresh from wherever the recover hook puts the app. */
+    private returnToMenu(): void {
+        this.flush();
+        this.scenes?.reset();
+        const hook = this.config.recover;
+        if (hook !== undefined) {
+            guarded("recover", hook, this);
+        }
+        this.scenes?.reconcile();
     }
 
     /**
@@ -282,7 +328,7 @@ class AppGame<State, Action extends GameAction, Event, Observation, Player> {
         const hook = this.config.gameEvent;
         for (const event of events) {
             if (hook !== undefined) {
-                cogs_native.guard("game event", hook, this, event);
+                guarded("game event", hook, this, event);
             }
             this.scenes?.gameEvent(event.event);
         }
@@ -297,6 +343,16 @@ class AppGame<State, Action extends GameAction, Event, Observation, Player> {
  */
 function isAppInput(event: cogs_native.FrameEvent): event is cogs_native.FrameEvent & AppInputEvent {
     return event.type !== "inputCaptured" && !isUiEvent(event);
+}
+
+/**
+ * Reports an action or tick the rules threw on, which the host has undone.
+ *
+ * @param failure - What failed.
+ */
+function reportFailure<Action extends GameAction>(failure: GameFailure<Action>): void {
+    logFailure(failure);
+    reportError({ what: `game rules: ${failure.action.type}`, message: failure.error, traceback: failure.traceback });
 }
 
 /**
@@ -430,10 +486,13 @@ function startGame<State, Action extends GameAction, Event, Observation, Player,
         () => {
             app.flush();
         },
+        (rung) => {
+            app.recover(rung);
+        },
     );
     const start = config.start;
     if (start !== undefined) {
-        cogs_native.guard("start", start, app);
+        guarded("start", start, app);
     }
     app.scenes?.reconcile();
     return app;

@@ -14,6 +14,8 @@
 #include <array>
 #include <cstddef>
 #include <cstring>
+#include <optional>
+#include <utility>
 
 namespace cogs::debug {
 
@@ -21,6 +23,8 @@ namespace {
 
 constexpr std::size_t frame_history_length = 240; // four seconds at 60 frames per second
 constexpr float panel_margin = 10.0f;
+constexpr float error_panel_width = 720.0f; // narrower in a window too small for it
+constexpr float error_panel_height = 360.0f;
 constexpr float graph_width = 260.0f;
 constexpr float graph_height = 70.0f;
 constexpr double graph_floor_ms = 33.4; // the graph's y axis shows at least two 60 Hz frames
@@ -53,6 +57,21 @@ void imgui_free(void *ptr, void *allocator) {
                                                     allocation_header_bytes);
 }
 
+// The current ImGui window, in target pixels.
+PanelRect current_window_rect() {
+    const ImVec2 position = ImGui::GetWindowPos();
+    const ImVec2 size = ImGui::GetWindowSize();
+    const ImVec2 scale = ImGui::GetIO().DisplayFramebufferScale;
+    return {position.x * scale.x, position.y * scale.y, size.x * scale.x, size.y * scale.y};
+}
+
+// Whatever ImGui last saw may have changed while it ran no frames.
+void forget_input() {
+    ImGuiIO &io = ImGui::GetIO();
+    io.ClearInputKeys();
+    io.ClearInputMouse();
+}
+
 } // namespace
 
 struct DebugHost::Impl {
@@ -67,6 +86,11 @@ struct DebugHost::Impl {
     std::size_t history_next = 0;
     std::size_t history_count = 0;
     PanelRect panel;
+    std::optional<ErrorReport> error;
+    bool resume_pressed = false;
+    PanelRect error_panel;
+
+    bool shows_anything() const { return visible || error.has_value(); }
 
     void record(const StepResult &frame_step) {
         step = frame_step;
@@ -92,11 +116,43 @@ struct DebugHost::Impl {
             ImGui::Separator();
             draw_memory();
         }
-        const ImVec2 position = ImGui::GetWindowPos();
-        const ImVec2 size = ImGui::GetWindowSize();
-        const ImVec2 scale = ImGui::GetIO().DisplayFramebufferScale;
-        panel = {position.x * scale.x, position.y * scale.y, size.x * scale.x, size.y * scale.y};
+        panel = current_window_rect();
         ImGui::End();
+    }
+
+    // The buttons come first, so they stay in place however long the text is.
+    void draw_error_panel() {
+        const ImVec2 display = ImGui::GetIO().DisplaySize;
+        const ImVec2 size(std::min(error_panel_width, display.x - 2.0f * panel_margin),
+                          std::min(error_panel_height, display.y - 2.0f * panel_margin));
+        ImGui::SetNextWindowPos(ImVec2(panel_margin, panel_margin), ImGuiCond_Always);
+        ImGui::SetNextWindowSize(size, ImGuiCond_Always);
+        const ImGuiWindowFlags flags = ImGuiWindowFlags_NoResize | ImGuiWindowFlags_NoMove |
+                                       ImGuiWindowFlags_NoCollapse |
+                                       ImGuiWindowFlags_NoSavedSettings;
+        bool resume = false;
+        if (ImGui::Begin("Error", nullptr, flags)) {
+            resume = ImGui::Button("Resume");
+            ImGui::SameLine();
+            if (ImGui::Button("Copy")) {
+                const std::string text = error->what + "\n" + error->message + "\n" + error->traceback;
+                ImGui::SetClipboardText(text.c_str());
+            }
+            ImGui::Separator();
+            ImGui::PushTextWrapPos(0.0f);
+            ImGui::TextDisabled("%s", error->what.c_str());
+            ImGui::TextUnformatted(error->message.c_str());
+            ImGui::Spacing();
+            ImGui::TextUnformatted(error->traceback.c_str());
+            ImGui::PopTextWrapPos();
+        }
+        error_panel = current_window_rect();
+        ImGui::End();
+        if (resume) {
+            error.reset();
+            error_panel = {};
+            resume_pressed = true;
+        }
     }
 
     void draw_timing() {
@@ -206,8 +262,10 @@ void DebugHost::shutdown() {
     ImPlot::DestroyContext();
     ImGui::DestroyContext();
     const bool visible = impl.visible;
+    std::optional<ErrorReport> error = std::move(impl.error);
     impl = Impl{};
-    impl.visible = visible; // a re-init keeps the toggle
+    impl.visible = visible; // a re-init keeps the toggle and the error
+    impl.error = std::move(error);
 }
 
 bool DebugHost::initialised() const { return impl_->initialised; }
@@ -217,18 +275,16 @@ bool DebugHost::process_event(const SDL_Event &event) {
         set_visible(!impl_->visible);
         return true;
     }
-    // only while visible: a hidden overlay runs no ImGui frames, so its event queue would grow
-    if (impl_->initialised && impl_->visible && impl_->window != nullptr) {
+    // only while shown: a hidden overlay runs no ImGui frames, so its event queue would grow
+    if (impl_->initialised && impl_->shows_anything() && impl_->window != nullptr) {
         ImGui_ImplSDL3_ProcessEvent(&event);
     }
     return false;
 }
 
 void DebugHost::set_visible(bool visible) {
-    if (visible && !impl_->visible && impl_->initialised) {
-        ImGuiIO &io = ImGui::GetIO(); // whatever it last saw may have changed while hidden
-        io.ClearInputKeys();
-        io.ClearInputMouse();
+    if (visible && !impl_->shows_anything() && impl_->initialised) {
+        forget_input();
     }
     impl_->visible = visible;
     if (!visible) {
@@ -238,10 +294,25 @@ void DebugHost::set_visible(bool visible) {
 
 bool DebugHost::visible() const { return impl_->visible; }
 
+void DebugHost::show_error(ErrorReport report) {
+    if (!impl_->shows_anything() && impl_->initialised) {
+        forget_input();
+    }
+    impl_->error = std::move(report);
+    impl_->resume_pressed = false;
+}
+
+void DebugHost::hide_error() {
+    impl_->error.reset();
+    impl_->error_panel = {};
+}
+
+bool DebugHost::take_resume() { return std::exchange(impl_->resume_pressed, false); }
+
 bool DebugHost::begin_frame(const StepResult &step) {
     Impl &impl = *impl_;
     impl.record(step);
-    if (!impl.initialised || !impl.visible) {
+    if (!impl.initialised || !impl.shows_anything()) {
         return false;
     }
     if (impl.in_frame) {
@@ -268,7 +339,12 @@ void DebugHost::end_frame(render::RenderPass &pass) {
         return;
     }
     impl.in_frame = false;
-    impl.draw_panel();
+    if (impl.visible) {
+        impl.draw_panel();
+    }
+    if (impl.error) {
+        impl.draw_error_panel();
+    }
     ImGui::Render();
     auto *encoder = static_cast<WGPURenderPassEncoder>(pass.native_encoder());
     if (encoder != nullptr) {
@@ -277,5 +353,7 @@ void DebugHost::end_frame(render::RenderPass &pass) {
 }
 
 PanelRect DebugHost::panel_rect() const { return impl_->panel; }
+
+PanelRect DebugHost::error_panel_rect() const { return impl_->error_panel; }
 
 } // namespace cogs::debug

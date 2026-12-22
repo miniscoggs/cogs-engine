@@ -33,8 +33,10 @@ struct ScriptedAppConfig {
 // view tree, tweens, game clock and script), so a game's executable is COGS_SCRIPTED_APP_MAIN with
 // a bundle and an assets folder. It takes the launch flags every Cogs app does (--frames, --exit,
 // --software, --capture, --overlay, --simulate, --size, --display-scale,
-// --safe-area, --storage) and ends with an exit report whose last line is
-// one JSON summary. Built with COGS_DEV_TOOLS, it reloads the game when its bundle changes.
+// --safe-area, --storage, --no-error-pause) and ends with an exit report whose last line is
+// one JSON summary. A script error holds the game under the debug host's error panel where that is
+// built, and is recovered from as GameRuntime does; once it cannot be, a message drawn without the
+// script stays until the player closes the app, which then reports failure. Built with COGS_DEV_TOOLS, it reloads the game when its bundle changes.
 class ScriptedApp : public App {
   public:
     explicit ScriptedApp(ScriptedAppConfig config);
@@ -53,6 +55,9 @@ class ScriptedApp : public App {
     view::Vec2 window_pixels() const;
     void update_metrics(); // hands the window's size, scale and safe area to the tree
     bool over_overlay(float x, float y) const;
+    void show_error(const script::ScriptError &error);
+    bool closes_failed_game(const SDL_Event &event) const;
+    void draw_failure();
 
     ScriptedAppConfig app_config_;
     std::string name_; // the bundle's file name without .lua, which prefixes the report lines
@@ -76,6 +81,8 @@ class ScriptedApp : public App {
     // frames that began with the clock paused, and the ticks they ran (none unless stepped)
     std::uint64_t paused_frames_ = 0;
     std::uint64_t paused_ticks_ = 0;
+    std::uint64_t error_panel_frames_ = 0; // drawn with the error panel up
+    std::uint64_t failure_frames_ = 0;     // drawn with the failure message
 };
 
 } // namespace cogs::game

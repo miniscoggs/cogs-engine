@@ -103,6 +103,11 @@ TEST_CASE("--scene and --simulate need a value") {
     CHECK_FALSE(parse({"--simulate", ""}).error.empty());
 }
 
+TEST_CASE("--no-error-pause is off unless given") {
+    CHECK(parse({"--no-error-pause"}).no_error_pause);
+    CHECK_FALSE(parse({}).no_error_pause);
+}
+
 TEST_CASE("--storage DIR says where a game keeps its files") {
     cogs::CommandLine command_line = parse({"--storage", "build/storage", "--exit"});
     CHECK(command_line.error.empty());

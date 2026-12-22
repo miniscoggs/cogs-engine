@@ -2,6 +2,7 @@
 // the elements a mounted UI describes. A flush renders what is dirty, then commits: dropped
 // elements are cleaned up and their nodes destroyed, nodes put in order, and effects run.
 
+import { guarded } from "../errors/guarded";
 import { createNode } from "../view";
 import type { ViewNode, ViewParent } from "../view";
 import { shallowEqual } from "./equal";
@@ -51,6 +52,7 @@ class UiRootTree implements UiRoot, UiScheduler {
     private queued = false;
     private working = false;
     private closed = false;
+    private failed = false;
     private dirty: UiInstance[] = [];
     // what the renders so far leave for the commit
     private removed: UiInstance[] = [];
@@ -71,6 +73,18 @@ class UiRootTree implements UiRoot, UiScheduler {
 
     get mounted(): boolean {
         return !this.closed;
+    }
+
+    /** Whether a throw took it down and nothing has been shown since. */
+    get down(): boolean {
+        return this.failed && !this.closed;
+    }
+
+    /** Mounts the last element afresh if a throw took the root down. */
+    retry(): void {
+        if (this.down) {
+            this.update(this.element);
+        }
     }
 
     update(element: UiNode): void {
@@ -116,10 +130,11 @@ class UiRootTree implements UiRoot, UiScheduler {
             return;
         }
         this.working = true;
-        const settled = cogs_native.guard(this.label, () => {
+        const settled = guarded(this.label, () => {
             this.settle();
         });
         this.working = false;
+        this.failed = !settled;
         if (!settled) {
             abandonRender();
         }
@@ -562,11 +577,16 @@ function checkStore(store: UiStore): void {
     }
 }
 
+/** Returns the roots a throw took down, for {@link UiRootTree.retry}. */
+function failedRoots(): UiRootTree[] {
+    return [...liveRoots].filter((root) => root.down);
+}
+
 /** Forgets every root without unmounting it, as its nodes went with the fake natives of an earlier test. */
 function forgetRoots(): void {
     liveRoots.clear();
     dirtyRoots = [];
 }
 
-export { checkStore, containersUnder, findElement, flushUi, forgetRoots, mountUi, topElements };
+export { checkStore, containersUnder, failedRoots, findElement, flushUi, forgetRoots, mountUi, topElements };
 export type { UiRoot };

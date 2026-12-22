@@ -25,6 +25,8 @@ interface GameLoggedAction<Action> {
 /** Why an action or tick was rolled back; the state is as it was before it. */
 interface GameFailure<Action> {
     error: string;
+    /** Where apply threw, with TypeScript files and lines. */
+    traceback: string;
     action: Action | GameTickAction;
     seed: number;
     /** Ticks run before it; absent for a turn-based game. */
@@ -63,7 +65,7 @@ interface GameHostOptions {
     snapshotInterval?: number;
 }
 
-/** The state a real-time host can roll back to, and where in the log it was taken. */
+/** The state a host can roll back to, and where in the log it was taken. */
 interface GameSnapshot<State> {
     state: State;
     tick: number;
@@ -72,17 +74,7 @@ interface GameSnapshot<State> {
 
 const TICK_ACTION: GameTickAction = { type: "tick" };
 
-/**
- * Returns the text of a thrown value: a string as it is, an Error's message.
- *
- * @param thrown - What apply threw.
- */
-function thrownMessage(thrown: unknown): string {
-    if (typeof thrown === "object" && thrown !== null && "message" in thrown && typeof thrown.message === "string") {
-        return thrown.message;
-    }
-    return tostring(thrown);
-}
+const ERROR_PREFIX = "Error: "; // how a plain Error's text starts
 
 /**
  * Runs one game: owns its state, applies dispatched actions (and, for a real-time game, a tick per
@@ -258,20 +250,39 @@ class GameHost<State, Action extends GameAction, Event, Observation = State, Pla
     }
 
     /**
+     * Goes back to the last snapshot, forgetting the actions and ticks since: the state before the
+     * last action, or in real time the state up to snapshotInterval ticks ago. Events already handed
+     * out stay counted.
+     */
+    rollBack(): void {
+        const { state, tick, logLength } = this.snapshot;
+        this.currentState = clonePlain(state, "state");
+        this.tickCount = tick;
+        this.actionLog.splice(logLength);
+    }
+
+    /**
      * Applies an action or a tick with rollback, and stamps its events.
      *
      * @param action - The action, or the tick action.
      */
     private step(action: Action | GameTickAction): GameStepResult<Action, Event> {
         const before = this.realTime ? undefined : clonePlain(this.currentState, "state");
-        const [applied, returned] = pcall(() => this.apply(this.currentState, action));
-        if (!applied) {
+        let returned: Event[] = [];
+        const [message, traceback] = cogs_native.guard(() => {
+            returned = this.apply(this.currentState, action);
+        });
+        if (message !== undefined) {
             this.currentState = before ?? this.rebuildFromSnapshot();
-            const failure: GameFailure<Action> = { error: thrownMessage(returned), action, seed: this.seed };
+            const text = message.startsWith(ERROR_PREFIX) ? message.substring(ERROR_PREFIX.length) : message;
+            const failure: GameFailure<Action> = { error: text, traceback: traceback ?? "", action, seed: this.seed };
             if (this.realTime) {
                 failure.tick = this.tickCount;
             }
             return { ok: false, failure };
+        }
+        if (before !== undefined) {
+            this.snapshot = { state: before, tick: 0, logLength: this.actionLog.length };
         }
         const events: GameStampedEvent<Event>[] = [];
         for (const event of returned) {

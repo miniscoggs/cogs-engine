@@ -40,6 +40,11 @@ describe("the demo's screens", () => {
         expect(sceneStack(after("leaveSplash", "play", "openMenu", "openSettings", "back"), false)).toEqual(["gameplay", "pause"]);
     });
 
+    it("recovers to the menu from anywhere", () => {
+        expect(sceneStack(after("leaveSplash", "play", "openMenu", "recover"), false)).toEqual(["menu"]);
+        expect(sceneStack(after("leaveSplash", "openSettings", "openControls", "recover"), false)).toEqual(["menu"]);
+    });
+
     it("ignores a move the screen does not offer", () => {
         expect(after("play", "openMenu", "back").screen).toBe("splash");
         expect(after("leaveSplash", "play", "openSettings").screen).toBe("game");

@@ -1,6 +1,7 @@
 // The app store: state that is not the game's, eg which screen shows and whether a menu is open.
 // It works like the rules, with actions applied in place, but nothing in it is replayed.
 
+import { guarded } from "../errors/guarded";
 import { checkPlain, clonePlain } from "../game";
 
 /** What {@link defineApp} is given. */
@@ -53,7 +54,7 @@ class AppStore<State extends object, Action extends { type: string }> implements
      */
     dispatch(action: Action): boolean {
         const before = clonePlain(this.current, "app state");
-        const applied = cogs_native.guard(`app ${action.type}`, () => {
+        const applied = guarded(`app ${action.type}`, () => {
             this.definition.apply(this.current, action);
             checkPlain(this.current, "app state");
         });

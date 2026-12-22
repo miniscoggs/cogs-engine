@@ -23,7 +23,6 @@ let nextFailureIndex = 0;
 // frames in this module (but not its own tests) are never where a test failed
 const testingModule = "packages/engine/src/testing/";
 const digits = "0123456789";
-const tracebackStart = "\nstack traceback:";
 
 /**
  * Groups tests under a name; the body runs at once, registering what it contains.
@@ -152,7 +151,7 @@ function runTests(filter: string): number {
             continue;
         }
         ran++;
-        const failure = cogs_native.guard(() => {
+        const [message, traceback] = cogs_native.guard(() => {
             for (const hooks of test.hookLists) {
                 for (const hook of hooks) {
                     hook();
@@ -160,13 +159,10 @@ function runTests(filter: string): number {
             }
             test.body();
         });
-        if (failure === undefined) {
+        if (message === undefined) {
             continue;
         }
-        const split = failure.indexOf(tracebackStart);
-        const message = split < 0 ? failure : failure.substring(0, split);
-        const traceback = split < 0 ? "" : failure.substring(split + 1);
-        const location = failureLocation(traceback) ?? "(no TypeScript location)";
+        const location = failureLocation(traceback ?? "") ?? "(no TypeScript location)";
         const oneLine = message.split("\n").join(" ");
         failureLines.push(`${location}: ${test.name}: ${oneLine}`);
     }

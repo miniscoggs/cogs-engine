@@ -2,6 +2,7 @@
 
 // Private to engine/game: the state behind a GameRuntime, shared by the runtime and its natives.
 
+#include "cogs/game/error_ladder.h"
 #include "cogs/game/game_runtime.h"
 #include "cogs/storage/storage.h"
 #include "cogs/view/ui_router.h"
@@ -143,6 +144,7 @@ struct RuntimeState {
     int frame_ref = -2; // LUA_NOREF: the frame function startGame gave
     int save_ref = -2;  // the function startGame gave that saves the game as text
     int flush_ref = -2; // the function startGame gave that writes unsaved files, if any
+    int recover_ref = -2; // the function startGame gave that carries out a rung, if any
     int batch_ref = -2; // the table handed to it every frame, made on first use
     std::uint32_t batch_ticks = 0;
     double batch_alpha = 0.0;
@@ -157,6 +159,13 @@ struct RuntimeState {
     std::vector<assets::AssetScope> created_scopes;      // released when the runtime goes
     std::optional<std::string> carried_state; // from carry_state(), for app_carried_state()
     std::string saved_text;                   // what the save function last returned
+
+    ErrorLadder ladder;
+    std::vector<int> recovery_rungs;
+    std::uint64_t errors_handled = 0; // the script's error count when it was last looked at
+    std::uint64_t error_holds = 0;
+    bool held_by_error = false;
+    bool failed = false;
 };
 
 // Makes impl.bindings or impl.contexts what the connected input uses; while a script loads the

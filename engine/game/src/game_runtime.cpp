@@ -260,6 +260,75 @@ int flush_entry(lua_State *state) {
     return 0;
 }
 
+// Run protected: the recover function with a rung.
+int recover_entry(lua_State *state) {
+    auto &impl = *static_cast<RuntimeState *>(lua_touserdata(state, 1));
+    lua_rawgeti(state, LUA_REGISTRYINDEX, impl.recover_ref);
+    lua_pushinteger(state, impl.recovery_rungs.back());
+    lua_call(state, 1, 0);
+    return 0;
+}
+
+void give_up(RuntimeState &impl) {
+    impl.recovery_rungs.push_back(static_cast<int>(RecoveryRung::GiveUp));
+    impl.failed = true;
+    SDL_Log("game: the script cannot go on");
+}
+
+void recover(RuntimeState &impl) {
+    const RecoveryRung rung = impl.ladder.climb();
+    if (rung == RecoveryRung::GiveUp) {
+        give_up(impl);
+        return;
+    }
+    impl.recovery_rungs.push_back(static_cast<int>(rung));
+    SDL_Log("game: recovering from a script error, rung %d", static_cast<int>(rung));
+    if (impl.recover_ref != LUA_NOREF) {
+        lua_State *state = script::ScriptHostAccess::state(impl.script);
+        lua_pushcfunction(state, recover_entry);
+        lua_pushlightuserdata(state, &impl);
+        script::ScriptHostAccess::call(impl.script, "recover", 1);
+    }
+}
+
+// Deals once with however many errors the frame had. One raised by the recovery itself is left for
+// the next frame, which climbs.
+void follow_errors(RuntimeState &impl) {
+    impl.ladder.advance(impl.batch_delta);
+    if (impl.script.error_count() == impl.errors_handled) {
+        return;
+    }
+    impl.errors_handled = impl.script.error_count();
+    if (impl.options.pause_on_error) {
+        impl.held_by_error = true;
+        ++impl.error_holds;
+        impl.clock.pause(PauseReason::Debug);
+        return;
+    }
+    recover(impl);
+}
+
+// Whether an event that arrives while an error holds the game still matters after it: what the
+// player pressed does not, but how things stand and what was let go does.
+bool outlives_hold(const QueuedEvent &event) {
+    switch (event.type) {
+    case EventType::ActionPressed:
+    case EventType::PointerDown:
+    case EventType::PointerMove:
+    case EventType::UiPress:
+    case EventType::UiClick:
+    case EventType::UiDragStart:
+    case EventType::UiDrag:
+    case EventType::UiOutside:
+    case EventType::UiNavigate:
+    case EventType::UiConfirm:
+    case EventType::UiCancel:
+        return false;
+    default:
+        return true;
+    }
+}
+
 void queue_metrics_change(RuntimeState &impl) {
     if (impl.tree.metrics() == impl.announced_metrics) {
         return;
@@ -405,10 +474,11 @@ bool GameRuntime::load(std::string_view source, std::string_view chunk_name,
     impl_->loading = false;
     impl_->carried_state.reset();
     if (loaded && !impl_->setup.started) {
-        SDL_Log("game: %.*s did not call startGame", static_cast<int>(chunk_name.size()),
-                chunk_name.data());
+        impl_->script.report_error(
+            {"load " + std::string(chunk_name), "the bundle did not call startGame", ""});
     }
     if (!loaded || !impl_->setup.started) {
+        give_up(*impl_);
         return false;
     }
     if (impl_->input != nullptr) {
@@ -422,7 +492,9 @@ bool GameRuntime::load(std::string_view source, std::string_view chunk_name,
 bool GameRuntime::load_file(const std::string &bundle_path) {
     std::optional<std::string> source = read_file(bundle_path);
     if (!source) {
-        SDL_Log("game: cannot read the bundle %s: %s", bundle_path.c_str(), SDL_GetError());
+        impl_->script.report_error(
+            {"load " + bundle_path, std::string("cannot read the bundle: ") + SDL_GetError(), ""});
+        give_up(*impl_);
         return false;
     }
     std::size_t slash = bundle_path.find_last_of("/\\");
@@ -445,13 +517,15 @@ const GameRuntimeOptions &GameRuntime::options() const { return impl_->options; 
 std::optional<std::string> GameRuntime::save_state() {
     RuntimeState &impl = *impl_;
     if (impl.save_ref == LUA_NOREF) {
-        SDL_Log("game: the script registered no save function");
+        impl.script.report_error({"save", "the script registered no save function", ""});
+        impl.errors_handled = impl.script.error_count();
         return std::nullopt;
     }
     lua_State *state = script::ScriptHostAccess::state(impl.script);
     lua_pushcfunction(state, save_entry);
     lua_pushlightuserdata(state, &impl);
     if (script::ScriptHostAccess::call(impl.script, "save", 1)) {
+        impl.errors_handled = impl.script.error_count(); // the caller's to report; the game is fine
         return std::nullopt;
     }
     return std::move(impl.saved_text);
@@ -464,6 +538,11 @@ void GameRuntime::continue_from(GameRuntime &previous) {
     RuntimeState &old = *previous.impl_;
     bool menu = impl.clock.paused_for(PauseReason::Menu);
     impl.clock.continue_from(old.clock);
+    if (old.held_by_error) {
+        impl.clock.resume(PauseReason::Debug);
+    }
+    impl.recovery_rungs = old.recovery_rungs;
+    impl.error_holds = old.error_holds;
     if (menu) {
         impl.clock.pause(PauseReason::Menu);
     } else {
@@ -577,6 +656,14 @@ void GameRuntime::flush_files() {
 
 FrameReport GameRuntime::frame(std::uint64_t real_delta_ns) {
     RuntimeState &impl = *impl_;
+    if (impl.failed) {
+        impl.events.clear();
+        return {};
+    }
+    if (impl.held_by_error) {
+        std::erase_if(impl.events, [](const QueuedEvent &event) { return !outlives_hold(event); });
+        return {};
+    }
     queue_metrics_change(impl);
     StepResult step = impl.clock.advance(real_delta_ns);
     bool real_time = impl.setup.tick_rate > 0;
@@ -597,6 +684,7 @@ FrameReport GameRuntime::frame(std::uint64_t real_delta_ns) {
         report.called = true;
     }
     impl.events.clear();
+    follow_errors(impl); // before the modules, which lay out what it rebuilds
     for (const auto &module : impl.modules) {
         module->after_script(impl.tree, impl.assets);
     }
@@ -616,6 +704,25 @@ script::ScriptHost &GameRuntime::script() { return impl_->script; }
 
 std::size_t GameRuntime::node_count() const { return impl_->tree.size() - 2; }
 std::uint64_t GameRuntime::error_count() const { return impl_->script.error_count(); }
+
+const std::optional<script::ScriptError> &GameRuntime::last_error() const {
+    return impl_->script.last_error();
+}
+
+bool GameRuntime::held_by_error() const { return impl_->held_by_error; }
+
+void GameRuntime::resume_from_error() {
+    if (!impl_->held_by_error) {
+        return;
+    }
+    impl_->held_by_error = false;
+    impl_->clock.resume(PauseReason::Debug);
+    recover(*impl_);
+}
+
+bool GameRuntime::failed() const { return impl_->failed; }
+const std::vector<int> &GameRuntime::recovery_rungs() const { return impl_->recovery_rungs; }
+std::uint64_t GameRuntime::error_holds() const { return impl_->error_holds; }
 const std::vector<std::string> &GameRuntime::scene_stack() const { return impl_->scene_stack; }
 bool GameRuntime::quit_requested() const { return impl_->quit_requested; }
 

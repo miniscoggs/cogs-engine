@@ -28,10 +28,11 @@ enum class ReloadResult : std::uint8_t {
 // saves the game as plain-data text, a new runtime loads the bundle with it while the old one is
 // untouched, then takes over the old clock and the old runtime is destroyed with its nodes, tweens
 // and Lua state. Every asset the old scopes held is referenced in `hold` first, so assets both
-// versions use never unload. False, having logged, when saving or loading failed and the old
-// runtime kept running.
+// versions use never unload. False, having logged and set `failure`, when saving or loading failed
+// and the old runtime kept running.
 bool reload_game(std::unique_ptr<game::GameRuntime> &runtime, assets::Assets &assets,
-                 audio::Audio &audio, const std::string &bundle_path, assets::AssetScope hold);
+                 audio::Audio &audio, const std::string &bundle_path, assets::AssetScope hold,
+                 script::ScriptError &failure);
 
 // Watches a game's bundle and its source map and reloads the game when they change. Call update()
 // once a frame, at the frame boundary. A change is loaded once both files have stopped changing;
@@ -49,6 +50,7 @@ class HotReload {
     ReloadResult update(std::unique_ptr<game::GameRuntime> &runtime, std::uint64_t now_ns);
 
     std::uint64_t reload_count() const { return reload_count_; }
+    const script::ScriptError &failure() const { return failure_; } // why the last Failed one did
 
   private:
     struct FileStamp {
@@ -79,6 +81,7 @@ class HotReload {
     bool polled_ = false;
     assets::AssetScope hold_; // null unless a swap just happened
     std::uint64_t reload_count_ = 0;
+    script::ScriptError failure_;
 };
 
 } // namespace cogs::dev

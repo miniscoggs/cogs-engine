@@ -149,15 +149,12 @@ declare namespace cogs_native {
     function log(message: string): void;
 
     /**
-     * Calls fn protected. Returns nothing when it returns, else the error's message, a newline and
-     * its traceback, with bundle lines mapped to TypeScript files. Does not log.
+     * Calls fn(...args) protected. Returns nothing when it returns, else the error's message and
+     * traceback, with bundle lines mapped to TypeScript files. Does not log.
      */
-    function guard(fn: () => void): string | undefined;
-    /**
-     * Calls fn(...args) protected and returns whether it returned. A failure is logged under label
-     * with its TypeScript traceback and counted in the app's script errors.
-     */
-    function guard<Args extends unknown[]>(label: string, fn: (...args: Args) => void, ...args: Args): boolean;
+    function guard<Args extends unknown[]>(fn: (...args: Args) => void, ...args: Args): LuaMultiReturn<[message?: string, traceback?: string]>;
+    /** Logs an error guard returned, counts it and keeps it as the latest; the engine recovers from it after the frame. */
+    function report_error(what: string, message: string, traceback: string): void;
 
     // node: the view tree
 
@@ -359,9 +356,10 @@ declare namespace cogs_native {
     /**
      * Registers the function the engine calls once a frame, and the one that saves the game as
      * plain-data text for a hot reload to carry over. Flush writes files not yet saved: it is called
-     * before the app closes, and as it goes to the background. Only while startGame runs.
+     * before the app closes, and as it goes to the background. Recover carries out a rung, 1 to 4, of
+     * the ladder in engine/game's error_ladder.h, after a frame with errors. Only while startGame runs.
      */
-    function app_start(frame: (batch: FrameBatch) => void, save: () => string, flush?: () => void): void;
+    function app_start(frame: (batch: FrameBatch) => void, save: () => string, flush?: () => void, recover?: (rung: number) => void): void;
     /** While startGame runs after a hot reload, what the previous script saved; else undefined. */
     function app_carried_state(): string | undefined;
     /** Where the world camera looks: the world point at the design area's centre, and design pixels per world unit. */

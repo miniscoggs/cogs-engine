@@ -1,0 +1,4 @@
+# Every frame throws until the engine gives up; a key then closes the app.
+5 add
+10 break
+60 key Return

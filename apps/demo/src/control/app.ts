@@ -13,7 +13,7 @@ interface DemoScreens {
 }
 
 type DemoScreensAction = {
-    type: "leaveSplash" | "play" | "openSettings" | "openControls" | "back" | "openMenu" | "closeMenu" | "quitToMenu";
+    type: "leaveSplash" | "play" | "openSettings" | "openControls" | "back" | "openMenu" | "closeMenu" | "quitToMenu" | "recover";
 };
 
 /**
@@ -80,6 +80,10 @@ function applyScreens(state: DemoScreens, action: DemoScreensAction): void {
                 state.screen = "menu";
                 state.menuOpen = false;
             }
+            break;
+        case "recover": // from errors, wherever they were
+            state.screen = "menu";
+            state.menuOpen = false;
             break;
     }
 }

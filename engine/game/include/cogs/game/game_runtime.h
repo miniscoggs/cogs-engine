@@ -38,6 +38,8 @@ struct GameRuntimeOptions {
     // What app_supports answers: whether the player can be offered fullscreen, and a way to quit.
     bool supports_fullscreen = false;
     bool supports_quit = false;
+    // Development: after a script error, stand still until resume_from_error() and only then recover.
+    bool pause_on_error = false;
     std::vector<RuntimeModuleFactory> modules; // eg ui::make_ui_module; each runtime makes its own
 };
 
@@ -82,7 +84,7 @@ class GameRuntime {
     input::Input *connected_input() const; // null without one
 
     // Runs a bundle, which is expected to call startGame. False, having logged, when it failed
-    // to load or did not start a game.
+    // to load or did not start a game; the runtime has then failed().
     bool load(std::string_view source, std::string_view chunk_name,
               std::optional<script::SourceMap> map = std::nullopt);
     // Reads `bundle_path` and, when there is one, its .map beside it; sources in the map resolve
@@ -101,7 +103,7 @@ class GameRuntime {
     // Hands text from save_state() to the next load(), for startGame to restore from.
     void carry_state(std::string text);
     // Takes over the previous runtime's clock (keeping this one's menu pause, which its scenes
-    // hold), its background state and the events it had queued.
+    // hold, and ending an error's hold), its background state and the events it had queued.
     void continue_from(GameRuntime &previous);
     // Adds to `into` a reference to every asset held by the scopes this runtime's script created.
     void share_assets(assets::AssetScope into);
@@ -134,6 +136,17 @@ class GameRuntime {
 
     std::size_t node_count() const; // live nodes, the two roots not counted
     std::uint64_t error_count() const;
+    const std::optional<script::ScriptError> &last_error() const;
+
+    // After a frame with a script error the runtime recovers by the next rung of its ErrorLadder,
+    // the script doing what the rung says. With pause_on_error it first holds: the clock's Debug
+    // reason is set, and frame() neither calls the script nor hands it later the presses it missed.
+    bool held_by_error() const;
+    void resume_from_error(); // ends the hold and recovers; nothing when not held
+    // Past recovery: the last rung was reached, or load() failed. The script is not called again.
+    bool failed() const;
+    const std::vector<int> &recovery_rungs() const; // every rung used, in order, reloads included
+    std::uint64_t error_holds() const;              // how often an error held the game
     const std::vector<std::string> &scene_stack() const; // as the script last reported it
     bool quit_requested() const;
     // Whether the script last asked for fullscreen or a window; nothing when it has not since the

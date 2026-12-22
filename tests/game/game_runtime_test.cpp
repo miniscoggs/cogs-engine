@@ -402,6 +402,8 @@ TEST_CASE("a bundle that does not call startGame does not start") {
     LogCapture log;
     CHECK_FALSE(runtime.load("return {}", "empty.lua"));
     CHECK(log.count("did not call startGame") == 1);
+    CHECK(runtime.failed());
+    CHECK_FALSE(runtime.frame(tick_ns).called);
 }
 
 TEST_CASE("the frame batch carries ticks and input events in arrival order") {
@@ -521,11 +523,47 @@ TEST_CASE("a throwing hook is logged with its TypeScript line, counted and skipp
     CHECK(fixture.runtime.error_count() == 1);
 }
 
+TEST_CASE("with pause_on_error an error holds the script until it is resumed") {
+    GameRuntimeOptions options;
+    options.pause_on_error = true;
+    Fixture fixture(options);
+    fixture.call("failNextFrame");
+    fixture.runtime.frame(tick_ns);
+    CHECK(fixture.runtime.held_by_error());
+    CHECK(fixture.runtime.clock().paused_for(cogs::PauseReason::Debug));
+    CHECK(contains(fixture.runtime.last_error()->message, "frame hook failed on purpose"));
+    CHECK(fixture.runtime.recovery_rungs().empty());
+    CHECK_FALSE(fixture.runtime.frame(tick_ns).called);
+    CHECK(fixture.integer("frames") == 1);
+
+    fixture.runtime.resume_from_error();
+    CHECK_FALSE(fixture.runtime.held_by_error());
+    CHECK_FALSE(fixture.runtime.clock().paused());
+    CHECK(fixture.runtime.recovery_rungs() == std::vector<int>{1});
+    CHECK(fixture.runtime.frame(tick_ns).called);
+    CHECK(fixture.runtime.error_holds() == 1);
+}
+
+TEST_CASE("errors on every frame climb the ladder until the script is given up") {
+    Fixture fixture;
+    for (int frame = 0; frame < 5; ++frame) {
+        CHECK_FALSE(fixture.runtime.failed());
+        fixture.call("failNextFrame");
+        CHECK(fixture.runtime.frame(tick_ns).called);
+    }
+    CHECK(fixture.runtime.recovery_rungs() == std::vector<int>{1, 2, 3, 4, 5});
+    CHECK(fixture.runtime.failed());
+    CHECK_FALSE(fixture.runtime.frame(tick_ns).called);
+}
+
 TEST_CASE("an action the rules reject is logged and changes nothing") {
     Fixture fixture;
     LogCapture log;
     CHECK_FALSE(std::get<bool>(fixture.call("refuse")));
     CHECK(log.count("refuse rejected") == 1);
+    CHECK(fixture.runtime.error_count() == 1);
+    CHECK(fixture.runtime.last_error()->label == "game rules: refuse");
+    CHECK(contains(fixture.runtime.last_error()->traceback, "scripted_app/src/counter.ts:"));
 }
 
 TEST_CASE("using a destroyed node is a script error naming the function and the TypeScript line") {

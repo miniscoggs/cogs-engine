@@ -1,0 +1,7 @@
+# A debug build stops at the first error, taking no input, until Resume is pressed in its panel.
+5 add
+10 report
+15 key Up
+20 report
+40 pointer 40 47
+60 report

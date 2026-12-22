@@ -4,6 +4,7 @@
 // New scenes load into scopes of their own first, while the old ones stay on screen; the change
 // then runs through the arriving (or leaving) scene's transition.
 
+import { guarded } from "../errors/guarded";
 import type { AppFrame, AppInputEvent } from "../app/start";
 import { clonePlain } from "../game";
 import type { GameAction } from "../rules";
@@ -232,7 +233,7 @@ class SceneDirector<State, Action extends GameAction, Event> {
         if (this.transition !== undefined || top === undefined || ctx === undefined || hook === undefined) {
             return;
         }
-        this.runHook(() => cogs_native.guard(`scene ${top.definition.id} input`, hook, ctx, event));
+        this.runHook(() => guarded(`scene ${top.definition.id} input`, hook, ctx, event));
     }
 
     /**
@@ -285,7 +286,7 @@ class SceneDirector<State, Action extends GameAction, Event> {
             const handler = handlers?.[type];
             const ctx = live.ctx;
             if (handler !== undefined && ctx !== undefined) {
-                this.runHook(() => cogs_native.guard(`scene ${live.definition.id} on ${type}`, handler, ctx, event, state));
+                this.runHook(() => guarded(`scene ${live.definition.id} on ${type}`, handler, ctx, event, state));
             }
         }
     }
@@ -313,7 +314,7 @@ class SceneDirector<State, Action extends GameAction, Event> {
                 }
                 const update = live.definition.update;
                 if (update !== undefined) {
-                    cogs_native.guard(`scene ${live.definition.id} update`, update, ctx, state, frame);
+                    guarded(`scene ${live.definition.id} update`, update, ctx, state, frame);
                 }
                 ctx.stepTasks(frame.delta);
             }
@@ -357,6 +358,63 @@ class SceneDirector<State, Action extends GameAction, Event> {
         } finally {
             this.depth--;
         }
+    }
+
+    /** Tries again to enter a scene whose enter failed, with no transition. */
+    retryFailed(): void {
+        if (this.failedAnswer !== undefined) {
+            this.failedAnswer = undefined;
+            this.skipTransition = true;
+            this.reconcile();
+        }
+    }
+
+    /**
+     * Builds the views of the top scene, or of all of them, again from the game's state: each exits
+     * and enters with the assets it has, and keeps its view memory. A transition under way ends at
+     * once, and an enter that failed before is tried again.
+     *
+     * @param scope - Which scenes; "all" also drops the ones kept alive off the stack.
+     */
+    rebuild(scope: "top" | "all"): void {
+        const failedBefore = this.failedAnswer !== undefined;
+        if (scope === "top" && failedBefore) {
+            this.retryFailed(); // the scene wanted on top is not there to rebuild
+            return;
+        }
+        this.depth++;
+        try {
+            this.advanceTransition(math.huge);
+            this.advanceTransition(math.huge); // a fade has two halves
+            if (scope === "all") {
+                this.kept.forEach((live) => {
+                    this.exitScene(live);
+                });
+                this.kept.clear();
+            }
+            const key = this.stackIds.join("\n");
+            const rebuilt = this.stack.splice(scope === "all" ? 0 : Math.max(0, this.stack.length - 1));
+            for (const live of [...rebuilt].reverse()) {
+                this.closeView(live);
+                this.prepared.set(live.definition.id, live);
+            }
+            this.failedAnswer = undefined;
+            this.enterAll(rebuilt.map((live) => live.definition.id), key, 1);
+            this.settleStack();
+        } finally {
+            this.depth--;
+        }
+        this.skipTransition ||= failedBefore;
+        this.reconcile();
+    }
+
+    /** Exits every scene and forgets what they remember, for a game that starts again from its menu. */
+    reset(): void {
+        this.shutdown();
+        this.memories.clear();
+        this.exitedFocus.clear();
+        this.failedAnswer = undefined;
+        this.skipTransition = true;
     }
 
     /** One pass: read the controller and start, or keep waiting on, the change it asks for. */
@@ -410,7 +468,7 @@ class SceneDirector<State, Action extends GameAction, Event> {
     private ask(): readonly string[] | undefined {
         let answer: readonly string[] | undefined;
         const controller = this.options.controller;
-        const ok = cogs_native.guard("scene controller", () => {
+        const ok = guarded("scene controller", () => {
             answer = controller();
         });
         if (!ok || answer === undefined) {
@@ -633,7 +691,7 @@ class SceneDirector<State, Action extends GameAction, Event> {
         live.suspended = false;
         this.stack.push(live);
         const enter = definition.enter;
-        if (enter === undefined || cogs_native.guard(`scene ${id} enter`, enter, ctx, this.options.state())) {
+        if (enter === undefined || guarded(`scene ${id} enter`, enter, ctx, this.options.state())) {
             return live;
         }
         this.stack.pop();
@@ -659,7 +717,7 @@ class SceneDirector<State, Action extends GameAction, Event> {
             return undefined;
         }
         let memory: unknown;
-        cogs_native.guard(`scene ${definition.id} viewMemory`, () => {
+        guarded(`scene ${definition.id} viewMemory`, () => {
             memory = initial();
         });
         return memory;
@@ -677,7 +735,7 @@ class SceneDirector<State, Action extends GameAction, Event> {
             return undefined;
         }
         let copy: unknown;
-        const failure = cogs_native.guard(() => {
+        const [failure] = cogs_native.guard(() => {
             copy = clonePlain(memory, `scene ${live.definition.id} viewMemory`);
         });
         if (failure !== undefined) {
@@ -699,7 +757,7 @@ class SceneDirector<State, Action extends GameAction, Event> {
         live.suspended = true;
         const hook = live.definition.suspend;
         if (hook !== undefined) {
-            cogs_native.guard(`scene ${live.definition.id} suspend`, hook, live.ctx);
+            guarded(`scene ${live.definition.id} suspend`, hook, live.ctx);
         }
     }
 
@@ -715,7 +773,7 @@ class SceneDirector<State, Action extends GameAction, Event> {
         live.suspended = false;
         const hook = live.definition.resume;
         if (hook !== undefined) {
-            cogs_native.guard(`scene ${live.definition.id} resume`, hook, live.ctx);
+            guarded(`scene ${live.definition.id} resume`, hook, live.ctx);
         }
     }
 
@@ -743,12 +801,22 @@ class SceneDirector<State, Action extends GameAction, Event> {
      * @param live - The scene.
      */
     private exitScene(live: LiveScene<State, Action, Event>): void {
+        this.closeView(live);
+        cogs_native.asset_release_scope(live.scope);
+    }
+
+    /**
+     * Ends a scene but keeps its assets, so that it can enter again at once.
+     *
+     * @param live - The scene.
+     */
+    private closeView(live: LiveScene<State, Action, Event>): void {
         const ctx = live.ctx;
         if (ctx !== undefined) {
             ctx.cancelTasks();
             const hook = live.definition.exit;
             if (hook !== undefined) {
-                cogs_native.guard(`scene ${live.definition.id} exit`, hook, ctx);
+                guarded(`scene ${live.definition.id} exit`, hook, ctx);
             }
             const memory = this.saveMemory(live);
             if (memory !== undefined) {
@@ -761,7 +829,6 @@ class SceneDirector<State, Action extends GameAction, Event> {
             ctx.destroyView();
             live.ctx = undefined;
         }
-        cogs_native.asset_release_scope(live.scope);
     }
 
     /**

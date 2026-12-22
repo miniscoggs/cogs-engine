@@ -1016,9 +1016,20 @@ int app_configure(lua_State *state) {
     return 0;
 }
 
-// app_start(frame, save, flush): the function the engine calls once a frame with the frame batch,
-// the one that returns the game as plain-data text for a reload to carry over and, optionally, the
-// one that writes unsaved files before the app closes or goes to the background
+// Pops the stack top, an argument that is a function or nil, and returns a reference to it.
+int take_optional_function(lua_State *state) {
+    if (lua_isnil(state, -1)) {
+        lua_pop(state, 1);
+        return LUA_NOREF;
+    }
+    luaL_checktype(state, lua_gettop(state), LUA_TFUNCTION);
+    return luaL_ref(state, LUA_REGISTRYINDEX);
+}
+
+// app_start(frame, save, flush, recover): the function the engine calls once a frame with the frame
+// batch, the one that returns the game as plain-data text for a reload to carry over and,
+// optionally, the one that writes unsaved files before the app closes or goes to the background and
+// the one that carries out a rung of the error ladder
 int app_start(lua_State *state) {
     RuntimeState &impl = runtime(state);
     luaL_checktype(state, 1, LUA_TFUNCTION);
@@ -1026,22 +1037,19 @@ int app_start(lua_State *state) {
     if (!impl.loading) {
         return luaL_error(state, "cogs_native.app_start: only startGame starts the app");
     }
-    lua_settop(state, 3);
-    int flush_reference = LUA_NOREF;
-    if (lua_isnil(state, 3)) {
-        lua_pop(state, 1);
-    } else {
-        luaL_checktype(state, 3, LUA_TFUNCTION);
-        flush_reference = luaL_ref(state, LUA_REGISTRYINDEX);
-    }
+    lua_settop(state, 4);
+    int recover_reference = take_optional_function(state);
+    int flush_reference = take_optional_function(state);
     int save_reference = luaL_ref(state, LUA_REGISTRYINDEX);
     int frame_reference = luaL_ref(state, LUA_REGISTRYINDEX);
     luaL_unref(state, LUA_REGISTRYINDEX, impl.frame_ref);
     luaL_unref(state, LUA_REGISTRYINDEX, impl.save_ref);
     luaL_unref(state, LUA_REGISTRYINDEX, impl.flush_ref);
+    luaL_unref(state, LUA_REGISTRYINDEX, impl.recover_ref);
     impl.frame_ref = frame_reference;
     impl.save_ref = save_reference;
     impl.flush_ref = flush_reference;
+    impl.recover_ref = recover_reference;
     impl.setup.started = true;
     return 0;
 }

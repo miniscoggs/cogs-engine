@@ -18,7 +18,7 @@ The first configure downloads the pinned Dawn package, so it needs a network con
 
 Cog Catcher is a scripted game: its rules, view and control are TypeScript in `apps/demo/src`, built into a Lua bundle by `verify.py`.
 
-On Windows, after a verify run, start `build\windows-msvc-debug\apps\demo\demo.exe` (or `windows-msvc-release`) from this checkout. It takes the playground's flags (`--frames N --exit`, `--software`, `--capture <file.png>`, `--overlay`, `--simulate <file>`, `--size WxH`), plus `--display-scale S` and `--safe-area L,T,R,B` to try another display's scale and safe area and `--storage <folder>` to keep its files there and not in your own `Cogs/cog-catcher` folder, and prints a JSON summary last.
+On Windows, after a verify run, start `build\windows-msvc-debug\apps\demo\demo.exe` (or `windows-msvc-release`) from this checkout. It takes the playground's flags (`--frames N --exit`, `--software`, `--capture <file.png>`, `--overlay`, `--simulate <file>`, `--size WxH`), plus `--display-scale S` and `--safe-area L,T,R,B` to try another display's scale and safe area and `--storage <folder>` to keep its files there and not in your own `Cogs/cog-catcher` folder, and prints a JSON summary last. A debug build stops at a script error and shows it in a panel; `--no-error-pause` has it recover by itself, as a release build does.
 
 In Chrome:
 
@@ -89,7 +89,7 @@ The `f1_smoke` scene opens a 1280x720 window titled "Cogs playground".
 - **demo settings:** `demo_rebind.sim` sets the UI scale to 125% and rebinds pause to O and to the controller's north button, then uses both; `demo_relaunch.sim` starts again on the same files, where the scale must hold, P must do nothing and O must pause.
 - **web demo:** `web_smoke.py` serves `build/web-debug/apps/demo`, opens it in headless Edge with `?args=--frames 360 --exit --simulate /input.sim&sim=demo.sim&report=1`, and checks the JSON summary the page posts back (360 frames, no errors, ended on gameplay, ticks run, paused for a while).
 - **UI pictures:** `python tools/tests/ui_shots.py` is run by hand. It writes the widget gallery idle, hovered, pressed, focused and with its dialog open to `build/shots/`, at a phone's and a desktop's size. Nothing should be clipped, overlapping or off-centre.
-- Each preset's plain capture smoke also leaves `build/<preset>/smoke/frame.png`.
+- Each preset's plain capture smoke also leaves `build/<preset>/smoke/frame.png`, and the game that throws on request (`tests/errors`) one `errors_<run>.png` each: `errors_frames.png` is the message shown when the engine gives up, and a debug build's `errors_hold.png` the Error panel.
 
 ## Not yet tested
 

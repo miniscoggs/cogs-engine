@@ -1,6 +1,8 @@
 // Tweens: node properties animated on unscaled real time by the engine, and timers. The engine
 // reports finished tweens in the frame batch; finishTweens runs their callbacks.
 
+import { guarded } from "../errors/guarded";
+
 /** How a tween's progress is shaped over its duration. */
 type ViewEasing = cogs_native.Easing;
 
@@ -133,7 +135,7 @@ function finishTweens(batch: cogs_native.FrameBatch): void {
         const callback = finishCallbacks.get(handle);
         if (callback !== undefined) {
             finishCallbacks.delete(handle);
-            cogs_native.guard("tween finished", callback);
+            guarded("tween finished", callback);
         }
     }
     if (finishCallbacks.size > pruneAt) {
