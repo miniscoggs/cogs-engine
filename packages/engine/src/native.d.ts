@@ -62,9 +62,17 @@ declare namespace cogs_native {
         /** A pointer in world coordinates. */
         worldX: number;
         worldY: number;
-        /** A resize's new window size in pixels. */
+        /** A resize's measurements, as view_metrics returns them. */
         width: number;
         height: number;
+        pixelWidth: number;
+        pixelHeight: number;
+        displayScale: number;
+        uiScale: number;
+        safeLeft: number;
+        safeTop: number;
+        safeRight: number;
+        safeBottom: number;
     }
 
     /** What the engine hands the frame function once a frame, in one reused table. */
@@ -110,13 +118,21 @@ declare namespace cogs_native {
     /** Radians, clockwise on screen. */
     function node_set_rotation(node: NodeHandle, radians: number): void;
     function node_set_scale(node: NodeHandle, x: number, y: number): void;
+    /**
+     * Gives the node a box its drawable fills, its position being the box's top left; called with
+     * the node alone, takes the size away.
+     */
+    function node_set_size(node: NodeHandle, width?: number, height?: number): void;
     function node_set_visible(node: NodeHandle, visible: boolean): void;
     function node_set_opacity(node: NodeHandle, opacity: number): void;
     /** Layers order drawing within a root; ties go to tree order. */
     function node_set_layer(node: NodeHandle, layer: number): void;
-    /** A sprite's tint or a text's colour, straight alpha, each 0 to 1. */
+    /** A sprite's tint, a text's colour or a box's fill, straight alpha, each 0 to 1. */
     function node_set_tint(node: NodeHandle, r: number, g: number, b: number, a: number): void;
-    /** Draws a sprite at the node; texture 0 draws the tint alone. The pivot is the sprite's point at the node, 0 to 1. */
+    /**
+     * Draws a sprite at the node; texture 0 draws the tint alone. The pivot is the sprite's point at
+     * the node, 0 to 1. On a node with a size the sprite fills its box instead.
+     */
     function node_set_sprite(
         node: NodeHandle,
         texture: TextureHandle | NullHandle,
@@ -134,6 +150,8 @@ declare namespace cogs_native {
         horizontal: HorizontalAnchor,
         vertical: VerticalAnchor,
     ): void;
+    /** Fills the node's size with a rounded box in its tint, with a border of colour r, g, b, a inside the edge. */
+    function node_set_box(node: NodeHandle, cornerRadius: number, borderWidth: number, r: number, g: number, b: number, a: number): void;
     function node_clear_drawable(node: NodeHandle): void;
     /** False once the node is destroyed; never an error. */
     function node_alive(node: NodeHandle): boolean;
@@ -142,7 +160,22 @@ declare namespace cogs_native {
     function node_world_position(node: NodeHandle): LuaMultiReturn<[number, number]>;
     function node_rotation(node: NodeHandle): number;
     function node_scale(node: NodeHandle): LuaMultiReturn<[number, number]>;
+    /** Width and height, or undefined for both when the node has no size. */
+    function node_size(node: NodeHandle): LuaMultiReturn<[number | undefined, number | undefined]>;
     function node_opacity(node: NodeHandle): number;
+
+    // view: the window the trees draw in
+
+    /**
+     * width, height, pixelWidth, pixelHeight, displayScale, uiScale, safeLeft, safeTop, safeRight and
+     * safeBottom: the screen root's size and the safe insets are in dp.
+     */
+    function view_metrics(): LuaMultiReturn<[number, number, number, number, number, number, number, number, number, number]>;
+
+    // ui
+
+    /** The player's scale on top of the display's, held to 0.75 to 1.5. */
+    function ui_set_scale(scale: number): void;
 
     // tween: animations on real time
 

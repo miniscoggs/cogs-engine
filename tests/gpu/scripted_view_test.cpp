@@ -29,14 +29,14 @@ TEST_CASE("a sprite a script creates is drawn") {
     cogs::assets::Assets assets{vfs, loader};
     cogs::audio::Audio audio;
     cogs::game::GameRuntime runtime(assets, audio);
-    REQUIRE(runtime.load_file(std::string(COGS_TEST_SCRIPTED_APP_DIR) + "/scripted_app.lua"));
-    runtime.frame(0);
-
     // the fixture's 64 by 64 design fills the target; its 16 by 16 box is centred on 32, 32
     constexpr float size = cogs::test::target_size;
     cogs::view::DisplayMetrics metrics;
     metrics.pixel_size = {size, size};
     runtime.tree().set_metrics(metrics);
+    REQUIRE(runtime.load_file(std::string(COGS_TEST_SCRIPTED_APP_DIR) + "/scripted_app.lua"));
+    runtime.frame(0);
+
     cogs::render::Image image =
         cogs::test::draw_frame(renderer, [&](cogs::render::RenderPass &pass) {
             runtime.tree().render(pass, batch, assets);

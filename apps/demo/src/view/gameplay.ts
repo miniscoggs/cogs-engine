@@ -16,6 +16,7 @@ import {
     cogY,
     DESIGN_CENTRE,
     DESIGN_SIZE,
+    designFrame,
     INK,
     LANE_WIDTH,
     laneX,
@@ -161,6 +162,7 @@ const gameplay = defineScene(cogCatcherGame, {
     transition: { kind: "fade", duration: 0.6 },
     preload: ["pause"],
     enter: (ctx, state) => {
+        const screen = designFrame(ctx.screen);
         setCamera(DESIGN_CENTRE);
         createSprite(ctx.world, {
             texture: ctx.assets.background,
@@ -183,12 +185,12 @@ const gameplay = defineScene(cogCatcherGame, {
         });
 
         const font = ctx.assets.font;
-        const score = label(ctx, ctx.screen, { font, text: scoreText(state.score), position: { x: 36, y: 28 }, size: 44, color: INK, layer: HUD_LAYER });
-        createText(ctx.screen, { font, text: "Lives", size: 28, color: INK, position: { x: 36, y: 88 }, layer: HUD_LAYER });
+        const score = label(ctx, screen, { font, text: scoreText(state.score), position: { x: 36, y: 28 }, size: 44, color: INK, layer: HUD_LAYER });
+        createText(screen, { font, text: "Lives", size: 28, color: INK, position: { x: 36, y: 88 }, layer: HUD_LAYER });
         const lives: ViewNode[] = [];
         for (let index = 0; index < START_LIVES; index++) {
             lives.push(
-                createSprite(ctx.screen, {
+                createSprite(screen, {
                     texture: ctx.assets.cog,
                     size: { x: 30, y: 30 },
                     position: { x: 136 + index * 38, y: 104 },
@@ -197,7 +199,7 @@ const gameplay = defineScene(cogCatcherGame, {
             );
         }
         showLives(lives, state.lives);
-        createSprite(ctx.screen, {
+        createSprite(screen, {
             texture: ctx.assets.pause,
             size: { x: PAUSE_BUTTON.size, y: PAUSE_BUTTON.size },
             position: { x: PAUSE_BUTTON.x, y: PAUSE_BUTTON.y },
@@ -205,7 +207,7 @@ const gameplay = defineScene(cogCatcherGame, {
             layer: HUD_LAYER,
         });
 
-        const over = createNode(ctx.screen, { visible: state.phase === "over" });
+        const over = createNode(screen, { visible: state.phase === "over" });
         createSprite(over, {
             size: { x: DESIGN_SIZE.width, y: DESIGN_SIZE.height },
             position: DESIGN_CENTRE,

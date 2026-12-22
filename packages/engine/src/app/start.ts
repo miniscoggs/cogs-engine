@@ -8,6 +8,7 @@ import { playReplay } from "../game/replay";
 import type { Game, GameAction } from "../rules";
 import { SceneDirector } from "../scenes/director";
 import type { Scene } from "../scenes/scene";
+import type { ViewMetrics } from "../view";
 import { finishTweens } from "../view/tween";
 
 /** An input or window event, valid only during the call it is passed to. */
@@ -25,7 +26,8 @@ type AppInputEvent =
           worldX: number;
           worldY: number;
       }
-    | { type: "resize"; width: number; height: number }
+    /** The window's size, the display's or UI's scale, or the safe area changed: all of them, as they are now. */
+    | ({ type: "resize" } & ViewMetrics)
     | { type: "backgrounded" | "foregrounded" };
 
 /** What a frame brought, after its ticks ran. */
@@ -106,7 +108,6 @@ class AppGame<State, Action extends GameAction, Event, Observation, Player> {
                       controller: () => controller(this),
                       state: () => this.host.state,
                       dispatch: (action) => this.dispatch(action),
-                      designSize: config.designSize,
                       viewMemories,
                       instantFirstChange: viewMemories !== undefined,
                   });

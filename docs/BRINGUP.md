@@ -21,6 +21,7 @@ Code and configuration that was written on Windows but only runs on macOS or in 
 - `apps/demo` on a real touch device: the four tap checks pass in Chrome with touch input (see Resolved), but it was not recorded whether that was a phone or DevTools' device emulation. Repeat them on a phone if it was emulation.
 - `tools/tests/web_smoke.py`: plays the demo in headless Microsoft Edge on Windows (`msedge.exe` found in Program Files or on `PATH`, `taskkill` to stop it), and on other hosts `verify.py --full` skips it. Still to check: headless Edge on a CI runner gets an adapter (no CI job runs it yet).
 - `apps/demo/shell.html` and `-sEXPORTED_RUNTIME_METHODS=FS`: check that the exported `FS` does not grow the release `.js` noticeably (`tools/report_sizes.py`). A normal page load is in Resolved.
+- `engine/game` `ScriptedApp::update_metrics`: the display scale is `SDL_GetWindowDisplayScale`, and the safe area is `SDL_GetWindowSafeArea` in window points times `SDL_GetWindowPixelDensity`; only density 1 with no insets has run, the rest through `--display-scale` and `--safe-area`. On a Retina Mac and a high-DPI browser, check the exit report's `screen_width` and `screen_height` are the window's size in points, and on a notched phone or Mac fullscreen that the insets match the notch.
 
 ## Resolved
 

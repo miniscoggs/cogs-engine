@@ -7,7 +7,7 @@
 import type { AppFrame, AppInputEvent } from "../app/start";
 import { clonePlain } from "../game";
 import type { GameAction } from "../rules";
-import { createNode, createSprite } from "../view";
+import { createNode, createSprite, viewMetrics } from "../view";
 import type { ViewColor, ViewNode } from "../view";
 import { SceneContext } from "./context";
 import type { Scene, SceneAssetHandles, SceneAssetSpecs, SceneDefinition, SceneTransition } from "./scene";
@@ -22,8 +22,6 @@ interface SceneDirectorOptions<State, Action extends GameAction, Event> {
     state: (this: void) => State;
     /** Applies a player action, for ctx.dispatch. */
     dispatch: (this: void, action: Action) => boolean;
-    /** The screen root's size, for the fade cover and the loading bar. */
-    designSize: { width: number; height: number };
     /** Where the director's own lines go; the engine's log by default. */
     log?: (this: void, message: string) => void;
     /** View memories saved earlier (eg across a reload), by scene id. */
@@ -182,11 +180,18 @@ class SceneDirector<State, Action extends GameAction, Event> {
     }
 
     /**
-     * Hands an input event to the top scene, unless a transition is running.
+     * Hands an input event to the top scene, unless a transition is running. A resize also refits
+     * the fade cover and the loading bar.
      *
      * @param event - The event.
      */
     input(event: AppInputEvent): void {
+        if (event.type === "resize") {
+            if (this.transition?.kind === "fade") {
+                this.transition.cover.setSize({ x: event.width, y: event.height });
+            }
+            this.hideLoading(); // the next frame that still waits makes it again
+        }
         const top = this.stack[this.stack.length - 1];
         const hook = top?.definition.input;
         const ctx = top?.ctx;
@@ -455,14 +460,10 @@ class SceneDirector<State, Action extends GameAction, Event> {
         const transition: SceneTransition = (this.skipTransition ? undefined : deciding?.transition) ?? { kind: "none" };
         this.skipTransition = false;
         if (transition.kind === "fade") {
-            const { width, height } = this.options.designSize;
-            const cover = createSprite("screen", {
-                size: { x: width, y: height },
-                pivot: { x: 0, y: 0 },
-                tint: transition.color ?? BLACK,
-                opacity: 0,
-                layer: DIRECTOR_LAYER,
-            });
+            const { width, height } = viewMetrics();
+            const cover = createNode("screen", { opacity: 0, layer: DIRECTOR_LAYER });
+            cover.setSize({ x: width, y: height });
+            cover.setSprite({ tint: transition.color ?? BLACK });
             this.transition = { kind: "fade", half: transition.duration / 2, elapsed: 0, covering: true, cover, keep, incoming, key };
             return;
         }
@@ -807,7 +808,7 @@ class SceneDirector<State, Action extends GameAction, Event> {
 
     /** Creates the loading bar: a dark track with a light fill along the bottom of the screen. */
     private showLoading(): { node: ViewNode; fill: ViewNode } {
-        const { width, height } = this.options.designSize;
+        const { width, height } = viewMetrics();
         const barWidth = Math.floor(width / 3);
         const node = createNode("screen", {
             position: { x: Math.floor((width - barWidth) / 2), y: height - 48 },

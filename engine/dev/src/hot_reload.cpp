@@ -16,6 +16,7 @@ bool reload_game(std::unique_ptr<game::GameRuntime> &runtime, assets::Assets &as
     }
     runtime->share_assets(hold);
     auto fresh = std::make_unique<game::GameRuntime>(assets, audio, runtime->options());
+    fresh->tree().set_metrics(runtime->tree().metrics()); // the script may lay out as it loads
     fresh->carry_state(std::move(*saved));
     if (!fresh->load_file(bundle_path)) {
         SDL_Log("cogs-dev: hot reload: %s did not load; the old version keeps running",

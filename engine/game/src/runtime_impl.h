@@ -4,6 +4,7 @@
 
 #include "cogs/game/game_runtime.h"
 
+#include <array>
 #include <cstdint>
 #include <optional>
 #include <string>
@@ -46,9 +47,18 @@ struct QueuedEvent {
     input::ActionId action = input::no_action;
     std::uint32_t pointer_id = 0;
     bool touch = false;
-    view::Vec2 screen; // pointer in screen-root coordinates, or a resize's window pixels
+    view::Vec2 screen; // pointer in screen-root coordinates
     view::Vec2 world;  // pointer in world coordinates
 };
+
+// What a resize event and view_metrics carry, in the order view_metrics returns them.
+inline constexpr std::array<const char *, 10> metric_names = {
+    "width",   "height",   "pixelWidth", "pixelHeight", "displayScale",
+    "uiScale", "safeLeft", "safeTop",    "safeRight",   "safeBottom",
+};
+
+// The values metric_names name: the screen and safe insets are in dp.
+std::array<double, metric_names.size()> metric_values(const view::ViewTree &tree);
 
 struct RuntimeState {
     RuntimeState(assets::Assets &assets_in, audio::Audio &audio_in, const GameRuntimeOptions &options_in)
@@ -68,6 +78,7 @@ struct RuntimeState {
     std::vector<std::string> action_names; // by ActionId, from set_action_map()
     std::vector<bool> held_actions;        // by ActionId, from the last queue_input()
     std::vector<QueuedEvent> events;       // for the next frame()
+    view::DisplayMetrics announced_metrics; // what the script was last told, or loaded with
     bool backgrounded = false;
 
     int frame_ref = -2; // LUA_NOREF: the frame function startGame gave

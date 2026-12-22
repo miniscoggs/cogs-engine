@@ -1,8 +1,8 @@
 // The scripted app fixture: starts a game in the engine and exports functions the C++ tests call
 // to drive it and read what happened.
 
-import { createSprite, createText, assets, clock, startGame, wait } from "@cogs/engine";
-import type { AppInputEvent, ViewNode } from "@cogs/engine";
+import { assets, clock, createNode, createSprite, createText, setUiScale, startGame, viewMetrics, wait } from "@cogs/engine";
+import type { AppInputEvent, ViewMetrics, ViewNode } from "@cogs/engine";
 
 import { counterGame } from "./counter";
 import { moveDestroyedNode, useTextureAsNode } from "./misuse";
@@ -11,6 +11,33 @@ const eventLines: string[] = [];
 let framesSeen = 0;
 let throwNextFrame = false;
 let box: ViewNode | undefined;
+let startMetrics = "";
+let frame: ViewNode | undefined;
+
+const DESIGN_SIZE = { width: 64, height: 64 };
+
+/** Fits the design area to the window, centred, as the world's is. */
+function fitFrame(): void {
+    const { width, height } = viewMetrics();
+    const scale = Math.min(width / DESIGN_SIZE.width, height / DESIGN_SIZE.height);
+    if (frame !== undefined) {
+        frame.position = { x: (width - DESIGN_SIZE.width * scale) / 2, y: (height - DESIGN_SIZE.height * scale) / 2 };
+        frame.scale = { x: scale, y: scale };
+    }
+}
+
+/**
+ * Describes a window's measurements, rounded: dp of pixels, then the UI scale and safe insets.
+ *
+ * @param metrics - The measurements.
+ */
+function describeSizes(metrics: ViewMetrics): string {
+    const { width, height, pixelWidth, pixelHeight, displayScale, uiScale } = metrics;
+    const numbers = [width, height, pixelWidth, pixelHeight].map((length) => tostring(Math.round(length)));
+    const insets = [metrics.safeLeft, metrics.safeTop, metrics.safeRight, metrics.safeBottom].map((inset) => tostring(Math.round(inset)));
+    const scales = `${string.format("%.2f", displayScale)} ${string.format("%.2f", uiScale)}`;
+    return `${numbers[0] ?? ""}x${numbers[1] ?? ""} of ${numbers[2] ?? ""}x${numbers[3] ?? ""} at ${scales} safe ${insets.join(",")}`;
+}
 
 /**
  * Describes an input event as one line.
@@ -27,7 +54,7 @@ function describeEvent(event: AppInputEvent): string {
         case "pointerUp":
             return `${event.type} ${tostring(event.id)} ${tostring(Math.round(event.x))},${tostring(Math.round(event.y))}`;
         case "resize":
-            return `resize ${tostring(event.width)}x${tostring(event.height)}`;
+            return `resize ${describeSizes(event)}`;
         case "backgrounded":
         case "foregrounded":
             return event.type;
@@ -36,15 +63,21 @@ function describeEvent(event: AppInputEvent): string {
 
 const app = startGame({
     title: "Scripted fixture",
-    designSize: { width: 64, height: 64 },
+    designSize: DESIGN_SIZE,
     actions: { jump: ["Space", "mouse:right"], bump: ["B"] },
     game: counterGame,
     seed: 7,
     start: () => {
-        box = createSprite("screen", { size: { x: 16, y: 16 }, position: { x: 32, y: 32 }, tint: { r: 0, g: 1, b: 0, a: 1 } });
+        startMetrics = describeSizes(viewMetrics());
+        frame = createNode("screen");
+        fitFrame();
+        box = createSprite(frame, { size: { x: 16, y: 16 }, position: { x: 32, y: 32 }, tint: { r: 0, g: 1, b: 0, a: 1 } });
     },
     input: (running, event) => {
         eventLines.push(describeEvent(event));
+        if (event.type === "resize") {
+            fitFrame();
+        }
         if (event.type === "actionPressed" && event.action === "bump") {
             running.dispatch({ type: "bump" });
         }
@@ -91,8 +124,8 @@ function refuse(): boolean {
 /**
  * Moves the start box: a sprite of the given colour at x, y.
  *
- * @param x - Screen x.
- * @param y - Screen y.
+ * @param x - Design x.
+ * @param y - Design y.
  */
 function moveBox(x: number, y: number): void {
     if (box !== undefined) {
@@ -161,14 +194,49 @@ function makeLabel(): number {
     return createText("screen", { font, text: "hi", size: 8 }).handle;
 }
 
+/** Returns the window's measurements as start() read them. */
+function metricsAtStart(): string {
+    return startMetrics;
+}
+
+/**
+ * Sets the UI scale and returns the measurements that gives.
+ *
+ * @param scale - The scale asked for.
+ */
+function changeUiScale(scale: number): string {
+    setUiScale(scale);
+    return describeSizes(viewMetrics());
+}
+
+/** Gives a node a box, takes its size away and gives it another; returns the sizes it reported. */
+function dressNode(): string {
+    const node = createNode("screen");
+    const describeSize = (): string => {
+        const size = node.size;
+        return size === undefined ? "none" : `${tostring(Math.round(size.x))}x${tostring(Math.round(size.y))}`;
+    };
+    const sizes = [describeSize()];
+    node.setSize({ x: 40, y: 20 });
+    sizes.push(describeSize());
+    node.setBox({ fill: { r: 1, g: 0, b: 0, a: 1 }, cornerRadius: 4, borderWidth: 2, borderColor: { r: 0, g: 0, b: 1, a: 1 } });
+    node.setSize(undefined);
+    sizes.push(describeSize());
+    node.setSize({ x: 30, y: 10 });
+    return sizes.join(" ");
+}
+
 export {
     boxOpacity,
+    changeUiScale,
     destroyTree,
+    dressNode,
     failNextFrame,
     frames,
     loadAndRelease,
     makeLabel,
     makeTree,
+    metricsAtStart,
     moveBox,
     moveDestroyedNode,
     refuse,

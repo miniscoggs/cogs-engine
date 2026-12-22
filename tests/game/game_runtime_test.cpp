@@ -143,7 +143,7 @@ TEST_CASE("startGame configures the app and binds its actions by name") {
     CHECK(map.find("jump") != cogs::input::no_action);
     CHECK(map.find("bump") != cogs::input::no_action);
     CHECK(map.find("confirm") != cogs::input::no_action); // the engine's defaults stay
-    CHECK(fixture.runtime.node_count() == 1);             // the box start() made
+    CHECK(fixture.runtime.node_count() == 2);             // the frame and box start() made
 }
 
 TEST_CASE("a bundle that does not call startGame does not start") {
@@ -172,20 +172,76 @@ TEST_CASE("the frame batch carries ticks and input events in arrival order") {
     metrics.display_scale = 2.0f;
     fixture.runtime.tree().set_metrics(metrics);
     fixture.runtime.queue_input(frame);
-    fixture.runtime.queue_resize({200.0f, 100.0f});
     cogs::game::FrameReport report = fixture.runtime.frame(tick_ns * 3);
     CHECK(report.called);
     CHECK(report.ticks == 3);
     CHECK(fixture.integer("ticks") == 3);
     CHECK(fixture.integer("frames") == 1);
     // the bump action's events come back through dispatch, between its press and release
-    CHECK(fixture.events() == "actionPressed bump\n"
+    CHECK(fixture.events() == "resize 64x64 of 128x128 at 2.00 1.00 safe 0,0,0,0\n"
+                              "actionPressed bump\n"
                               "game bumped 1\n"
                               "pointerDown 0 32,16\n"
                               "actionPressed pointer_press\n"
-                              "actionReleased bump\n"
-                              "resize 200x100");
+                              "actionReleased bump");
     CHECK(fixture.events().empty()); // each event is handed over once
+}
+
+TEST_CASE("a script reads the metrics set before it loads, and hears of each change once") {
+    cogs::assets::Vfs vfs;
+    CpuTextureLoader loader;
+    cogs::assets::Assets assets{vfs, loader, {0}};
+    cogs::audio::Audio audio;
+    GameRuntime runtime(assets, audio);
+    auto call = [&](std::string_view function, std::vector<ScriptValue> arguments = {}) {
+        ScriptResult result = runtime.script().call(function, arguments);
+        REQUIRE(result.ok());
+        return std::get<std::string>(result.value);
+    };
+    cogs::view::DisplayMetrics metrics;
+    metrics.pixel_size = {1600.0f, 900.0f};
+    metrics.display_scale = 2.0f;
+    metrics.safe_insets = {0.0f, 88.0f, 8.0f, 40.0f};
+    runtime.tree().set_metrics(metrics);
+    REQUIRE(runtime.load_file(bundle_path));
+    CHECK(call("metricsAtStart") == "800x450 of 1600x900 at 2.00 1.00 safe 0,44,4,20");
+    runtime.frame(0);
+    CHECK(call("takeEvents").empty());
+
+    metrics.safe_insets.top = 0.0f;
+    runtime.tree().set_metrics(metrics);
+    runtime.frame(0);
+    CHECK(call("takeEvents") == "resize 800x450 of 1600x900 at 2.00 1.00 safe 0,0,4,20");
+    metrics.display_scale = 1.0f;
+    runtime.tree().set_metrics(metrics);
+    runtime.frame(0);
+    CHECK(call("takeEvents") == "resize 1600x900 of 1600x900 at 1.00 1.00 safe 0,0,8,40");
+    runtime.tree().set_metrics(metrics);
+    runtime.frame(0);
+    CHECK(call("takeEvents").empty());
+
+    // the UI scale is held to its range, readable at once, and announced on the next frame
+    CHECK(call("changeUiScale", {1.25}) == "1280x720 of 1600x900 at 1.00 1.25 safe 0,0,6,32");
+    runtime.frame(0);
+    CHECK(call("takeEvents") == "resize 1280x720 of 1600x900 at 1.00 1.25 safe 0,0,6,32");
+    CHECK(contains(call("changeUiScale", {9.0}), "at 1.00 1.50"));
+    CHECK(contains(call("changeUiScale", {0.1}), "at 1.00 0.75"));
+}
+
+TEST_CASE("a script sizes a node and draws a box in it") {
+    Fixture fixture;
+    CHECK(std::get<std::string>(fixture.call("dressNode")) == "none 40x20 none");
+    cogs::render::SpriteVector sprites{
+        cogs::StdAllocator<cogs::render::Sprite>(cogs::MemCategory::scenes)};
+    fixture.runtime.tree().collect(cogs::view::ViewRoot::Screen, fixture.assets, sprites);
+    REQUIRE(sprites.size() == 2); // the box start() made, then this one
+    const cogs::render::Sprite &box = sprites[1];
+    CHECK(box.shading == cogs::render::SpriteShading::Box);
+    CHECK(box.size == cogs::render::Vec2{30.0f, 10.0f});
+    CHECK(box.corner_radius == 4.0f);
+    CHECK(box.border_width == 2.0f);
+    CHECK(box.color.r == 1.0);
+    CHECK(box.border_color.b == 1.0);
 }
 
 TEST_CASE("pausing the clock stops ticks, and backgrounding pauses it from C++") {

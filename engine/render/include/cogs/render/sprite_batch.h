@@ -17,6 +17,8 @@ namespace cogs::render {
 struct Vec2 {
     float x = 0.0f;
     float y = 0.0f;
+
+    bool operator==(const Vec2 &) const = default;
 };
 
 using Matrix4 = std::array<float, 16>; // column-major, as WGSL's mat4x4f expects

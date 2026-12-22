@@ -32,14 +32,18 @@ export type {
     TweenHandle,
     VoiceHandle,
 } from "./app";
-export { createNode, createSprite, createText, setCamera, ViewNode, ViewTween, wait } from "./view";
+export { createNode, createSprite, createText, setCamera, setUiScale, viewMetrics, ViewNode, ViewTween, wait } from "./view";
 export type {
+    ViewBoxStyle,
     ViewColor,
     ViewEasing,
+    ViewMetrics,
     ViewNodeOptions,
     ViewParent,
     ViewSpriteOptions,
+    ViewSpriteStyle,
     ViewTextOptions,
+    ViewTextStyle,
     ViewTweenOptions,
     ViewTweenTarget,
     ViewVec2,

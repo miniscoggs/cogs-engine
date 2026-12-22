@@ -13,6 +13,19 @@ interface FakeNode {
     layer: number;
     scale: [number, number];
     position: [number, number];
+    size?: [number, number];
+    /** What node_set_text last gave it. */
+    text?: string;
+}
+
+/** What the fake window reports, in pixels; view_metrics works out the dp. */
+interface FakeMetrics {
+    pixelWidth: number;
+    pixelHeight: number;
+    displayScale: number;
+    uiScale: number;
+    /** Left, top, right and bottom. */
+    safeInsets: [number, number, number, number];
 }
 
 type FakeAssetState = "loading" | "ready" | "failed";
@@ -39,6 +52,8 @@ interface FakeNatives {
     readonly paused: Set<string>;
     /** Each scene stack reported through debug_scene_stack, in order. */
     readonly stacks: string[][];
+    /** The window: 1280x720 at scale 1 at first; change it, then send a resize event. */
+    readonly metrics: FakeMetrics;
     /** How many full collections were asked for. */
     collections: number;
     /** Puts back what was in cogs_native before. */
@@ -155,11 +170,21 @@ function installFakeNatives(): FakeNatives {
         node_set_tint: (handle: number) => {
             live(handle);
         },
+        node_set_size: (handle: number, width?: number, height?: number) => {
+            live(handle).size = width === undefined || height === undefined ? undefined : [width, height];
+        },
+        node_size: (handle: number) => {
+            const size = live(handle).size;
+            return $multi(size?.[0], size?.[1]);
+        },
+        node_set_box: (handle: number) => {
+            live(handle);
+        },
         node_set_sprite: (handle: number) => {
             live(handle);
         },
-        node_set_text: (handle: number) => {
-            live(handle);
+        node_set_text: (handle: number, _font: number, _size: number, text: string) => {
+            live(handle).text = text;
         },
         node_clear_drawable: (handle: number) => {
             live(handle);
@@ -172,6 +197,26 @@ function installFakeNatives(): FakeNatives {
         },
         node_scale: (handle: number) => $multi(...live(handle).scale),
         node_opacity: (handle: number) => live(handle).opacity,
+        view_metrics: () => {
+            const { pixelWidth, pixelHeight, displayScale, uiScale, safeInsets } = fake.metrics;
+            const [left, top, right, bottom] = safeInsets;
+            const scale = displayScale * uiScale;
+            return $multi(
+                pixelWidth / scale,
+                pixelHeight / scale,
+                pixelWidth,
+                pixelHeight,
+                displayScale,
+                uiScale,
+                left / scale,
+                top / scale,
+                right / scale,
+                bottom / scale,
+            );
+        },
+        ui_set_scale: (scale: number) => {
+            fake.metrics.uiScale = Math.max(0.75, Math.min(1.5, scale));
+        },
         tween_to: (handle: number) => {
             live(handle);
             const tween = nextHandle++;
@@ -263,6 +308,7 @@ function installFakeNatives(): FakeNatives {
         },
         paused: new Set<string>(),
         stacks: [],
+        metrics: { pixelWidth: 1280, pixelHeight: 720, displayScale: 1, uiScale: 1, safeInsets: [0, 0, 0, 0] },
         collections: 0,
         restore: () => {
             for (const [name, fn] of saved) {
@@ -274,4 +320,4 @@ function installFakeNatives(): FakeNatives {
 }
 
 export { installFakeNatives };
-export type { FakeAssetState, FakeNatives };
+export type { FakeAssetState, FakeMetrics, FakeNatives };

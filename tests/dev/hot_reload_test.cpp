@@ -168,6 +168,9 @@ TEST_CASE("a hot reload keeps the game's state and rebuilds the view from the ne
     CHECK(fixture.integer("visits") == 1);
     CHECK(fixture.runtime->node_count() == 5); // the scene's world and screen nodes, 3 sprites
     std::size_t loaded = fixture.assets.loaded_count();
+    cogs::view::DisplayMetrics metrics;
+    metrics.ui_scale = 1.25f;
+    fixture.runtime->tree().set_metrics(metrics);
 
     fixture.install("v2");
     GameRuntime *old_runtime = fixture.runtime.get();
@@ -184,6 +187,7 @@ TEST_CASE("a hot reload keeps the game's state and rebuilds the view from the ne
     CHECK(fixture.runtime->clock().paused_for(cogs::PauseReason::Tactical));
     CHECK(fixture.runtime->clock().play_time_ns() == play_time);
     CHECK(fixture.runtime->setup().title == "Reload fixture v2");
+    CHECK(fixture.runtime->tree().metrics() == metrics); // the player's UI scale among them
 
     fixture.run_frame(); // the next update releases the assets held across the swap
     CHECK(fixture.reload->update(fixture.runtime, fixture.now_ns) == ReloadResult::Unchanged);

@@ -49,6 +49,8 @@ struct EdgeInsets {
     float top = 0.0f;
     float right = 0.0f;
     float bottom = 0.0f;
+
+    bool operator==(const EdgeInsets &) const = default;
 };
 
 // The window a tree draws in. The screen root is measured in dp, each covering
@@ -58,6 +60,8 @@ struct DisplayMetrics {
     float display_scale = 1.0f; // the system's, eg 1.5
     float ui_scale = 1.0f;      // the player's setting
     EdgeInsets safe_insets;     // pixels from each edge that a notch or system bar may cover
+
+    bool operator==(const DisplayMetrics &) const = default;
 };
 
 // On a node with a size the sprite fills the node's box, and `size` and `pivot` go unused.

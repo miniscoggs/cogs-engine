@@ -23,27 +23,50 @@ interface ViewNodeOptions {
     layer?: number;
 }
 
-interface ViewSpriteOptions extends ViewNodeOptions {
+/** A sprite to draw at a node. A node with a size of its own is filled by it, ignoring size and pivot. */
+interface ViewSpriteStyle {
     /** The texture; absent draws the tint alone. */
     texture?: cogs_native.TextureHandle;
-    size: ViewVec2;
-    /** Default white. */
+    /** Needed unless the node has a size. */
+    size?: ViewVec2;
+    /** Default the node's current tint, white at first. */
     tint?: ViewColor;
     /** The sprite's point at the node, 0 to 1 on each axis. Default the centre. */
     pivot?: ViewVec2;
 }
 
-interface ViewTextOptions extends ViewNodeOptions {
+interface ViewSpriteOptions extends ViewNodeOptions, ViewSpriteStyle {
+    size: ViewVec2;
+}
+
+/** Text to draw at a node, or inside its box when it has a size. */
+interface ViewTextStyle {
     font: cogs_native.FontHandle;
     text: string;
     /** The em size. Default 16. */
     size?: number;
-    /** Default white. */
+    /** Default the node's current tint, white at first. */
     color?: ViewColor;
     /** Which edges of the text's box sit at the node. Default the top left. */
     horizontal?: cogs_native.HorizontalAnchor;
     vertical?: cogs_native.VerticalAnchor;
 }
+
+interface ViewTextOptions extends ViewNodeOptions, ViewTextStyle {}
+
+/** A rounded rectangle filling a node's size. */
+interface ViewBoxStyle {
+    /** Default the node's current tint, white at first. */
+    fill?: ViewColor;
+    /** Default 0. */
+    cornerRadius?: number;
+    /** Drawn inside the edge. Default 0. */
+    borderWidth?: number;
+    /** Default black. */
+    borderColor?: ViewColor;
+}
+
+const BLACK: ViewColor = { r: 0, g: 0, b: 0, a: 1 };
 
 /** A node in the engine's view tree, by handle. Using it once destroyed is an error. */
 class ViewNode {
@@ -89,6 +112,12 @@ class ViewNode {
         cogs_native.node_set_scale(this.handle, value.x, value.y);
     }
 
+    /** The node's box, or undefined when it has none. */
+    get size(): ViewVec2 | undefined {
+        const [x, y] = cogs_native.node_size(this.handle);
+        return x === undefined || y === undefined ? undefined : { x, y };
+    }
+
     /** The node's own, multiplied down the tree when drawn. */
     get opacity(): number {
         return cogs_native.node_opacity(this.handle);
@@ -100,6 +129,16 @@ class ViewNode {
     /** False until destroyed, then true; never an error. */
     get destroyed(): boolean {
         return !cogs_native.node_alive(this.handle);
+    }
+
+    /**
+     * Gives the node a box: its position becomes the box's top left, its drawable fills the box, and
+     * it rotates and scales about the box's centre.
+     *
+     * @param size - The box's size; undefined takes it away.
+     */
+    setSize(size: ViewVec2 | undefined): void {
+        cogs_native.node_set_size(this.handle, size?.x, size?.y);
     }
 
     /**
@@ -121,12 +160,68 @@ class ViewNode {
     }
 
     /**
-     * Sets a sprite's tint or a text's colour.
+     * Sets a sprite's tint, a text's colour or a box's fill.
      *
      * @param color - Straight alpha, each channel 0 to 1.
      */
     setTint(color: ViewColor): void {
         cogs_native.node_set_tint(this.handle, color.r, color.g, color.b, color.a);
+    }
+
+    /**
+     * Draws a sprite at the node, in place of what it drew.
+     *
+     * @param style - The sprite.
+     */
+    setSprite(style: ViewSpriteStyle): void {
+        if (style.tint !== undefined) {
+            this.setTint(style.tint);
+        }
+        const size = style.size ?? { x: 0, y: 0 };
+        const pivot = style.pivot ?? { x: 0.5, y: 0.5 };
+        cogs_native.node_set_sprite(this.handle, style.texture ?? 0, size.x, size.y, pivot.x, pivot.y);
+    }
+
+    /**
+     * Draws text at the node, in place of what it drew, eg the same style with other words.
+     *
+     * @param style - The text and how it looks; what is left out takes its default.
+     */
+    setText(style: ViewTextStyle): void {
+        if (style.color !== undefined) {
+            this.setTint(style.color);
+        }
+        cogs_native.node_set_text(
+            this.handle,
+            style.font,
+            style.size ?? 16,
+            style.text,
+            style.horizontal ?? "left",
+            style.vertical ?? "top",
+        );
+    }
+
+    /**
+     * Fills the node's size with a rounded, bordered rectangle, in place of what it drew. A node
+     * without a size draws none.
+     *
+     * @param style - The box.
+     *
+     * @example
+     * ```ts
+     * import { createNode } from "@cogs/engine";
+     *
+     * const panel = createNode("screen", { position: { x: 16, y: 16 } });
+     * panel.setSize({ x: 240, y: 80 });
+     * panel.setBox({ fill: { r: 0.1, g: 0.1, b: 0.15, a: 1 }, cornerRadius: 12 });
+     * ```
+     */
+    setBox(style: ViewBoxStyle): void {
+        if (style.fill !== undefined) {
+            this.setTint(style.fill);
+        }
+        const border = style.borderColor ?? BLACK;
+        cogs_native.node_set_box(this.handle, style.cornerRadius ?? 0, style.borderWidth ?? 0, border.r, border.g, border.b, border.a);
     }
 
     /**
@@ -236,11 +331,7 @@ function createNode(parent: ViewParent, options: ViewNodeOptions = {}): ViewNode
  */
 function createSprite(parent: ViewParent, options: ViewSpriteOptions): ViewNode {
     const node = createNode(parent, options);
-    if (options.tint !== undefined) {
-        node.setTint(options.tint);
-    }
-    const pivot = options.pivot ?? { x: 0.5, y: 0.5 };
-    cogs_native.node_set_sprite(node.handle, options.texture ?? 0, options.size.x, options.size.y, pivot.x, pivot.y);
+    node.setSprite(options);
     return node;
 }
 
@@ -261,17 +352,7 @@ function createSprite(parent: ViewParent, options: ViewSpriteOptions): ViewNode 
  */
 function createText(parent: ViewParent, options: ViewTextOptions): ViewNode {
     const node = createNode(parent, options);
-    if (options.color !== undefined) {
-        node.setTint(options.color);
-    }
-    cogs_native.node_set_text(
-        node.handle,
-        options.font,
-        options.size ?? 16,
-        options.text,
-        options.horizontal ?? "left",
-        options.vertical ?? "top",
-    );
+    node.setText(options);
     return node;
 }
 
@@ -287,4 +368,13 @@ function setCamera(position: ViewVec2, zoom = 1): void {
 }
 
 export { createNode, createSprite, createText, setCamera, ViewNode };
-export type { ViewNodeOptions, ViewParent, ViewSpriteOptions, ViewTextOptions, ViewVec2 };
+export type {
+    ViewBoxStyle,
+    ViewNodeOptions,
+    ViewParent,
+    ViewSpriteOptions,
+    ViewSpriteStyle,
+    ViewTextOptions,
+    ViewTextStyle,
+    ViewVec2,
+};

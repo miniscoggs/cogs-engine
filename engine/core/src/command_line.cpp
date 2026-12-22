@@ -1,5 +1,7 @@
 #include "cogs/core/app.h"
 
+#include <SDL3/SDL_stdinc.h>
+
 #include <charconv>
 #include <string_view>
 
@@ -24,6 +26,40 @@ bool take_value(int argc, const char *const *argv, int &index, std::string &valu
     }
     value = next;
     ++index;
+    return true;
+}
+
+// all of `text` as a whole number above 0
+bool parse_length(std::string_view text, int &length) {
+    const char *end = text.data() + text.size();
+    auto [parsed_to, error] = std::from_chars(text.data(), end, length);
+    return error == std::errc() && parsed_to == end && length > 0;
+}
+
+bool parse_size(std::string_view text, int &width, int &height) {
+    std::size_t separator = text.find('x');
+    return separator != std::string_view::npos && parse_length(text.substr(0, separator), width) &&
+           parse_length(text.substr(separator + 1), height);
+}
+
+// all of `text` as a finite number, 0 or above
+bool parse_number(const std::string &text, float &number) {
+    char *end = nullptr; // Apple Clang 14 has no from_chars for a float
+    number = static_cast<float>(SDL_strtod(text.c_str(), &end));
+    return !text.empty() && *end == '\0' && number >= 0.0f && SDL_isinff(number) == 0;
+}
+
+bool parse_insets(const std::string &text, std::array<float, 4> &insets) {
+    std::size_t start = 0;
+    for (std::size_t index = 0; index < insets.size(); ++index) {
+        bool last = index + 1 == insets.size();
+        std::size_t end = last ? text.size() : text.find(',', start);
+        if (end == std::string::npos ||
+            !parse_number(text.substr(start, end - start), insets[index])) {
+            return false;
+        }
+        start = end + 1;
+    }
     return true;
 }
 
@@ -56,6 +92,36 @@ CommandLine parse_command_line(int argc, const char *const *argv) {
             }
         } else if (argument == "--simulate") {
             if (!take_value(argc, argv, index, command_line.simulate_path, command_line)) {
+                break;
+            }
+        } else if (argument == "--size") {
+            std::string size;
+            if (!take_value(argc, argv, index, size, command_line)) {
+                break;
+            }
+            if (!parse_size(size, command_line.width, command_line.height)) {
+                command_line.error = "--size needs a size like 1280x720, got '" + size + "'";
+                break;
+            }
+        } else if (argument == "--display-scale") {
+            std::string scale;
+            if (!take_value(argc, argv, index, scale, command_line)) {
+                break;
+            }
+            if (!parse_number(scale, command_line.display_scale) ||
+                command_line.display_scale == 0.0f) {
+                command_line.error = "--display-scale needs a number above 0, got '" + scale + "'";
+                break;
+            }
+        } else if (argument == "--safe-area") {
+            std::string insets;
+            if (!take_value(argc, argv, index, insets, command_line)) {
+                break;
+            }
+            if (!parse_insets(insets, command_line.safe_area.emplace())) {
+                command_line.error =
+                    "--safe-area needs insets like 0,44,0,20 (left, top, right, bottom), got '" +
+                    insets + "'";
                 break;
             }
         } else if (argument == "--frames") {

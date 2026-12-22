@@ -4,7 +4,7 @@ import { log, startGame } from "@cogs/engine";
 
 import { DEMO_ACTIONS, screens, startScreens } from "./control";
 import { cogCatcherGame } from "./rules/cog_catcher";
-import { DESIGN_SIZE } from "./view/layout";
+import { DESIGN_SIZE, fitDesignFrames } from "./view/layout";
 import { gameplay, pause, sceneStack, splash } from "./view";
 
 startGame({
@@ -14,6 +14,12 @@ startGame({
     game: cogCatcherGame,
     scenes: [splash, gameplay, pause],
     start: (app) => startScreens(app.host.ticks > 0),
+    // here rather than in the scenes, as one under the pause menu sees no input
+    input: (_app, event) => {
+        if (event.type === "resize") {
+            fitDesignFrames();
+        }
+    },
     // a scripted run's output shows the rounds it played
     gameEvent: (_app, stamped) => {
         if (stamped.event.type === "gameOver") {

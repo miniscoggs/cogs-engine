@@ -5,7 +5,7 @@ import { createSprite, createText, defineScene } from "@cogs/engine";
 
 import { leaveSplash, splashInput } from "../control";
 import { cogCatcherGame } from "../rules/cog_catcher";
-import { BRASS, DESIGN_CENTRE, DESIGN_SIZE, INK } from "./layout";
+import { BRASS, DESIGN_CENTRE, DESIGN_SIZE, designFrame, INK } from "./layout";
 
 const TITLE_FADE_SECONDS = 0.4;
 const HOLD_SECONDS = 1.5;
@@ -21,18 +21,19 @@ const splash = defineScene(cogCatcherGame, {
     overlay: true,
     preload: ["gameplay"],
     enter: (ctx) => {
-        createSprite(ctx.screen, {
+        const screen = designFrame(ctx.screen);
+        createSprite(screen, {
             texture: ctx.assets.background,
             size: { x: DESIGN_SIZE.width, y: DESIGN_SIZE.height },
             position: DESIGN_CENTRE,
         });
-        const cog = createSprite(ctx.screen, {
+        const cog = createSprite(screen, {
             texture: ctx.assets.cog,
             size: { x: 160, y: 160 },
             position: { x: DESIGN_CENTRE.x, y: 230 },
             layer: 1,
         });
-        const title = createText(ctx.screen, {
+        const title = createText(screen, {
             font: ctx.assets.font,
             text: "Cog Catcher",
             size: 96,
@@ -43,7 +44,7 @@ const splash = defineScene(cogCatcherGame, {
             opacity: 0,
             layer: 2,
         });
-        const prompt = createText(ctx.screen, {
+        const prompt = createText(screen, {
             font: ctx.assets.font,
             text: "Press Space or tap to start",
             size: 32,

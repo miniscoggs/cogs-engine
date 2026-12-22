@@ -102,9 +102,9 @@ class GameRuntime {
     void set_action_map(const input::ActionMap &map);
 
     // Queues the frame's input events, in arrival order, with pointers in both roots'
-    // coordinates by the tree's metrics.
+    // coordinates by the tree's metrics. Set those first (tree().set_metrics(), also before
+    // load()): when they changed since the last call or frame, a resize event is queued.
     void queue_input(const input::InputFrame &frame);
-    void queue_resize(view::Vec2 window);
     // Holds or lifts the clock's Background pause reason, queueing the event when it changes.
     void set_backgrounded(bool backgrounded);
 

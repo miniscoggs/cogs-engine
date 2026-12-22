@@ -5,7 +5,7 @@ import { createSprite, createText, defineScene } from "@cogs/engine";
 
 import { pauseInput } from "../control";
 import { cogCatcherGame } from "../rules/cog_catcher";
-import { BRASS, DESIGN_CENTRE, DESIGN_SIZE, INK, SHADE } from "./layout";
+import { BRASS, DESIGN_CENTRE, DESIGN_SIZE, designFrame, INK, SHADE } from "./layout";
 
 const PAUSE_LAYER = 100; // over the gameplay HUD
 const SPIN_SECONDS = 2; // per turn
@@ -19,26 +19,27 @@ const pause = defineScene(cogCatcherGame, {
     overlay: true,
     transition: { kind: "crossfade", duration: 0.15 },
     enter: (ctx) => {
-        createSprite(ctx.screen, {
+        const screen = designFrame(ctx.screen);
+        createSprite(screen, {
             size: { x: DESIGN_SIZE.width, y: DESIGN_SIZE.height },
             position: DESIGN_CENTRE,
             tint: { ...SHADE, a: 0.55 },
             layer: PAUSE_LAYER,
         });
-        createSprite(ctx.screen, {
+        createSprite(screen, {
             size: { x: 560, y: 260 },
             position: DESIGN_CENTRE,
             tint: { r: 0.13, g: 0.15, b: 0.22, a: 0.95 },
             layer: PAUSE_LAYER + 1,
         });
-        const cog = createSprite(ctx.screen, {
+        const cog = createSprite(screen, {
             texture: ctx.assets.cog,
             size: { x: 72, y: 72 },
             position: { x: DESIGN_CENTRE.x - 150, y: DESIGN_CENTRE.y - 34 },
             layer: PAUSE_LAYER + 2,
         });
         const centred = { horizontal: "centre", vertical: "middle", layer: PAUSE_LAYER + 2 } as const;
-        createText(ctx.screen, {
+        createText(screen, {
             ...centred,
             font: ctx.assets.font,
             text: "Paused",
@@ -46,7 +47,7 @@ const pause = defineScene(cogCatcherGame, {
             color: BRASS,
             position: { x: DESIGN_CENTRE.x + 40, y: DESIGN_CENTRE.y - 34 },
         });
-        createText(ctx.screen, {
+        createText(screen, {
             ...centred,
             font: ctx.assets.font,
             text: "Press P, Esc or Space, or tap, to resume",

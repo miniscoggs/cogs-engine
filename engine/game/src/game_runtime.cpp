@@ -91,10 +91,13 @@ void fill_event(lua_State *state, const RuntimeState &impl, const QueuedEvent &e
         set_number(state, "worldX", event.world.x);
         set_number(state, "worldY", event.world.y);
         break;
-    case EventType::Resize:
-        set_integer(state, "width", static_cast<lua_Integer>(event.screen.x));
-        set_integer(state, "height", static_cast<lua_Integer>(event.screen.y));
+    case EventType::Resize: {
+        const auto values = metric_values(impl.tree);
+        for (std::size_t index = 0; index < values.size(); ++index) {
+            set_number(state, metric_names[index], values[index]);
+        }
         break;
+    }
     case EventType::Backgrounded:
     case EventType::Foregrounded:
         break;
@@ -164,7 +167,33 @@ int save_entry(lua_State *state) {
     return 0;
 }
 
+void queue_metrics_change(RuntimeState &impl) {
+    if (impl.tree.metrics() == impl.announced_metrics) {
+        return;
+    }
+    impl.announced_metrics = impl.tree.metrics();
+    QueuedEvent event;
+    event.type = EventType::Resize;
+    impl.events.push_back(event);
+}
+
 } // namespace
+
+std::array<double, metric_names.size()> metric_values(const view::ViewTree &tree) {
+    const view::DisplayMetrics &metrics = tree.metrics();
+    const view::Vec2 screen = tree.screen_size();
+    const double scale = tree.pixels_per_dp();
+    return {screen.x,
+            screen.y,
+            metrics.pixel_size.x,
+            metrics.pixel_size.y,
+            metrics.display_scale,
+            metrics.ui_scale,
+            metrics.safe_insets.left / scale,
+            metrics.safe_insets.top / scale,
+            metrics.safe_insets.right / scale,
+            metrics.safe_insets.bottom / scale};
+}
 
 GameRuntime::GameRuntime(assets::Assets &assets, audio::Audio &audio,
                          const GameRuntimeOptions &options)
@@ -194,6 +223,7 @@ GameRuntime::~GameRuntime() {
 bool GameRuntime::load(std::string_view source, std::string_view chunk_name,
                        std::optional<script::SourceMap> map) {
     impl_->script.set_source_map(std::move(map));
+    impl_->announced_metrics = impl_->tree.metrics(); // startGame can read them
     impl_->loading = true;
     bool loaded = impl_->script.load(source, chunk_name).ok();
     impl_->loading = false;
@@ -283,6 +313,7 @@ void GameRuntime::set_action_map(const input::ActionMap &map) {
 }
 
 void GameRuntime::queue_input(const input::InputFrame &frame) {
+    queue_metrics_change(*impl_);
     for (std::size_t id = 0; id < impl_->held_actions.size(); ++id) {
         impl_->held_actions[id] = frame.held(static_cast<input::ActionId>(id));
     }
@@ -311,13 +342,6 @@ void GameRuntime::queue_input(const input::InputFrame &frame) {
     }
 }
 
-void GameRuntime::queue_resize(view::Vec2 window) {
-    QueuedEvent event;
-    event.type = EventType::Resize;
-    event.screen = window;
-    impl_->events.push_back(event);
-}
-
 void GameRuntime::set_backgrounded(bool backgrounded) {
     if (backgrounded == impl_->backgrounded) {
         return;
@@ -335,6 +359,7 @@ void GameRuntime::set_backgrounded(bool backgrounded) {
 
 FrameReport GameRuntime::frame(std::uint64_t real_delta_ns) {
     RuntimeState &impl = *impl_;
+    queue_metrics_change(impl);
     StepResult step = impl.clock.advance(real_delta_ns);
     bool real_time = impl.setup.tick_rate > 0;
     FrameReport report;

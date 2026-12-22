@@ -4,7 +4,7 @@
 import type { AppInputEvent } from "@cogs/engine";
 
 import type { CogCatcherAction, CogCatcherState } from "../rules/cog_catcher";
-import { laneAt, onPauseButton } from "../view/layout";
+import { designPoint, laneAt, onPauseButton } from "../view/layout";
 import { leaveSplash, setMenuOpen } from "./screens";
 
 /** The actions and keys the demo binds, beside the engine's confirm and pointer actions. */
@@ -46,7 +46,7 @@ function splashInput(event: AppInputEvent): void {
  * @param dispatch - Applies an action to the rules.
  */
 function gameplayInput(state: CogCatcherState, event: AppInputEvent, dispatch: Dispatch): void {
-    if (pressed(event, "pause") || (event.type === "pointerDown" && onPauseButton(event.x, event.y))) {
+    if (pressed(event, "pause") || (event.type === "pointerDown" && onPauseButton(designPoint(event.x, event.y)))) {
         setMenuOpen(true);
     } else if (state.phase === "over") {
         // a tap is also a confirm on touch screens; the second restart is refused
@@ -58,7 +58,7 @@ function gameplayInput(state: CogCatcherState, event: AppInputEvent, dispatch: D
     } else if (pressed(event, "right")) {
         dispatch({ type: "move", lanes: 1 });
     } else if (event.type === "pointerDown") {
-        dispatch({ type: "moveTo", lane: laneAt(event.x) });
+        dispatch({ type: "moveTo", lane: laneAt(designPoint(event.x, event.y).x) });
     }
 }
 

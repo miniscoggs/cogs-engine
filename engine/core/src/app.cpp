@@ -117,6 +117,10 @@ SDL_AppResult AppHost::init(void **appstate, AppFactory make_app, int argc, char
         SDL_Log("cogs: ignoring unknown argument '%s'", argument.c_str());
     }
     App &hosted_app = *state->app;
+    if (command_line.width > 0) {
+        hosted_app.config_.width = command_line.width;
+        hosted_app.config_.height = command_line.height;
+    }
     hosted_app.config_.command_line = std::move(command_line);
     if (hosted_app.config_.tick_rate == 0 || hosted_app.config_.max_ticks_per_frame == 0) {
         SDL_Log("cogs: tick_rate and max_ticks_per_frame must be at least 1");

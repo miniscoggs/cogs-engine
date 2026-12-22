@@ -15,9 +15,11 @@ class HotReload {}; // never made: hot reload is compiled out
 #include <SDL3/SDL_events.h>
 #include <SDL3/SDL_log.h>
 #include <SDL3/SDL_mouse.h>
+#include <SDL3/SDL_rect.h>
 #include <SDL3/SDL_timer.h>
 #include <SDL3/SDL_video.h>
 
+#include <array>
 #include <cinttypes>
 #include <cstdio>
 #include <string_view>
@@ -84,6 +86,7 @@ AppResult ScriptedApp::init() {
     }
     audio_.init(); // a machine with no playback device runs silent
     runtime_ = std::make_unique<GameRuntime>(assets_, audio_);
+    update_metrics(); // start() may place things by them
     if (!runtime_->load_file(app_config_.bundle_path)) {
         SDL_Log("%s: the game did not start", name_.c_str());
         return AppResult::Failure;
@@ -172,10 +175,6 @@ AppResult ScriptedApp::event(const SDL_Event &event) {
     case SDL_EVENT_WINDOW_PIXEL_SIZE_CHANGED:
         renderer_.resize(static_cast<std::uint32_t>(event.window.data1),
                          static_cast<std::uint32_t>(event.window.data2));
-        if (runtime_ != nullptr) {
-            runtime_->queue_resize({static_cast<float>(event.window.data1),
-                                    static_cast<float>(event.window.data2)});
-        }
         break;
     case SDL_EVENT_WINDOW_MINIMIZED:
     case SDL_EVENT_WINDOW_HIDDEN:
@@ -207,6 +206,35 @@ view::Vec2 ScriptedApp::window_pixels() const {
     return {static_cast<float>(width), static_cast<float>(height)};
 }
 
+void ScriptedApp::update_metrics() {
+    const CommandLine &command_line = config().command_line;
+    const float density = SDL_GetWindowPixelDensity(window());
+    view::DisplayMetrics metrics = runtime_->tree().metrics(); // keeps the UI scale
+    metrics.pixel_size = window_pixels();
+    if (!(density > 0.0f) || metrics.pixel_size.x <= 0.0f || metrics.pixel_size.y <= 0.0f) {
+        return; // eg minimised: the last layout stands
+    }
+    metrics.display_scale = command_line.display_scale > 0.0f
+                                ? command_line.display_scale
+                                : SDL_GetWindowDisplayScale(window());
+    view::EdgeInsets insets; // in points until scaled below
+    int width = 0;
+    int height = 0;
+    SDL_Rect safe{};
+    if (command_line.safe_area) {
+        const std::array<float, 4> &edges = *command_line.safe_area;
+        insets = {edges[0], edges[1], edges[2], edges[3]};
+    } else if (SDL_GetWindowSize(window(), &width, &height) &&
+               SDL_GetWindowSafeArea(window(), &safe)) {
+        insets = {static_cast<float>(safe.x), static_cast<float>(safe.y),
+                  static_cast<float>(width - safe.x - safe.w),
+                  static_cast<float>(height - safe.y - safe.h)};
+    }
+    metrics.safe_insets = {insets.left * density, insets.top * density, insets.right * density,
+                           insets.bottom * density};
+    runtime_->tree().set_metrics(metrics);
+}
+
 void ScriptedApp::frame(std::uint64_t real_delta_ns) {
 #ifdef COGS_DEV_TOOLS
     if (hot_reload_->update(runtime_, SDL_GetTicksNS()) == dev::ReloadResult::Reloaded) {
@@ -215,9 +243,7 @@ void ScriptedApp::frame(std::uint64_t real_delta_ns) {
 #endif
     assets_.pump();
     audio_.pump();
-    view::DisplayMetrics metrics = runtime_->tree().metrics();
-    metrics.pixel_size = window_pixels();
-    runtime_->tree().set_metrics(metrics); // every frame: a hot reload brings a new tree
+    update_metrics(); // read every frame, so no size, scale or safe-area event is missed
     runtime_->queue_input(input());
     bool paused = runtime_->clock().paused();
     FrameReport report = runtime_->frame(real_delta_ns);
@@ -269,11 +295,13 @@ void ScriptedApp::quit() {
     std::uint64_t ticks = 0;
     std::uint64_t script_errors = 0;
     std::size_t nodes = 0;
+    view::Vec2 screen;
     std::string scenes = "[";
     if (runtime_ != nullptr) {
         ticks = runtime_->clock().tick_count();
         script_errors = runtime_->error_count();
         nodes = runtime_->node_count();
+        screen = runtime_->tree().screen_size();
         for (const std::string &scene : runtime_->scene_stack()) {
             scenes += (scenes.size() > 1 ? "," : "") + json_string(scene);
         }
@@ -304,10 +332,11 @@ void ScriptedApp::quit() {
     std::printf("{\"app\":%s,\"frames\":%" PRIu64 ",\"frames_drawn\":%" PRIu64 ",\"ticks\":%" PRIu64
                 ",\"paused_frames\":%" PRIu64 ",\"paused_ticks\":%" PRIu64
                 ",\"draw_calls\":%u,\"sprites\":%u,\"script_errors\":%" PRIu64
-                ",\"nodes\":%zu,\"scenes\":%s,\"gpu_errors\":%" PRIu64 ",\"memory_peak_bytes\":{",
+                ",\"nodes\":%zu,\"scenes\":%s,\"screen_width\":%g,\"screen_height\":%g"
+                ",\"gpu_errors\":%" PRIu64 ",\"memory_peak_bytes\":{",
                 json_string(name_).c_str(), frames_, frames_drawn_, ticks, paused_frames_,
                 paused_ticks_, last_frame.draw_calls, last_frame.sprites, script_errors, nodes,
-                scenes.c_str(), gpu_errors);
+                scenes.c_str(), screen.x, screen.y, gpu_errors);
     for (std::size_t index = 0; index < mem_category_count; ++index) {
         std::printf("%s\"%s\":%" PRIu64, index == 0 ? "" : ",",
                     mem_category_name(static_cast<MemCategory>(index)),

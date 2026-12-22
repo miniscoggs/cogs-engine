@@ -1,8 +1,7 @@
-// A text whose words change: a node holding one text node, rebuilt on each change, so tweens on
-// the outer node (eg a bump) carry on across changes.
+// A text whose words change.
 
-import { createNode, createText, definePrefab } from "@cogs/engine";
-import type { FontHandle, ViewColor, ViewNode, ViewVec2 } from "@cogs/engine";
+import { createText, definePrefab } from "@cogs/engine";
+import type { FontHandle, ViewColor, ViewVec2 } from "@cogs/engine";
 
 /** What a label shows and where. */
 interface LabelProps {
@@ -17,23 +16,7 @@ interface LabelProps {
 }
 
 const label = definePrefab((_ctx, parent, props: LabelProps) => {
-    const node = createNode(parent, { position: props.position, layer: props.layer });
-    /**
-     * Makes the text node for some words.
-     *
-     * @param text - The words.
-     */
-    const build = (text: string): ViewNode =>
-        createText(node, {
-            font: props.font,
-            text,
-            size: props.size,
-            color: props.color,
-            horizontal: props.horizontal,
-            vertical: props.vertical,
-            layer: props.layer,
-        });
-    let current = build(props.text);
+    const node = createText(parent, props);
     let shown = props.text;
     return {
         node,
@@ -44,8 +27,7 @@ const label = definePrefab((_ctx, parent, props: LabelProps) => {
          */
         setText: (text: string): void => {
             if (text !== shown) {
-                current.destroy();
-                current = build(text);
+                node.setText({ ...props, text });
                 shown = text;
             }
         },

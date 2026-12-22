@@ -1,7 +1,7 @@
 import { defineGame } from "../rules";
 import { beforeEach, describe, expect, installFakeNatives, it } from "../testing";
 import type { FakeNatives } from "../testing";
-import { createSprite, ViewNode } from "../view";
+import { createSprite, viewMetrics, ViewNode } from "../view";
 import { SceneDirector } from "./director";
 import { definePrefab, defineScene } from "./scene";
 import type { Scene, SceneDefinition, SceneAssetSpecs } from "./scene";
@@ -90,7 +90,6 @@ function makeDirector(scenes: CounterScene[], instantFirstChange = false): Scene
             dispatched.push(action);
             return true;
         },
-        designSize: { width: 320, height: 180 },
         log: (message) => logs.push(message),
     });
 }
@@ -212,7 +211,6 @@ describe("scene director stack changes", () => {
                 director.reconcile();
                 return true;
             },
-            designSize: { width: 320, height: 180 },
         });
         wanted = ["a"];
         director.reconcile();
@@ -242,6 +240,23 @@ describe("scene director loading", () => {
         expect(director.stackIds).toEqual(["b"]);
         expect(director.pending).toBe(false);
         expect(fake.nodeCount()).toBe(nodes);
+    });
+
+    it("lays the loading bar out again when the window is resized", () => {
+        const director = makeDirector([recordingScene("a"), recordingScene("b")]);
+        wanted = ["a"];
+        director.reconcile();
+        const nodes = fake.nodeCount();
+        fake.setAssetState("b/picture", "loading");
+        wanted = ["b"];
+        runFrames(director, 0.6, 2);
+        const barY = (): number | undefined => fake.node(fake.rootChildren("screen")[1] ?? 0)?.position[1];
+        expect(barY()).toBe(720 - 48);
+        fake.metrics.pixelHeight = 1000;
+        director.input({ type: "resize", ...viewMetrics() });
+        runFrames(director, 0.1);
+        expect(barY()).toBe(1000 - 48);
+        expect(fake.nodeCount()).toBe(nodes + 3);
     });
 
     it("enters anyway when an asset fails, logging it", () => {
@@ -431,6 +446,20 @@ describe("scene director lifecycle", () => {
 });
 
 describe("scene transitions", () => {
+    it("covers the whole window in dp, and still does when it is resized mid-fade", () => {
+        const director = makeDirector([recordingScene("a"), recordingScene("b", { transition: { kind: "fade", duration: 1 } })]);
+        wanted = ["a"];
+        director.reconcile();
+        fake.metrics.displayScale = 2;
+        wanted = ["b"];
+        director.reconcile();
+        const cover = fake.rootChildren("screen")[1] ?? 0;
+        expect(fake.node(cover)?.size).toEqual([640, 360]);
+        fake.metrics.pixelWidth = 2000;
+        director.input({ type: "resize", ...viewMetrics() });
+        expect(fake.node(cover)?.size).toEqual([1000, 360]);
+    });
+
     it("fades through a colour, swapping behind the cover with a full collection, input blocked", () => {
         const director = makeDirector([recordingScene("a"), recordingScene("b", { transition: { kind: "fade", duration: 1 } })]);
         wanted = ["a"];

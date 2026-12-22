@@ -18,7 +18,7 @@ The first configure downloads the pinned Dawn package, so it needs a network con
 
 Cog Catcher is a scripted game: its rules, view and control are TypeScript in `apps/demo/src`, built into a Lua bundle by `verify.py`.
 
-On Windows, after a verify run, start `build\windows-msvc-debug\apps\demo\demo.exe` (or `windows-msvc-release`) from this checkout. It takes the playground's flags (`--frames N --exit`, `--software`, `--capture <file.png>`, `--overlay`, `--simulate <file>`) and prints a JSON summary last.
+On Windows, after a verify run, start `build\windows-msvc-debug\apps\demo\demo.exe` (or `windows-msvc-release`) from this checkout. It takes the playground's flags (`--frames N --exit`, `--software`, `--capture <file.png>`, `--overlay`, `--simulate <file>`, `--size WxH`), plus `--display-scale S` and `--safe-area L,T,R,B` to try another display's scale and safe area, and prints a JSON summary last.
 
 In Chrome:
 
@@ -52,6 +52,7 @@ After a verify run the playground is at `build\windows-msvc-debug\apps\playgroun
 | `--overlay` | starts with the debug overlay shown (debug builds) |
 | `--scene f1_smoke` | picks a scene; `f1_smoke` is the default, and `clear`, `triangle`, `placeholder` and `text_sizes` are small scenes for documentation screenshots |
 | `--simulate <file>` | plays an input script, eg `tests\fixtures\f1_smoke.sim` |
+| `--size WxH` | opens the window at that size, eg `1600x900` |
 
 Example: `build\windows-msvc-debug\apps\playground\playground.exe --overlay --capture build\mine.png`.
 

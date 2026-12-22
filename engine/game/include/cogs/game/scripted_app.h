@@ -31,7 +31,8 @@ struct ScriptedAppConfig {
 // An App that runs a TypeScript game: it owns the renderer, assets, audio and a GameRuntime (the
 // view tree, tweens, game clock and script), so a game's executable is COGS_SCRIPTED_APP_MAIN with
 // a bundle and an assets folder. It takes the launch flags every Cogs app does (--frames, --exit,
-// --software, --capture, --overlay, --simulate) and ends with an exit report whose last line is
+// --software, --capture, --overlay, --simulate, --size, --display-scale,
+// --safe-area) and ends with an exit report whose last line is
 // one JSON summary. Built with COGS_DEV_TOOLS, it reloads the game when its bundle changes.
 class ScriptedApp : public App {
   public:
@@ -48,6 +49,7 @@ class ScriptedApp : public App {
   private:
     void adopt_setup(); // the window title and actions startGame asked for
     view::Vec2 window_pixels() const;
+    void update_metrics(); // hands the window's size, scale and safe area to the tree
     bool over_overlay(float x, float y) const;
 
     ScriptedAppConfig app_config_;

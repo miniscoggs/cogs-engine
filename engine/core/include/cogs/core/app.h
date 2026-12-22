@@ -4,8 +4,10 @@
 #include "cogs/core/time.h"
 #include "cogs/input/input.h"
 
+#include <array>
 #include <cstddef>
 #include <cstdint>
+#include <optional>
 #include <string>
 #include <utility>
 #include <vector>
@@ -24,6 +26,11 @@ struct CommandLine {
     bool overlay = false;             // --overlay: start with the debug overlay shown
     std::string scene;                // --scene NAME: which scene an app with several starts in
     std::string simulate_path;        // --simulate FILE: an input script, see input_script.h
+    int width = 0;                    // --size WxH: the window's size in points; 0 when absent
+    int height = 0;
+    float display_scale = 0.0f;       // --display-scale S: in place of the system's; 0 when absent
+    // --safe-area L,T,R,B: points from each window edge, in place of the system's insets
+    std::optional<std::array<float, 4>> safe_area;
     std::vector<std::string> ignored; // arguments Cogs does not know, eg a platform's own
     std::string error;                // empty when the arguments parsed
 

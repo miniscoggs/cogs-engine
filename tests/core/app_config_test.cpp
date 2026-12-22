@@ -2,6 +2,7 @@
 
 #include <doctest/doctest.h>
 
+#include <array>
 #include <initializer_list>
 #include <vector>
 
@@ -100,6 +101,38 @@ TEST_CASE("--scene and --simulate need a value") {
     CHECK_FALSE(parse({"--scene", "--exit"}).error.empty());
     CHECK_FALSE(parse({"--simulate"}).error.empty());
     CHECK_FALSE(parse({"--simulate", ""}).error.empty());
+}
+
+TEST_CASE("--size, --display-scale and --safe-area stand in for the window's own") {
+    cogs::CommandLine command_line =
+        parse({"--size", "1600x900", "--display-scale", "1.5", "--safe-area", "0,44.5,8,20"});
+    CHECK(command_line.error.empty());
+    CHECK(command_line.width == 1600);
+    CHECK(command_line.height == 900);
+    CHECK(command_line.display_scale == 1.5f);
+    REQUIRE(command_line.safe_area.has_value());
+    CHECK(*command_line.safe_area == std::array<float, 4>{0.0f, 44.5f, 8.0f, 20.0f});
+
+    cogs::CommandLine defaults = parse({});
+    CHECK(defaults.width == 0);
+    CHECK(defaults.display_scale == 0.0f);
+    CHECK_FALSE(defaults.safe_area.has_value());
+}
+
+TEST_CASE("a malformed size, scale or safe area is an error") {
+    for (const char *size : {"1600", "1600x", "x900", "0x900", "1600x-9", "1600x900x2", "--exit"}) {
+        CAPTURE(size);
+        CHECK_FALSE(parse({"--size", size}).error.empty());
+    }
+    for (const char *scale : {"0", "-1", "big", "1.5x", "nan", "inf"}) {
+        CAPTURE(scale);
+        CHECK_FALSE(parse({"--display-scale", scale}).error.empty());
+    }
+    for (const char *insets : {"1,2,3", "1,2,3,4,5", "1,2,,4", "1,2,3,-4", "a,b,c,d"}) {
+        CAPTURE(insets);
+        CHECK_FALSE(parse({"--safe-area", insets}).error.empty());
+    }
+    CHECK_FALSE(parse({"--size"}).error.empty());
 }
 
 TEST_CASE("unknown arguments are kept aside, not rejected") {

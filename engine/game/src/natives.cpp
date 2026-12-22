@@ -11,6 +11,7 @@
 #include <lauxlib.h>
 #include <lua.h>
 
+#include <algorithm>
 #include <array>
 #include <cstdio>
 #include <optional>
@@ -27,6 +28,9 @@ using view::TweenHandle;
 constexpr std::array<const char *, 8> kind_names = {"null",  "node",        "tween", "texture",
                                                     "font",  "sound",       "asset scope",
                                                     "voice"};
+
+constexpr float min_ui_scale = 0.75f;
+constexpr float max_ui_scale = 1.5f;
 
 RuntimeState &runtime(lua_State *state) {
     return *static_cast<RuntimeState *>(lua_touserdata(state, lua_upvalueindex(1)));
@@ -263,6 +267,19 @@ int node_set_scale(lua_State *state) {
     return 0;
 }
 
+// node_set_size(node, width, height), or node_set_size(node) to remove the size
+int node_set_size(lua_State *state) {
+    RuntimeState &impl = runtime(state);
+    if (std::optional<NodeHandle> node = node_arg(state, impl, 1, "node_set_size")) {
+        std::optional<view::Vec2> size;
+        if (!lua_isnoneornil(state, 2)) {
+            size = view::Vec2{number_arg(state, 2), number_arg(state, 3)};
+        }
+        impl.tree.set_size(*node, size);
+    }
+    return 0;
+}
+
 int node_set_visible(lua_State *state) {
     RuntimeState &impl = runtime(state);
     if (std::optional<NodeHandle> node = node_arg(state, impl, 1, "node_set_visible")) {
@@ -340,6 +357,26 @@ int node_set_text(lua_State *state) {
     return 0;
 }
 
+// node_set_box(node, corner_radius, border_width, r, g, b, a), the colour being the border's and
+// the fill the node's tint
+int node_set_box(lua_State *state) {
+    RuntimeState &impl = runtime(state);
+    std::optional<NodeHandle> node = node_arg(state, impl, 1, "node_set_box");
+    if (!node) {
+        return 0;
+    }
+    view::BoxDrawable box;
+    box.corner_radius = number_arg(state, 2);
+    box.border_width = number_arg(state, 3);
+    box.border_color = {luaL_checknumber(state, 4), luaL_checknumber(state, 5),
+                        luaL_checknumber(state, 6), luaL_checknumber(state, 7)};
+    if (std::optional<render::Color> tint = impl.tree.tint(*node)) {
+        box.fill = *tint;
+    }
+    impl.tree.set_box(*node, box);
+    return 0;
+}
+
 int node_clear_drawable(lua_State *state) {
     RuntimeState &impl = runtime(state);
     if (std::optional<NodeHandle> node = node_arg(state, impl, 1, "node_clear_drawable")) {
@@ -396,11 +433,49 @@ int node_scale(lua_State *state) {
     return 2;
 }
 
+// node_size(node): width and height, or nil twice for a node without a size
+int node_size(lua_State *state) {
+    RuntimeState &impl = runtime(state);
+    std::optional<NodeHandle> node = node_arg(state, impl, 1, "node_size");
+    std::optional<view::Vec2> size = node ? impl.tree.node_size(*node) : std::nullopt;
+    if (size) {
+        lua_pushnumber(state, size->x);
+        lua_pushnumber(state, size->y);
+    } else {
+        lua_pushnil(state);
+        lua_pushnil(state);
+    }
+    return 2;
+}
+
 int node_opacity(lua_State *state) {
     RuntimeState &impl = runtime(state);
     std::optional<NodeHandle> node = node_arg(state, impl, 1, "node_opacity");
     lua_pushnumber(state, node ? impl.tree.opacity(*node).value_or(1.0f) : 1.0f);
     return 1;
+}
+
+// ---- view and ui
+
+// view_metrics(): the values metric_names lists
+int view_metrics(lua_State *state) {
+    const auto values = metric_values(runtime(state).tree);
+    for (double value : values) {
+        lua_pushnumber(state, value);
+    }
+    return static_cast<int>(values.size());
+}
+
+int ui_set_scale(lua_State *state) {
+    RuntimeState &impl = runtime(state);
+    float scale = number_arg(state, 1);
+    if (scale != scale) {
+        return luaL_error(state, "cogs_native.ui_set_scale: the scale is not a number");
+    }
+    view::DisplayMetrics metrics = impl.tree.metrics();
+    metrics.ui_scale = std::clamp(scale, min_ui_scale, max_ui_scale);
+    impl.tree.set_metrics(metrics);
+    return 0;
 }
 
 // ---- tween
@@ -807,19 +882,24 @@ constexpr luaL_Reg natives[] = {
     {"node_set_position", node_set_position},
     {"node_set_rotation", node_set_rotation},
     {"node_set_scale", node_set_scale},
+    {"node_set_size", node_set_size},
     {"node_set_visible", node_set_visible},
     {"node_set_opacity", node_set_opacity},
     {"node_set_layer", node_set_layer},
     {"node_set_tint", node_set_tint},
     {"node_set_sprite", node_set_sprite},
     {"node_set_text", node_set_text},
+    {"node_set_box", node_set_box},
     {"node_clear_drawable", node_clear_drawable},
     {"node_alive", node_alive},
     {"node_position", node_position},
     {"node_world_position", node_world_position},
     {"node_rotation", node_rotation},
     {"node_scale", node_scale},
+    {"node_size", node_size},
     {"node_opacity", node_opacity},
+    {"view_metrics", view_metrics},
+    {"ui_set_scale", ui_set_scale},
     {"tween_to", tween_to},
     {"tween_timer", tween_timer},
     {"tween_cancel", tween_cancel},
