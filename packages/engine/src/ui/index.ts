@@ -1,4 +1,6 @@
 // eslint-disable-next-line @typescript-eslint/triple-slash-reference -- cogs_native is a global, not a module
+/// <reference path="../native.d.ts" />
+// eslint-disable-next-line @typescript-eslint/triple-slash-reference -- the same
 /// <reference path="./native.d.ts" />
 
 // @cogs/engine/ui: the component layer.

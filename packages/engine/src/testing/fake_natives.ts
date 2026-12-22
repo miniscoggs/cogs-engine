@@ -25,12 +25,39 @@ interface FakeNode {
     scope: boolean;
     /** What node_set_text last gave it. */
     text?: string;
+    textSize?: number;
     textAlign?: cogs_native.HorizontalAnchor;
     wrap?: boolean;
     /** Red, green, blue and alpha, as node_set_tint last gave them; white at first. */
     tint: [number, number, number, number];
+    /** What node_set_box last gave it. */
+    box?: FakeBoxStyle;
+    /** What node_set_sprite last gave it; 0 for none. */
+    texture?: number;
     /** What node_set_layout last gave it; nothing is laid out by it. */
     layout?: cogs_native.LayoutStyle;
+}
+
+/** How a box is drawn, besides its tint. */
+interface FakeBoxStyle {
+    cornerRadius: number;
+    borderWidth: number;
+    /** Red, green, blue and alpha. */
+    borderColor: [number, number, number, number];
+}
+
+/** A node tween as tween_to was asked for it; `to` is its a, b, c and d. */
+interface FakeTween {
+    node: number;
+    property: string;
+    to: [number, number, number, number];
+    duration: number;
+}
+
+/** A sound audio_play was asked for. */
+interface FakePlayedSound {
+    path: string;
+    volume: number;
 }
 
 /** A node's position and size. */
@@ -83,6 +110,10 @@ interface FakeNatives {
     setAssetState(path: string, state: FakeAssetState): void;
     /** What assets report until setAssetState says otherwise; "ready" at first. */
     defaultAssetState: FakeAssetState;
+    /** The node tweens started, in order; empty it to start afresh. */
+    tweens: FakeTween[];
+    /** The sounds played, in order; empty it to start afresh. */
+    sounds: FakePlayedSound[];
     /** Makes a tween or timer inactive, as if it finished. */
     finishTween(tween: number): void;
     /** The pause reasons held. */
@@ -173,7 +204,8 @@ function checksum(text: string): string {
 function installFakeNatives(): FakeNatives {
     const table = cogs_native as unknown as Record<string, unknown>;
     const nodes = new Map<number, FakeNode>();
-    const scopes = new Map<number, Set<string>>();
+    const globalScope = 0;
+    const scopes = new Map<number, Set<string>>([[globalScope, new Set()]]);
     const assetPaths = new Map<number, string>();
     const assetStates = new Map<string, FakeAssetState>();
     const activeTweens = new Set<number>();
@@ -326,16 +358,16 @@ function installFakeNatives(): FakeNatives {
             const size = live(handle).size;
             return $multi(size?.[0], size?.[1]);
         },
-        node_set_box: (handle: number) => {
-            live(handle);
+        node_set_box: (handle: number, cornerRadius: number, borderWidth: number, ...borderColor: [number, number, number, number]) => {
+            live(handle).box = { cornerRadius, borderWidth, borderColor };
         },
-        node_set_sprite: (handle: number) => {
-            live(handle);
+        node_set_sprite: (handle: number, texture: number) => {
+            live(handle).texture = texture;
         },
         node_set_text: (
             handle: number,
             _font: number,
-            _size: number,
+            size: number,
             text: string,
             horizontal: cogs_native.HorizontalAnchor,
             _vertical: cogs_native.VerticalAnchor,
@@ -343,6 +375,7 @@ function installFakeNatives(): FakeNatives {
         ) => {
             const node = live(handle);
             node.text = text;
+            node.textSize = size;
             node.textAlign = horizontal;
             node.wrap = wrap ?? true;
         },
@@ -397,8 +430,9 @@ function installFakeNatives(): FakeNatives {
             return false;
         },
         ui_focus_visible: () => fake.focusVisible,
-        tween_to: (handle: number) => {
+        tween_to: (handle: number, property: string, a: number, b: number, c: number, d: number, duration: number) => {
             live(handle);
+            fake.tweens.push({ node: handle, property, to: [a, b, c, d], duration });
             const tween = nextHandle++;
             activeTweens.add(tween);
             return tween;
@@ -412,6 +446,7 @@ function installFakeNatives(): FakeNatives {
             activeTweens.delete(tween);
         },
         tween_active: (tween: number) => activeTweens.has(tween),
+        asset_scope: () => globalScope,
         asset_create_scope: () => {
             const scope = nextHandle++;
             scopes.set(scope, new Set());
@@ -425,6 +460,10 @@ function installFakeNatives(): FakeNatives {
         asset_load_texture: load,
         asset_load_font: load,
         asset_load_sound: load,
+        audio_play: (sound: number, volume = 1) => {
+            fake.sounds.push({ path: assetPaths.get(sound) ?? "", volume });
+            return nextHandle++;
+        },
         asset_state: (asset: number) => stateOf(assetPaths.get(asset) ?? ""),
         asset_scope_progress: (scope: number) => {
             const held = scopes.get(scope);
@@ -535,7 +574,7 @@ function installFakeNatives(): FakeNatives {
 
     const fake: FakeNatives = {
         nodeCount: () => nodes.size - 2,
-        scopeCount: () => scopes.size,
+        scopeCount: () => scopes.size - 1,
         assetReferences: () => {
             let count = 0;
             for (const held of scopes.values()) {
@@ -555,6 +594,8 @@ function installFakeNatives(): FakeNatives {
             assetStates.set(path, state);
         },
         defaultAssetState: "ready",
+        tweens: [],
+        sounds: [],
         finishTween: (tween) => {
             activeTweens.delete(tween);
         },
@@ -599,4 +640,4 @@ function installFakeNatives(): FakeNatives {
 }
 
 export { installFakeNatives };
-export type { FakeAssetState, FakeBox, FakeEvent, FakeFrame, FakeMetrics, FakeNatives };
+export type { FakeAssetState, FakeBox, FakeBoxStyle, FakeEvent, FakeFrame, FakeMetrics, FakeNatives, FakePlayedSound, FakeTween };

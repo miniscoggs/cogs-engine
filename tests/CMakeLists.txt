@@ -127,3 +127,4 @@ cogs_add_script_tests(demo_script_tests PROJECT ../apps/demo/tsconfig.json)
 
 add_subdirectory(gpu)
 add_subdirectory(scripted_app)
+add_subdirectory(ui_gallery)

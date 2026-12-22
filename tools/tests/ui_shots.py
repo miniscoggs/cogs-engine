@@ -1,0 +1,126 @@
+#!/usr/bin/env python3
+"""Takes pictures of an app's screens at a phone's size and a desktop's, for a person to look at.
+
+    python tools/tests/ui_shots.py [--preset windows-msvc-debug] [--only TEXT]
+
+Each shot in SHOTS plays an input script on the software adapter and writes its last frame as
+build/shots/<name>-<size>.png, with the script and the app's output beside it. Fails when a run
+exits with an error, reports a script or GPU error, or writes no picture. The preset must already
+be built. tools/verify.py does not run this, as nothing here judges the pictures.
+"""
+
+import argparse
+import platform
+import sys
+from concurrent.futures import ThreadPoolExecutor
+from pathlib import Path
+from typing import NamedTuple
+
+sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
+from smoke import run_app, run_summary  # noqa: E402
+from toolchain_env import IS_WINDOWS, ToolError  # noqa: E402
+from verify import NATIVE_PRESET_PREFIXES, REPO_ROOT, check_png  # noqa: E402
+
+SHOTS_DIR = REPO_ROOT / "build" / "shots"
+FRAMES = 70  # the scripts act by frame 40, which leaves tweens time to finish
+WORKERS = 4  # the software adapter keeps several cores busy for each run
+
+
+class Size(NamedTuple):
+    """A window, in dp and dp insets from the left, top, right and bottom."""
+
+    width: int
+    height: int
+    display_scale: int
+    safe_area: tuple[int, int, int, int]
+
+
+class Shot(NamedTuple):
+    """A picture of an app after a script, in which {play} is where POINTS says that is."""
+
+    app: str
+    script: str
+    name: str
+
+
+SIZES = {
+    "phone": Size(390, 844, 3, (0, 47, 0, 34)),  # a notch above, a home bar below
+    "desktop": Size(1600, 900, 1, (0, 0, 0, 0)),
+}
+APP_DIRS = {"ui_gallery": "tests/ui_gallery"}
+# what the scripts point at, in dp, by app and size
+POINTS = {
+    "ui_gallery": {
+        "phone": {"play": (64, 213), "open_dialog": (78, 668)},
+        "desktop": {"play": (370, 166), "open_dialog": (860, 304)},
+    },
+}
+SHOTS = [
+    Shot("ui_gallery", "", "gallery"),
+    Shot("ui_gallery", "20 pointer move {play}", "gallery-hover"),
+    Shot("ui_gallery", "20 pointer down {play}", "gallery-pressed"),
+    Shot("ui_gallery", "20 key Down", "gallery-focus"),
+    Shot("ui_gallery", "20 pointer {open_dialog}", "gallery-dialog"),
+    Shot("ui_gallery", "20 pointer {open_dialog}\n40 key Down", "gallery-dialog-focus"),
+]
+
+
+def in_pixels(lengths, size, separator):
+    return separator.join(str(length * size.display_scale) for length in lengths)
+
+
+def take(preset, shot, size_name):
+    """Runs one shot at one size; returns the picture's path."""
+    size = SIZES[size_name]
+    label = f"{shot.name}-{size_name}"
+    points = {name: in_pixels(point, size, " ")
+              for name, point in POINTS[shot.app][size_name].items()}
+    script = SHOTS_DIR / f"{label}.sim"
+    script.write_text(shot.script.format(**points) + "\n", encoding="utf-8")
+    capture = SHOTS_DIR / f"{label}.png"
+    executable = REPO_ROOT / "build" / preset / APP_DIRS[shot.app] / shot.app
+    command = [f"{executable}.exe" if IS_WINDOWS else str(executable), "--frames", str(FRAMES),
+               "--exit", "--software", "--size", in_pixels((size.width, size.height), size, "x"),
+               "--display-scale", str(size.display_scale), "--safe-area",
+               in_pixels(size.safe_area, size, ","), "--simulate", str(script), "--storage",
+               str(SHOTS_DIR / "storage" / label), "--capture", str(capture)]
+    output = run_app(label, command, capture, SHOTS_DIR / f"{label}.log")
+    summary = run_summary(label, output)
+    for key in ("script_errors", "gpu_errors"):
+        if summary.get(key) != 0:
+            raise ToolError(f"{label}: {key} is {summary.get(key)}, expected 0")
+    check_png(label, capture)
+    return capture
+
+
+def main():
+    native_prefix = NATIVE_PRESET_PREFIXES.get(platform.system())
+    parser = argparse.ArgumentParser(description="Take pictures of the apps' screens.")
+    parser.add_argument("--preset", default=f"{native_prefix}-debug" if native_prefix else None,
+                        required=native_prefix is None, help="a built native preset")
+    parser.add_argument("--only", default="", metavar="TEXT", help="shots whose name contains TEXT")
+    arguments = parser.parse_args()
+    shots = [shot for shot in SHOTS if arguments.only in shot.name]
+    if not shots:
+        print(f"ui_shots: FAILED: no shot's name contains {arguments.only}", file=sys.stderr)
+        return 1
+    SHOTS_DIR.mkdir(parents=True, exist_ok=True)
+    failures = []
+    pictures = []
+    with ThreadPoolExecutor(WORKERS) as pool:
+        runs = [pool.submit(take, arguments.preset, shot, size) for shot in shots for size in SIZES]
+        for run in runs:
+            try:
+                pictures.append(run.result())
+            except (ToolError, OSError) as error:
+                failures.append(str(error))
+    print(f"\nui_shots: wrote {len(pictures)} of {len(shots) * len(SIZES)} pictures")
+    for picture in pictures:
+        print(f"  {picture.relative_to(REPO_ROOT).as_posix()}")
+    for failure in failures:
+        print(f"ui_shots: FAILED: {failure}", file=sys.stderr)
+    return 1 if failures else 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

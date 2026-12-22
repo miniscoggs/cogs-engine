@@ -54,6 +54,15 @@ function layoutStyle(props: UiElementProps): ViewLayoutStyle {
 }
 
 /**
+ * Returns a number as the player reads it: a whole one prints as 3, not 3.0.
+ *
+ * @param value - The number.
+ */
+function numberText(value: number): string {
+    return tostring(math.tointeger(value) ?? value);
+}
+
+/**
  * Returns the words of a `<text>`: its value, or its children joined.
  *
  * @param props - The props.
@@ -63,7 +72,7 @@ function textOf(props: UiElementProps): string {
     let text = "";
     for (const part of parts) {
         if (typeof part === "number") {
-            text += tostring(math.tointeger(part) ?? part); // a whole float prints as 3, not 3.0
+            text += numberText(part);
         } else if (typeof part === "string") {
             text += part;
         } else {
@@ -187,4 +196,4 @@ function applyHostProps(type: string, node: ViewNode, before: UiElementProps | u
     }
 }
 
-export { applyHostProps };
+export { applyHostProps, numberText };

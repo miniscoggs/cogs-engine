@@ -62,6 +62,11 @@ SHADER_REBUILD_CHECK = REPO_ROOT / "tools" / "tests" / "check_shader_rebuild.py"
 GENERATED_ASSETS_CHECK = REPO_ROOT / "tools" / "assets" / "gen_test_assets.py"
 SCRIPTED_APP = "scripted_fixture_app"  # tests/scripted_app, a game executable from a bundle
 DEMO_APP = "demo"  # apps/demo, Cog Catcher
+GALLERY_APP = "ui_gallery"  # tests/ui_gallery, every widget on one screen
+GALLERY_SCRIPT = REPO_ROOT / "tests" / "fixtures" / "ui_gallery.sim"
+GALLERY_FRAMES = 120  # past the script's last line
+# what the gallery logs as the script presses it, first with the pointer and then with keys
+GALLERY_LOG = ["gallery: play pressed", "gallery: dialog opened", "gallery: dialog closed"] * 2
 # the window flags smoke's window, in points; no display has this scale, so ignoring the flag shows
 WINDOW_POINTS = (800, 450)
 WINDOW_DISPLAY_SCALE = 1.6
@@ -192,10 +197,12 @@ def run_overlay_smoke(preset, executable, environment):
         raise VerifyError(f"{preset} overlay smoke: the playground did not draw the overlay")
 
 
-def run_scripted_app_smoke(preset, environment, app, app_dir, label, flags=()):
+def run_scripted_app_smoke(preset, environment, app, app_dir, label, flags=(), frames=20,
+                           log_prefix=None, expected_log=()):
     """Runs a scripted app, a game built from a bundle, which must draw, quit cleanly and end its
-    report with a JSON summary showing no script or WebGPU errors. Returns the summary, or None
-    on web, where the app is not run."""
+    report with a JSON summary showing no script or WebGPU errors. The lines it logs that start
+    with log_prefix must be expected_log. Returns the summary, or None on web, where the app is
+    not run."""
     label = f"{preset} {label}"
     if is_web(preset):
         # needs a browser canvas, so only the outputs are checked
@@ -207,7 +214,7 @@ def run_scripted_app_smoke(preset, environment, app, app_dir, label, flags=()):
         return None
     executable = app_dir / (f"{app}.exe" if IS_WINDOWS else app)
     storage = REPO_ROOT / "build" / preset / "smoke" / "storage" / app  # not the player's folder
-    command = [str(executable), "--frames", "20", "--exit", *SOFTWARE_FLAGS, "--storage",
+    command = [str(executable), "--frames", str(frames), "--exit", *SOFTWARE_FLAGS, "--storage",
                str(storage), *flags]
     output = run(label, command, environment, SMOKE_TIMEOUT_SECONDS, capture_output=True)
     if DEVICE_ERRORS_TEXT in output:
@@ -223,6 +230,10 @@ def run_scripted_app_smoke(preset, environment, app, app_dir, label, flags=()):
         raise VerifyError(f"{label}: the summary reports errors: {lines[-1]}")
     if not summary.get("frames_drawn") or not summary.get("sprites"):
         raise VerifyError(f"{label}: the app drew nothing: {lines[-1]}")
+    if log_prefix is not None:
+        logged = [line for line in lines if line.startswith(log_prefix)]
+        if logged != list(expected_log):
+            raise VerifyError(f"{label}: the app logged {logged}, expected {list(expected_log)}")
     return summary
 
 
@@ -256,6 +267,12 @@ def run_smoke_checks(preset, environment):
                            "scripted app smoke")
     run_scripted_app_smoke(preset, environment, DEMO_APP, build_dir / "apps" / "demo",
                            "demo smoke")
+    # the script's pointer positions are for this window
+    run_scripted_app_smoke(preset, environment, GALLERY_APP, build_dir / "tests" / "ui_gallery",
+                           "gallery smoke",
+                           ["--size", "1600x900", "--display-scale", "1", "--simulate",
+                            str(GALLERY_SCRIPT)],
+                           GALLERY_FRAMES, "gallery: ", GALLERY_LOG)
     playground_dir = REPO_ROOT / "build" / preset / "apps" / "playground"
     if is_web(preset):
         check_web_outputs(preset, playground_dir)

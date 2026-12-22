@@ -33,6 +33,8 @@ Code and configuration that was written on Windows but only runs on macOS or in 
 - `engine/ui/src/clay.c` on Apple Clang 14: Clay v0.14 has only been built by MSVC (as C++20) and Emscripten 5.0.6 (as C). Check it compiles as C for both the x86_64 slice (SSE2) and the arm64 one (NEON), which use different code to compare and hash text.
 - `engine/ui/src/layout_pass.cpp` on Apple Clang 14: it shares `clay.h`'s structs with that C file, whose enums must be one byte in both languages (`__attribute__((__packed__))` in C, `enum : uint8_t` in C++). Check `cogs_tests -tc="layout:*"` passes on both slices; boxes of size 0 or rows laid out as columns mean the structs differ.
 - `cogs_add_scripted_app(... MODULES ui)` on macOS: `cogs_ui` and `cogs_game` have been linked into a scripted app only by MSVC and Emscripten, and the pixels of a script's layout tested only on Windows. Check the demo links and that `cogs_tests -tc="ui module:*"` passes.
+- `tests/ui_gallery` on macOS: the gallery smoke's pointer positions (`tests/fixtures/ui_gallery.sim`) and those in `tools/tests/ui_shots.py` are window pixels for a display with one pixel per point. On a Retina display the window has twice the pixels, so the presses may miss; run `python tools/verify.py --quick` and look at one `ui_shots.py` picture.
+- `tests/ui_gallery` on web: linked by Emscripten but not opened in a browser. Check that its buttons and dialog work with a mouse and a finger.
 
 ## Resolved
 
