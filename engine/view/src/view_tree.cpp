@@ -15,15 +15,6 @@ Vec2 rotated(Vec2 point, float cosine, float sine) {
     return {point.x * cosine - point.y * sine, point.x * sine + point.y * cosine};
 }
 
-float anchor_fraction(HorizontalAnchor anchor) {
-    return anchor == HorizontalAnchor::Left ? 0.0f
-                                            : (anchor == HorizontalAnchor::Centre ? 0.5f : 1.0f);
-}
-
-float anchor_fraction(VerticalAnchor anchor) {
-    return anchor == VerticalAnchor::Top ? 0.0f : (anchor == VerticalAnchor::Middle ? 0.5f : 1.0f);
-}
-
 // The nearest whole pixel. The bias sends a half the same way whatever rounding error it carries,
 // so boxes that share an edge keep sharing it.
 float whole_pixel(float pixel) { return std::floor(pixel + 0.5f + 1.0f / 1024.0f); }
@@ -33,10 +24,14 @@ float whole_length(float length) {
     return length > 0.0f ? std::max(whole_pixel(length), 1.0f) : length;
 }
 
+// Padding or a gap as the whole, 16-bit number of dp the solver takes.
+float whole_spacing(float length) { return std::clamp(std::round(length), 0.0f, 65535.0f); }
+
 } // namespace
 
 ViewTree::ViewTree()
     : nodes_(memory::allocator(MemCategory::scenes)),
+      layouts_(memory::allocator(MemCategory::scenes)),
       scratch_nodes_(StdAllocator<NodeHandle>(MemCategory::scenes)),
       draw_entries_(StdAllocator<DrawEntry>(MemCategory::scenes)),
       sprites_(StdAllocator<render::Sprite>(MemCategory::scenes)),
@@ -123,6 +118,10 @@ bool ViewTree::destroy(NodeHandle node) {
         return true;
     });
     for (NodeHandle handle : scratch_nodes_) {
+        if (const LayoutHandle layout = nodes_.get(handle)->layout; !layout.is_null()) {
+            layouts_.erase(layout);
+            ++layout_revision_;
+        }
         nodes_.erase(handle);
     }
     return true;
@@ -146,6 +145,9 @@ bool ViewTree::set_parent(NodeHandle node, NodeHandle parent) {
     }
     unlink(*moved);
     append_child(parent, *nodes_.get(parent), node, *moved);
+    if (!moved->layout.is_null()) {
+        ++layout_revision_;
+    }
     return true;
 }
 
@@ -271,9 +273,8 @@ bool ViewTree::set_scope(NodeHandle node, bool scope) {
 bool ViewTree::set_sprite(NodeHandle node, const SpriteDrawable &sprite) {
     Node *found = nodes_.get(node);
     if (found != nullptr) {
-        found->drawable = DrawableKind::Sprite;
+        set_drawable(*found, DrawableKind::Sprite);
         found->sprite = sprite;
-        found->text.clear();
     }
     return found != nullptr;
 }
@@ -281,6 +282,13 @@ bool ViewTree::set_sprite(NodeHandle node, const SpriteDrawable &sprite) {
 bool ViewTree::set_text(NodeHandle node, const TextStyle &style, std::string_view text) {
     Node *found = nodes_.get(node);
     if (found != nullptr) {
+        const TextStyle &old = found->text_style;
+        if (!found->layout.is_null() &&
+            (found->drawable != DrawableKind::Text || found->text != text ||
+             old.font != style.font || old.size != style.size || old.wrap != style.wrap)) {
+            layouts_.get(found->layout)->lines.clear(); // they are ranges of the old text
+            ++layout_revision_;
+        }
         found->drawable = DrawableKind::Text;
         found->text_style = style;
         found->text.assign(text);
@@ -291,9 +299,8 @@ bool ViewTree::set_text(NodeHandle node, const TextStyle &style, std::string_vie
 bool ViewTree::set_box(NodeHandle node, const BoxDrawable &box) {
     Node *found = nodes_.get(node);
     if (found != nullptr) {
-        found->drawable = DrawableKind::Box;
+        set_drawable(*found, DrawableKind::Box);
         found->box = box;
-        found->text.clear();
     }
     return found != nullptr;
 }
@@ -320,10 +327,96 @@ bool ViewTree::set_tint(NodeHandle node, Color tint) {
 bool ViewTree::clear_drawable(NodeHandle node) {
     Node *found = nodes_.get(node);
     if (found != nullptr) {
-        found->drawable = DrawableKind::None;
-        found->text.clear();
+        set_drawable(*found, DrawableKind::None);
     }
     return found != nullptr;
+}
+
+void ViewTree::set_drawable(Node &node, DrawableKind kind) {
+    if (node.drawable == DrawableKind::Text && !node.layout.is_null()) {
+        layouts_.get(node.layout)->lines.clear();
+        ++layout_revision_;
+    }
+    node.drawable = kind;
+    node.text.clear();
+}
+
+bool ViewTree::set_layout(NodeHandle node, const LayoutStyle &style) {
+    Node *found = nodes_.get(node);
+    if (found == nullptr) {
+        return false;
+    }
+    LayoutStyle rounded = style;
+    for (float *spacing : {&rounded.padding.left, &rounded.padding.top, &rounded.padding.right,
+                           &rounded.padding.bottom, &rounded.gap}) {
+        *spacing = whole_spacing(*spacing);
+    }
+    if (found->layout.is_null()) {
+        found->layout = layouts_.emplace();
+    } else if (layouts_.get(found->layout)->style == rounded) {
+        return true;
+    }
+    layouts_.get(found->layout)->style = rounded;
+    ++layout_revision_;
+    return true;
+}
+
+bool ViewTree::clear_layout(NodeHandle node) {
+    Node *found = nodes_.get(node);
+    if (found != nullptr && !found->layout.is_null()) {
+        layouts_.erase(found->layout);
+        found->layout = {};
+        ++layout_revision_;
+    }
+    return found != nullptr;
+}
+
+const LayoutStyle *ViewTree::layout(NodeHandle node) const {
+    const Node *found = nodes_.get(node);
+    return found == nullptr || found->layout.is_null() ? nullptr
+                                                       : &layouts_.get(found->layout)->style;
+}
+
+std::vector<LayoutItem> ViewTree::layout_items() {
+    const auto parent_has_layout = [this](const Node &node) {
+        return !node.parent.is_null() && !nodes_.get(node.parent)->layout.is_null();
+    };
+    scratch_nodes_.clear();
+    for (NodeHandle root_handle : roots_) {
+        walk(root_handle, [&](NodeHandle handle, const Node &node) {
+            if (!node.layout.is_null() && !parent_has_layout(node)) {
+                scratch_nodes_.push_back(handle);
+            }
+            return true;
+        });
+    }
+    std::vector<LayoutItem> items;
+    for (NodeHandle layout_root : scratch_nodes_) {
+        walk(layout_root, [&](NodeHandle handle, const Node &node) {
+            if (node.layout.is_null()) {
+                return false;
+            }
+            NodeLayout &layout = *layouts_.get(node.layout);
+            layout.depth = handle == layout_root
+                               ? 0
+                               : layouts_.get(nodes_.get(node.parent)->layout)->depth + 1;
+            const bool is_text = node.drawable == DrawableKind::Text;
+            items.push_back({handle, layout.depth, &layout.style,
+                             is_text ? &node.text_style : nullptr, node.text});
+            return !is_text;
+        });
+    }
+    return items;
+}
+
+void ViewTree::set_layout_result(NodeHandle node, Vec2 position, Vec2 size,
+                                 std::span<const TextLine> lines) {
+    Node *found = changed(node);
+    if (found != nullptr && !found->layout.is_null()) {
+        found->local.position = position;
+        found->size = size;
+        layouts_.get(found->layout)->lines.assign(lines.begin(), lines.end());
+    }
 }
 
 std::optional<Transform> ViewTree::local_transform(NodeHandle node) const {
@@ -410,11 +503,15 @@ void ViewTree::update() {
 }
 
 void ViewTree::set_metrics(const DisplayMetrics &metrics) {
+    const DisplayMetrics old = metrics_;
     metrics_ = metrics;
     for (float *scale : {&metrics_.display_scale, &metrics_.ui_scale}) {
         if (!(*scale > 0.0f)) {
             *scale = 1.0f;
         }
+    }
+    if (metrics_ != old) {
+        ++layout_revision_;
     }
 }
 
@@ -655,11 +752,37 @@ void ViewTree::add_text(const Node &node, const assets::Assets &assets, ViewRoot
     if (assets.state(style.font) != assets::AssetState::Ready) {
         return;
     }
-    const assets::Font &font = assets.get(style.font);
-    render::layout_text(font.metrics, node.text, {}, style.size, layout_);
     const Vec2 box = node.size.value_or(Vec2{});
-    Vec2 anchor = {anchor_fraction(style.horizontal) * (box.x - layout_.size.x),
-                   anchor_fraction(style.vertical) * (box.y - layout_.size.y)};
+    if (node.layout.is_null()) {
+        add_text_block(node, node.text, {{}, box}, assets, which, layer, sprites);
+        return;
+    }
+    const NodeLayout &layout = *layouts_.get(node.layout);
+    if (layout.lines.empty()) {
+        return;
+    }
+    const EdgeInsets &padding = layout.style.padding;
+    const Vec2 inside = {box.x - padding.left - padding.right,
+                         box.y - padding.top - padding.bottom};
+    const float line_height = assets.get(style.font).metrics.line_height() * style.size;
+    const float first_top = padding.top + anchor_fraction(style.vertical) *
+                                              (inside.y - layout.lines.back().top - line_height);
+    for (const TextLine &line : layout.lines) {
+        add_text_block(node, std::string_view(node.text).substr(line.begin, line.length),
+                       {{padding.left, first_top + line.top}, {inside.x, line_height}}, assets,
+                       which, layer, sprites);
+    }
+}
+
+void ViewTree::add_text_block(const Node &node, std::string_view text, const Rect &area,
+                              const assets::Assets &assets, ViewRoot which, std::int32_t layer,
+                              render::SpriteVector &sprites) {
+    const TextStyle &style = node.text_style;
+    const assets::Font &font = assets.get(style.font);
+    render::layout_text(font.metrics, text, {}, style.size, layout_);
+    Vec2 anchor = {
+        area.position.x + anchor_fraction(style.horizontal) * (area.size.x - layout_.size.x),
+        area.position.y + anchor_fraction(style.vertical) * (area.size.y - layout_.size.y)};
     const Transform &world = node.world;
     if (snaps(node, which)) {
         // the first baseline snaps rather than the line's top: letters stand on it

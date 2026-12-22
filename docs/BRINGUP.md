@@ -30,6 +30,8 @@ Code and configuration that was written on Windows but only runs on macOS or in 
 - `input.capture` and `input.label` with real devices: only simulated presses have been captured. Check that capturing on a real pad takes a stick push or a trigger once, not twice, and that key labels follow the layout (eg AZERTY) natively and in a browser.
 - `engine/storage` on macOS: files have only been written on Windows and in Emscripten's memory. Check `tests/storage/storage_test.cpp` passes (renaming over an existing file, and `SDL_FlushIO` before it), and that a game run without `--storage` keeps its files in `~/Library/Application Support/Cogs/<id>/`.
 - `engine/storage/web/storage_pre.js`: loading, storing and the 5 s timeout have only run in headless Edge, on scratch files. In Chrome and Safari, check a file written in one visit is there after a reload and after closing the tab straight after the write, that a private window still starts the game, and what two tabs of one game do (the last to store should win).
+- `engine/ui/src/clay.c` on Apple Clang 14: Clay v0.14 has only been built by MSVC (as C++20) and Emscripten 5.0.6 (as C). Check it compiles as C for both the x86_64 slice (SSE2) and the arm64 one (NEON), which use different code to compare and hash text.
+- `engine/ui/src/layout_pass.cpp` on Apple Clang 14: it shares `clay.h`'s structs with that C file, whose enums must be one byte in both languages (`__attribute__((__packed__))` in C, `enum : uint8_t` in C++). Check `cogs_tests -tc="layout:*"` passes on both slices; boxes of size 0 or rows laid out as columns mean the structs differ.
 
 ## Resolved
 

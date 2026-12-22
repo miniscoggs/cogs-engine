@@ -3,7 +3,7 @@ if(WIN32)
     add_executable(cogs_gpu_tests ../main.cpp box_test.cpp clear_test.cpp device_test.cpp
         instance_test.cpp scripted_view_test.cpp sprite_test.cpp text_test.cpp texture_test.cpp
         triangle_test.cpp view_test.cpp)
-    target_link_libraries(cogs_gpu_tests PRIVATE cogs_render cogs_assets cogs_view cogs_game
+    target_link_libraries(cogs_gpu_tests PRIVATE cogs_render cogs_assets cogs_ui cogs_view cogs_game
         cogs::webgpu doctest::doctest dxgi)
     # the scripted app fixture bundle cogs_tests builds
     add_dependencies(cogs_gpu_tests cogs_tests_scripts_scripted_app)

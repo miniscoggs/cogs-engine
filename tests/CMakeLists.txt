@@ -13,7 +13,7 @@ add_executable(cogs_tests main.cpp assets/assets_test.cpp assets/vfs_test.cpp au
     core/version_test.cpp game/game_runtime_test.cpp input/binding_names_test.cpp
     input/gamepad_test.cpp input/input_test.cpp render/sprite_batch_test.cpp
     render/text_layout_test.cpp script/script_host_test.cpp script/source_map_test.cpp
-    storage/storage_test.cpp
+    storage/storage_test.cpp ui/layout_pass_test.cpp
     view/tweens_test.cpp view/ui_router_test.cpp view/view_tree_test.cpp)
 if(NOT EMSCRIPTEN)
     # plays through SDL's dummy driver, which needs a thread; Node has neither that nor a browser's
@@ -25,7 +25,7 @@ if(NOT EMSCRIPTEN)
     target_sources(cogs_tests PRIVATE input/gamepad_device_test.cpp)
 endif()
 target_link_libraries(cogs_tests PRIVATE cogs_core cogs_assets cogs_audio cogs_input cogs_render
-    cogs_script_private cogs_storage cogs_view cogs_game doctest::doctest)
+    cogs_script_private cogs_storage cogs_ui cogs_view cogs_game doctest::doctest)
 cogs_target_warnings(cogs_tests)
 
 # files the tests read through the VFS, the fixtures and the project's generated assets: where

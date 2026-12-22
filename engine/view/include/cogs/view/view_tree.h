@@ -7,10 +7,12 @@
 #include "cogs/render/render_pass.h"
 #include "cogs/render/sprite_batch.h"
 #include "cogs/render/text.h"
+#include "cogs/view/layout_style.h"
 
 #include <cstddef>
 #include <cstdint>
 #include <optional>
+#include <span>
 #include <string>
 #include <string_view>
 #include <vector>
@@ -26,9 +28,6 @@ using NodeHandle = Handle<NodeTag>;
 // The two trees a view draws: the world under the world camera, then the screen over it.
 enum class ViewRoot : std::uint8_t { World, Screen };
 
-enum class HorizontalAnchor : std::uint8_t { Left, Centre, Right };
-enum class VerticalAnchor : std::uint8_t { Top, Middle, Bottom };
-
 // A node's place relative to its parent. Rotation is radians, clockwise on screen. A child's
 // world transform is its parent's applied to its own: position scaled, rotated and offset by the
 // parent's, rotations added and scales multiplied, so a non-uniform scale never shears a
@@ -42,15 +41,6 @@ struct Transform {
 struct Rect {
     Vec2 position; // top left
     Vec2 size;
-};
-
-struct EdgeInsets {
-    float left = 0.0f;
-    float top = 0.0f;
-    float right = 0.0f;
-    float bottom = 0.0f;
-
-    bool operator==(const EdgeInsets &) const = default;
 };
 
 // The window a tree draws in. The screen root is measured in dp, each covering
@@ -81,6 +71,25 @@ struct TextStyle {
     // the node's box
     HorizontalAnchor horizontal = HorizontalAnchor::Left;
     VerticalAnchor vertical = VerticalAnchor::Top;
+    // On a node with a layout, whether a line too wide for the node breaks between words; each
+    // line is then aligned by `horizontal` on its own.
+    bool wrap = true;
+};
+
+// One line of a laid-out text: a range of its bytes and how far it is below the first line.
+struct TextLine {
+    std::size_t begin = 0;
+    std::size_t length = 0;
+    float top = 0.0f; // dp
+};
+
+// A node for a layout solver to place, see ViewTree::layout_items().
+struct LayoutItem {
+    NodeHandle node;
+    std::uint32_t depth = 0; // 0 for a layout root
+    const LayoutStyle *style = nullptr;
+    const TextStyle *text_style = nullptr; // null unless the node draws text
+    std::string_view text;
 };
 
 // A rounded, bordered rectangle filling a sized node; a node without a size draws none.
@@ -150,6 +159,24 @@ class ViewTree {
     bool set_inert(NodeHandle node, bool inert); // keeps pointers and focus off its subtree
     bool set_scope(NodeHandle node, bool scope); // see top_scope()
 
+    // Gives the node a layout style, for a solver (cogs_ui's LayoutPass) to set its position and
+    // size from, over any set by hand. Children with a style of their own are laid out inside it,
+    // hidden ones too; the others stay where they are put. A node with a style whose parent has
+    // none is a layout root, placed against the window as if its parent were at the window's top
+    // left. Text wraps to its node, and the children of a text node are not laid out.
+    bool set_layout(NodeHandle node, const LayoutStyle &style);
+    bool clear_layout(NodeHandle node);               // the node keeps the box it has
+    const LayoutStyle *layout(NodeHandle node) const; // null for a node without one
+
+    // Changes whenever laying the tree out again could give a different result.
+    std::uint64_t layout_revision() const { return layout_revision_; }
+    // Every node to lay out, each layout root followed by its subtree in tree order. The pointers
+    // and text last until the tree next changes, set_layout_result() aside.
+    std::vector<LayoutItem> layout_items();
+    // Where the solver put a node, relative to its parent, and the lines its text wrapped to.
+    void set_layout_result(NodeHandle node, Vec2 position, Vec2 size,
+                           std::span<const TextLine> lines);
+
     std::optional<Transform> local_transform(NodeHandle node) const;
     std::optional<Vec2> node_size(NodeHandle node) const; // nullopt for a node without one too
     std::optional<float> opacity(NodeHandle node) const;  // the node's own, not multiplied down
@@ -212,6 +239,16 @@ class ViewTree {
     using ViewString = std::basic_string<char, std::char_traits<char>, StdAllocator<char>>;
     enum class DrawableKind : std::uint8_t { None, Sprite, Text, Box };
 
+    // kept apart from Node, as most nodes have none
+    struct NodeLayout {
+        LayoutStyle style;
+        std::uint32_t depth = 0; // scratch for layout_items()
+        std::vector<TextLine, StdAllocator<TextLine>> lines{
+            StdAllocator<TextLine>(MemCategory::scenes)};
+    };
+    struct LayoutTag;
+    using LayoutHandle = Handle<LayoutTag>;
+
     struct Node {
         NodeHandle parent;
         NodeHandle first_child;
@@ -220,6 +257,7 @@ class ViewTree {
         NodeHandle next_sibling;
         Transform local;
         std::optional<Vec2> size;
+        LayoutHandle layout; // null without a style
         float opacity = 1.0f;
         Transform world;
         float world_cosine = 1.0f;
@@ -270,9 +308,17 @@ class ViewTree {
                  render::SpriteVector &sprites) const;
     void add_text(const Node &node, const assets::Assets &assets, ViewRoot which,
                   std::int32_t layer, render::SpriteVector &sprites);
+    // Text inside `area`, a part of the node's box, placed by the text style's anchors.
+    void add_text_block(const Node &node, std::string_view text, const Rect &area,
+                        const assets::Assets &assets, ViewRoot which, std::int32_t layer,
+                        render::SpriteVector &sprites);
+    // For a change to what the node draws, which matters to layout only when text is involved.
+    void set_drawable(Node &node, DrawableKind kind);
     float fit_scale() const;
 
     SlotMap<Node, NodeTag> nodes_;
+    SlotMap<NodeLayout, LayoutTag> layouts_;
+    std::uint64_t layout_revision_ = 0;
     NodeHandle roots_[2];
     Vec2 design_size_{1280.0f, 720.0f};
     WorldCamera camera_;

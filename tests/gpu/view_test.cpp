@@ -4,7 +4,10 @@
 #include "cogs/assets/renderer_texture_loader.h"
 #include "cogs/core/arena.h"
 #include "cogs/render/sprite_batch.h"
+#include "cogs/ui/layout_pass.h"
 #include "cogs/view/view_tree.h"
+
+#include <SDL3/SDL_timer.h>
 
 #include <doctest/doctest.h>
 
@@ -56,6 +59,19 @@ struct ViewScene {
         tree.set_position(node, position);
         tree.set_layer(node, layer);
         return node;
+    }
+
+    cogs::assets::AssetHandle<cogs::assets::Font> load_font() {
+        REQUIRE(vfs.mount(COGS_PROJECT_ASSETS_DIR));
+        const auto font = assets.load<cogs::assets::Font>(cogs::AssetId("fonts/inter"),
+                                                          cogs::assets::AssetScope::Global);
+        const std::uint64_t deadline = SDL_GetTicks() + 10000;
+        while (assets.loading_count() > 0 && SDL_GetTicks() < deadline) {
+            SDL_Delay(1);
+            assets.pump();
+        }
+        REQUIRE(assets.state(font) == cogs::assets::AssetState::Ready);
+        return font;
     }
 
     cogs::render::Image draw() {
@@ -160,5 +176,58 @@ TEST_CASE("a sized box at a fractional scale has crisp edges") {
         check(40, blue);
         check(41, black);
     }
+    cogs::test::check_no_device_errors(scene.renderer);
+}
+
+TEST_CASE("a laid-out panel draws around its wrapped text") {
+    ViewScene scene;
+    cogs::view::LayoutStyle panel_style;
+    panel_style.anchor = {cogs::view::HorizontalAnchor::Centre, cogs::view::VerticalAnchor::Middle};
+    panel_style.width = cogs::view::LayoutLength::fixed(48.0f);
+    panel_style.padding = {6.0f, 6.0f, 6.0f, 6.0f};
+    const NodeHandle panel = scene.tree.create(scene.tree.root(ViewRoot::Screen));
+    scene.tree.set_layout(panel, panel_style);
+    cogs::view::BoxDrawable box;
+    box.fill = blue;
+    scene.tree.set_box(panel, box);
+
+    const NodeHandle label = scene.tree.create(panel);
+    cogs::view::LayoutStyle label_style;
+    label_style.width = cogs::view::LayoutLength::grow();
+    scene.tree.set_layout(label, label_style);
+    cogs::view::TextStyle text;
+    text.font = scene.load_font();
+    text.size = 14.0f;
+    text.color = green;
+    text.horizontal = cogs::view::HorizontalAnchor::Centre;
+    scene.tree.set_text(label, text, "HH HH"); // 20 pixels a word, in 36
+    cogs::ui::LayoutPass layout;
+    REQUIRE(layout.run(scene.tree, scene.assets));
+
+    const float height = scene.tree.node_size(panel)->y;
+    CHECK(height > 40.0f); // two lines
+    CHECK(height < 56.0f);
+    const cogs::render::Image image = scene.draw();
+    const auto top = static_cast<std::uint32_t>(half_target - height / 2.0f);
+    cogs::test::check_pixel(image, 32, top - 2, black);
+    cogs::test::check_pixel(image, 32, top + 2, blue); // the padding
+    cogs::test::check_pixel(image, 6, 32, black);
+    cogs::test::check_pixel(image, 10, 32, blue);
+    cogs::test::check_pixel(image, 53, 32, blue);
+    cogs::test::check_pixel(image, 57, 32, black);
+    // text in both halves, and none outside the padding
+    std::uint32_t green_above = 0;
+    std::uint32_t green_below = 0;
+    for (std::uint32_t y = 0; y < target_size; ++y) {
+        for (std::uint32_t x = 0; x < target_size; ++x) {
+            if (image.pixels[(std::size_t{y} * image.width + x) * 4 + 1] > 128) {
+                ++(y < target_size / 2 ? green_above : green_below);
+                CHECK(x >= 14);
+                CHECK(x < 50);
+            }
+        }
+    }
+    CHECK(green_above > 20);
+    CHECK(green_below > 20);
     cogs::test::check_no_device_errors(scene.renderer);
 }
