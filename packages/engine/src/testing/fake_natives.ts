@@ -3,9 +3,12 @@
 // eslint-disable-next-line @typescript-eslint/triple-slash-reference -- the same
 /// <reference path="../ui/native.d.ts" />
 
-// A fake of the engine's view, ui, tween, asset, clock, input, storage and debug natives, for testing view
-// code on the headless runner, which registers only log and guard. It keeps just enough state to
-// count what is alive and to answer the queries the view and scene code make.
+// A fake of the engine's natives, for testing view code on the headless runner, which registers only
+// log and guard. It keeps just enough state to count what is alive and to answer the queries the
+// view and scene code make, and can run a game's frames and send ui events.
+
+import { routeUiEvent } from "../ui/events";
+import { flushUi, forgetRoots } from "../ui/root";
 
 interface FakeNode {
     parent: number;
@@ -48,6 +51,16 @@ interface FakeMetrics {
     safeInsets: [number, number, number, number];
 }
 
+/** What a test puts in an event; the rest are zeros. */
+type FakeEvent = Pick<cogs_native.FrameEvent, "type"> & Partial<cogs_native.FrameEvent>;
+
+/** A frame for the game startGame started: by default no ticks, no events and 1/60 s. */
+interface FakeFrame {
+    ticks?: number;
+    delta?: number;
+    events?: readonly FakeEvent[];
+}
+
 type FakeAssetState = "loading" | "ready" | "failed";
 
 /** The fake natives' state, and controls for the test. */
@@ -78,7 +91,7 @@ interface FakeNatives {
     readonly stacks: string[][];
     /** The window: 1280x720 at scale 1 at first; change it, then send a resize event. */
     readonly metrics: FakeMetrics;
-    /** The focused node, or 0. ui_focus moves it to any live focusable node; no events are sent. */
+    /** The focused node, or 0. ui_focus moves it where the engine would; no events are sent. */
     focused: number;
     /** What ui_focus_visible answers; false at first. */
     focusVisible: boolean;
@@ -98,6 +111,20 @@ interface FakeNatives {
     readonly files: Map<string, string>;
     /** How many full collections were asked for. */
     collections: number;
+    /**
+     * Sends a ui event to a node's element and renders what it changed, past any scene transition. An
+     * event for the focus (uiNav, uiConfirm, uiCancel) goes to the node if it can be focused, which
+     * it then is, else to the top scope.
+     */
+    fireUi(node: number, type: cogs_native.UiEventType, fields?: Partial<cogs_native.FrameEvent>): void;
+    /** Runs one frame of the game startGame started, tweens not finishing by themselves. */
+    runFrame(frame?: FakeFrame): void;
+    /** What a hot reload would carry over from that game: give it to the next fake's `carried`. */
+    save(): string;
+    /** What app_carried_state answers. */
+    carried: string | undefined;
+    /** Whether the game asked to quit. */
+    quit: boolean;
     /** Puts back what was in cogs_native before. */
     restore(): void;
 }
@@ -127,9 +154,8 @@ function checksum(text: string): string {
 }
 
 /**
- * Replaces the view, ui, tween, asset, clock, input, storage and debug natives with fakes until restore
- * is called.
- * Leaves log and guard alone.
+ * Replaces the engine's natives with fakes until restore is called, and forgets every UI mounted
+ * before. Leaves log and guard alone.
  *
  * @returns The fake's state and controls.
  *
@@ -181,6 +207,42 @@ function installFakeNatives(): FakeNatives {
         }
         return node;
     };
+    /** Returns whether no node from this one up is hidden or inert. */
+    const reachable = (handle: number): boolean => {
+        for (let node = nodes.get(handle); node !== undefined; node = nodes.get(node.parent)) {
+            if (!node.visible || node.inert) {
+                return false;
+            }
+        }
+        return true;
+    };
+    const within = (handle: number, scope: number): boolean =>
+        handle === scope || (handle !== 0 && within(nodes.get(handle)?.parent ?? 0, scope));
+    /** Returns the scope drawn last, as the engine picks it. */
+    const topScope = (): number => {
+        let top = 0;
+        const visit = (handle: number): void => {
+            const node = live(handle);
+            if (node.scope && reachable(handle) && node.layer >= (nodes.get(top)?.layer ?? node.layer)) {
+                top = handle;
+            }
+            node.children.forEach((child) => visit(child));
+        };
+        visit(screenRoot);
+        return top;
+    };
+    const canFocus = (handle: number): boolean => live(handle).focusable && reachable(handle) && within(handle, topScope());
+    /** Returns the focused node, which loses the focus once it cannot have it. */
+    const focused = (): number => {
+        if (fake.focused !== 0 && !canFocus(fake.focused)) {
+            fake.focused = 0;
+        }
+        return fake.focused;
+    };
+    const makeEvent = (event: FakeEvent): cogs_native.FrameEvent =>
+        ({ node: 0, id: 0, touch: false, x: 0, y: 0, worldX: 0, worldY: 0, action: "", ...event }) as cogs_native.FrameEvent;
+    let frameFunction: ((batch: cogs_native.FrameBatch) => void) | undefined;
+    let saveFunction: (() => string) | undefined;
     const destroy = (handle: number): void => {
         const node = live(handle);
         for (const child of [...node.children]) {
@@ -322,13 +384,14 @@ function installFakeNatives(): FakeNatives {
             fake.metrics.uiScale = Math.max(0.75, Math.min(1.5, scale));
         },
         ui_focus: (handle: number) => {
-            if (handle !== 0 && !live(handle).focusable) {
+            if (handle !== 0 && !canFocus(handle)) {
                 return false;
             }
             fake.focused = handle;
             return true;
         },
-        ui_focused: () => fake.focused,
+        ui_focused: focused,
+        ui_scope: topScope,
         ui_move_focus: (direction: cogs_native.UiDirection) => {
             fake.focusMoves.push(direction);
             return false;
@@ -445,6 +508,16 @@ function installFakeNatives(): FakeNatives {
         app_collect_garbage: () => {
             fake.collections++;
         },
+        app_configure: () => undefined,
+        app_start: (frame: (batch: cogs_native.FrameBatch) => void, save: () => string) => {
+            frameFunction = frame;
+            saveFunction = save;
+        },
+        app_carried_state: () => fake.carried,
+        app_quit: () => {
+            fake.quit = true;
+        },
+        clock_play_time: () => 0,
     };
 
     const saved = new Map<string, unknown>();
@@ -498,14 +571,32 @@ function installFakeNatives(): FakeNatives {
         held: new Set<string>(),
         files: new Map<string, string>(),
         collections: 0,
+        fireUi: (node, type, fields) => {
+            if (type === "uiNav" || type === "uiConfirm" || type === "uiCancel") {
+                fake.focused = canFocus(node) ? node : 0;
+            }
+            const event = makeEvent({ type, node: node as cogs_native.NodeHandle, ...fields });
+            routeUiEvent(event as cogs_native.FrameEvent & { type: cogs_native.UiEventType });
+            flushUi();
+        },
+        runFrame: ({ ticks = 0, delta = 1 / 60, events = [] } = {}) => {
+            if (frameFunction === undefined) {
+                error("fake natives: runFrame needs a game started with startGame", 2);
+            }
+            frameFunction({ ticks, alpha: 0, delta, finished: [], finishedCount: 0, events: events.map((event) => makeEvent(event)), eventCount: events.length });
+        },
+        save: () => saveFunction?.() ?? "",
+        carried: undefined,
+        quit: false,
         restore: () => {
             for (const [name, fn] of saved) {
                 table[name] = fn;
             }
         },
     };
+    forgetRoots();
     return fake;
 }
 
 export { installFakeNatives };
-export type { FakeAssetState, FakeBox, FakeMetrics, FakeNatives };
+export type { FakeAssetState, FakeBox, FakeEvent, FakeFrame, FakeMetrics, FakeNatives };

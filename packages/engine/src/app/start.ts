@@ -9,10 +9,16 @@ import { playReplay } from "../game/replay";
 import type { Game, GameAction } from "../rules";
 import { SceneDirector } from "../scenes/director";
 import type { Scene } from "../scenes/scene";
-import { flushUi } from "../ui/root";
+import { checkFocusVisibility } from "../ui/behaviours";
+import { isUiEvent, routeUiEvent } from "../ui/events";
+import type { UiFocusPath } from "../ui/focus";
+import { checkStore, flushUi } from "../ui/root";
+import { connectStores } from "../ui/stores";
+import type { UiStore } from "../ui/stores";
 import type { ViewMetrics } from "../view";
 import { finishTweens } from "../view/tween";
 import { endCapture, installControls } from "./input";
+import type { AppStoreLink } from "./store";
 
 /** An input or window event, valid only during the call it is passed to. */
 type AppInputEvent =
@@ -65,6 +71,8 @@ interface AppConfig<State, Action extends GameAction, Event, Observation, Player
      */
     controls?: Controls<string, Context>;
     game: Game<State, Action, Event, Observation, Player>;
+    /** The app's own state, from defineApp: what is not the game's, eg the current screen. */
+    app?: AppStoreLink;
     /** The rules' seed; a random one by default. */
     seed?: number;
     /** Called once, while the bundle loads, eg to load assets and build the view. */
@@ -79,7 +87,7 @@ interface AppConfig<State, Action extends GameAction, Event, Observation, Player
     scenes?: readonly Scene<State, Action, Event, NoInfer<Context> | "ui">[];
     /**
      * The scene ids wanted now, from the bottom of the stack up, worked out from the app's state.
-     * Called after start, every dispatch and every frame; the stack follows by the smallest change.
+     * Called after start, every dispatch, to the game or the app, and every frame; the stack follows by the smallest change.
      */
     controller?: (this: void, app: AppGame<State, Action, Event, Observation, Player>) => readonly string[];
 }
@@ -88,6 +96,10 @@ interface AppConfig<State, Action extends GameAction, Event, Observation, Player
 interface AppCarried<State, Action> {
     host: GameHostSaved<State, Action>;
     viewMemories: Record<string, unknown>;
+    /** Where the focus last was, by scene id. */
+    focusPaths: Record<string, UiFocusPath>;
+    /** The app store's state, if the game has one. */
+    app?: unknown;
 }
 
 /** A running game, as startGame returns it and hands to every hook. */
@@ -96,21 +108,30 @@ class AppGame<State, Action extends GameAction, Event, Observation, Player> {
     /** The scene director, when the config gave scenes and a controller. */
     readonly scenes: SceneDirector<State, Action, Event> | undefined;
     private readonly config: AppConfig<State, Action, Event, Observation, Player>;
+    private readonly gameStore: UiStore = { read: () => this.host.state };
+    private readonly appStore: UiStore | undefined;
 
     /**
      * Runs the game's rules for startGame.
      *
      * @param config - The app's configuration.
      * @param host - The host running the rules, new or carried over a hot reload.
-     * @param viewMemories - The scenes' view memories carried over a hot reload, if there was one.
+     * @param carried - What a hot reload carried over, if there was one.
      */
     constructor(
         config: AppConfig<State, Action, Event, Observation, Player>,
         host: GameHost<State, Action, Event, Observation, Player>,
-        viewMemories?: Record<string, unknown>,
+        carried?: AppCarried<State, Action>,
     ) {
         this.config = config;
         this.host = host;
+        const appState = config.app;
+        if (appState !== undefined) {
+            const appStore: UiStore = { read: () => appState.state };
+            this.appStore = appStore;
+            appState.connect(() => this.follow(appStore));
+        }
+        connectStores(this.gameStore, this.appStore);
         const controller = config.controller;
         this.scenes =
             config.scenes === undefined || controller === undefined
@@ -120,8 +141,9 @@ class AppGame<State, Action extends GameAction, Event, Observation, Player> {
                       controller: () => controller(this),
                       state: () => this.host.state,
                       dispatch: (action) => this.dispatch(action),
-                      viewMemories,
-                      instantFirstChange: viewMemories !== undefined,
+                      viewMemories: carried?.viewMemories,
+                      focusPaths: carried?.focusPaths,
+                      instantFirstChange: carried !== undefined,
                   });
     }
 
@@ -144,14 +166,18 @@ class AppGame<State, Action extends GameAction, Event, Observation, Player> {
             return false;
         }
         this.deliver(result.events);
-        this.scenes?.reconcile();
-        flushUi();
+        this.follow(this.gameStore);
         return true;
     }
 
-    /** Returns the game and the scenes' view memories as text, for a hot reload to carry over. */
+    /** Returns the game, the app's state and what the scenes remember as text, for a hot reload to carry over. */
     save(): string {
-        const carried: AppCarried<State, Action> = { host: this.host.save(), viewMemories: this.scenes?.viewMemories() ?? {} };
+        const carried: AppCarried<State, Action> = {
+            host: this.host.save(),
+            viewMemories: this.scenes?.viewMemories() ?? {},
+            focusPaths: this.scenes?.focusPaths() ?? {},
+            app: this.config.app?.save(),
+        };
         return serialisePlain(carried, "carried");
     }
 
@@ -173,6 +199,14 @@ class AppGame<State, Action extends GameAction, Event, Observation, Player> {
             if (event?.type === "inputCaptured") {
                 cogs_native.guard("input capture", endCapture, event.binding);
             }
+            if (event !== undefined && isUiEvent(event)) {
+                if (this.scenes === undefined) {
+                    routeUiEvent(event);
+                } else {
+                    this.scenes.uiEvent(event);
+                }
+                continue;
+            }
             if (event === undefined || !isAppInput(event)) {
                 continue;
             }
@@ -191,6 +225,9 @@ class AppGame<State, Action extends GameAction, Event, Observation, Player> {
                     logFailure(result.failure);
                 }
             }
+            if (batch.ticks > 0) {
+                checkStore(this.gameStore);
+            }
         }
         const frame: AppFrame = { ticks: batch.ticks, alpha: batch.alpha, delta: batch.delta };
         const frameHook = this.config.frame;
@@ -198,6 +235,19 @@ class AppGame<State, Action extends GameAction, Event, Observation, Player> {
             cogs_native.guard("frame", frameHook, this, frame);
         }
         this.scenes?.frame(frame);
+        checkFocusVisibility();
+        flushUi();
+        this.scenes?.followFocus();
+    }
+
+    /**
+     * Brings the scenes and the UI in step with a store that changed.
+     *
+     * @param store - The store.
+     */
+    private follow(store: UiStore): void {
+        this.scenes?.reconcile(); // first, as it may unmount what reads the store
+        checkStore(store);
         flushUi();
     }
 
@@ -218,13 +268,13 @@ class AppGame<State, Action extends GameAction, Event, Observation, Player> {
 }
 
 /**
- * Returns whether an event is for the game's input hooks; a ui event is for the node it names, and a
- * captured binding for whoever asked for it.
+ * Returns whether an event is for the game's input hooks; a captured binding is for whoever asked for
+ * it.
  *
  * @param event - The event, from the frame batch.
  */
 function isAppInput(event: cogs_native.FrameEvent): event is cogs_native.FrameEvent & AppInputEvent {
-    return event.type !== "inputCaptured" && !event.type.startsWith("ui");
+    return event.type !== "inputCaptured" && !isUiEvent(event);
 }
 
 /**
@@ -341,7 +391,10 @@ function startGame<State, Action extends GameAction, Event, Observation, Player,
     const seed = config.seed ?? math.random(1, 2147483646);
     const carried = readCarried<State, Action>();
     const host = carried === undefined ? new GameHost(config.game, seed) : carriedHost(config.game, carried.host, seed);
-    const app = new AppGame(config, host, carried?.viewMemories);
+    if (carried?.app !== undefined) {
+        config.app?.restore(carried.app);
+    }
+    const app = new AppGame(config, host, carried);
     if (app.scenes === undefined) {
         cogs_native.input_set_contexts((config.controls?.contexts ?? []).map((context) => context.id));
     }

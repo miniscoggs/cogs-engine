@@ -518,6 +518,11 @@ int ui_focused(lua_State *state) {
     return 1;
 }
 
+int ui_scope(lua_State *state) {
+    push_handle(state, HandleKind::Node, runtime(state).tree.top_scope().value());
+    return 1;
+}
+
 int ui_move_focus(lua_State *state) {
     view::UiDirection direction = option_arg(state, 1, direction_options, "ui_move_focus");
     lua_pushboolean(state, runtime(state).ui.move_focus(direction) ? 1 : 0);
@@ -1106,6 +1111,7 @@ constexpr luaL_Reg natives[] = {
     {"ui_set_scale", ui_set_scale},
     {"ui_focus", ui_focus},
     {"ui_focused", ui_focused},
+    {"ui_scope", ui_scope},
     {"ui_move_focus", ui_move_focus},
     {"ui_focus_visible", ui_focus_visible},
     {"tween_to", tween_to},

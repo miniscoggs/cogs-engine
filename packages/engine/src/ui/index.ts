@@ -3,6 +3,17 @@
 
 // @cogs/engine/ui: the component layer.
 
+export { useDraggable, useFocusable, usePressable } from "./behaviours";
+export type {
+    UiDraggable,
+    UiDraggableOptions,
+    UiDragOffset,
+    UiFocusable,
+    UiFocusableOptions,
+    UiPressable,
+    UiPressableOptions,
+} from "./behaviours";
+export type { UiEvent, UiEventHandler, UiEventProps, UiNavEvent, UiPointerEvent } from "./events";
 export { createContext, useContext, useEffect, useMemo, useReducer, useRef, useState } from "./hooks";
 export type { UiContext, UiDependencies, UiEffectCleanup, UiRef, UiSetState } from "./hooks";
 
@@ -20,3 +31,4 @@ export type {
 } from "./jsx";
 export { mountUi } from "./root";
 export type { UiRoot } from "./root";
+export { useAppState, useGameState } from "./stores";

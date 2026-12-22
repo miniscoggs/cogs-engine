@@ -4,6 +4,7 @@
 import { shallowEqual } from "./equal";
 import type { UiInstance } from "./instance";
 import type { UiComponent, UiElementProps, UiNode } from "./jsx";
+import type { UiStore } from "./stores";
 
 /** A box whose content survives renders; changing it renders nothing. */
 interface UiRef<Value> {
@@ -64,7 +65,17 @@ interface UiContextHook {
     provider: UiInstance | undefined;
 }
 
-type UiHook = UiStateHook | UiReducerHook | UiEffectHook | UiRefHook | UiMemoHook | UiContextHook;
+/** Any hook that reads a store. */
+interface UiStoreHook {
+    kind: "useGameState" | "useAppState" | "useFocusable";
+    instance: UiInstance;
+    store: UiStore;
+    selector: (this: void, state: unknown) => unknown;
+    /** A copy, as the state is changed in place. */
+    value: unknown;
+}
+
+type UiHook = UiStateHook | UiReducerHook | UiEffectHook | UiRefHook | UiMemoHook | UiContextHook | UiStoreHook;
 
 let rendering: UiInstance | undefined;
 let hookIndex = 0;
@@ -341,6 +352,59 @@ function useContext<Value>(context: UiContext<Value>): Value {
 }
 
 /**
+ * Returns a value to keep: a table's entries in a table of its own, anything else as it is.
+ *
+ * @param value - What a selector returned.
+ */
+function shallowCopy(value: unknown): unknown {
+    return typeof value === "object" && value !== null ? { ...value } : value;
+}
+
+/**
+ * Reads part of a store, and renders the component again when a check finds that part changed.
+ *
+ * @param kind - The public hook this is.
+ * @param store - The same store every render.
+ * @param selector - Returns the part.
+ * @returns The part as it is now; a table is a copy, the same one until an entry changes.
+ */
+function useStore<State, Selected>(kind: UiStoreHook["kind"], store: UiStore<State>, selector: (this: void, state: State) => Selected): Selected {
+    const hook = nextHook<UiStoreHook>(kind, (instance) => {
+        const created: UiStoreHook = {
+            kind,
+            instance,
+            store,
+            selector: selector as UiStoreHook["selector"],
+            value: undefined,
+        };
+        instance.root.readers.add(created);
+        return created;
+    });
+    hook.selector = selector as UiStoreHook["selector"];
+    const selected = selector(store.read());
+    if (!shallowEqual(hook.value, selected)) {
+        hook.value = shallowCopy(selected);
+    }
+    return hook.value as Selected;
+}
+
+/**
+ * Has a component render again if what it reads of a store changed. So does a selector that now
+ * throws, as what it read may be gone along with the component.
+ *
+ * @param hook - The component's hook.
+ */
+function checkStoreHook(hook: UiStoreHook): void {
+    let selected: unknown;
+    const failure = cogs_native.guard(() => {
+        selected = hook.selector(hook.store.read());
+    });
+    if (failure !== undefined || !shallowEqual(hook.value, selected)) {
+        hook.instance.root.schedule(hook.instance);
+    }
+}
+
+/**
  * Returns whether a component has effects waiting to run.
  *
  * @param instance - The component.
@@ -387,7 +451,7 @@ function runEffects(instance: UiInstance): void {
 }
 
 /**
- * Ends an unmounted component's hooks: its effects are undone and its contexts forget it.
+ * Ends an unmounted component's hooks: its effects are undone and its contexts and stores forget it.
  *
  * @param instance - The component.
  * @param label - Names the root in logged errors.
@@ -397,12 +461,15 @@ function endHooks(instance: UiInstance, label: string): void {
     for (const hook of instance.hooks) {
         if (hook.kind === "useContext") {
             hook.provider?.consumers?.delete(instance);
+        } else if ("store" in hook) {
+            instance.root.readers.delete(hook);
         }
     }
 }
 
 export {
     abandonRender,
+    checkStoreHook,
     cleanUpEffects,
     createContext,
     endHooks,
@@ -416,5 +483,6 @@ export {
     useReducer,
     useRef,
     useState,
+    useStore,
 };
-export type { UiContext, UiDependencies, UiEffectCleanup, UiHook, UiRef, UiSetState };
+export type { UiContext, UiDependencies, UiEffectCleanup, UiHook, UiRef, UiSetState, UiStoreHook };

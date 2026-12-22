@@ -7,6 +7,9 @@
 import type { AppFrame, AppInputEvent } from "../app/start";
 import { clonePlain } from "../game";
 import type { GameAction } from "../rules";
+import { routeUiEvent } from "../ui/events";
+import { UiFocusKeeper } from "../ui/focus";
+import type { UiFocusPath } from "../ui/focus";
 import { createNode, createSprite, viewMetrics } from "../view";
 import type { ViewColor, ViewNode } from "../view";
 import { SceneContext } from "./context";
@@ -26,6 +29,8 @@ interface SceneDirectorOptions<State, Action extends GameAction, Event> {
     log?: (this: void, message: string) => void;
     /** View memories saved earlier (eg across a reload), by scene id. */
     viewMemories?: Readonly<Record<string, unknown>>;
+    /** Where the focus last was in scenes, saved with their view memories, by scene id. */
+    focusPaths?: Readonly<Record<string, UiFocusPath>>;
     /** Builds the first stack with no transition, eg after a hot reload. */
     instantFirstChange?: boolean;
 }
@@ -72,6 +77,10 @@ const LOADING_DELAY = 0.5;
 const DIRECTOR_LAYER = 1_000_000;
 /** Reconciling again after hooks dispatched, at most this many times per call. */
 const MAX_PASSES = 8;
+/** Dropped while a transition runs; what ends a press or tells of the mouse or focus still arrives. */
+const BLOCKED_UI_EVENTS: ReadonlySet<cogs_native.UiEventType> = new Set(["uiPress", "uiClick", "uiOutside", "uiNav", "uiConfirm", "uiCancel"]);
+/** What follows a press, for the node pressed. */
+const HELD_UI_EVENTS: ReadonlySet<cogs_native.UiEventType> = new Set(["uiRelease", "uiClick", "uiDragStart", "uiDrag", "uiDragEnd"]);
 const BLACK: ViewColor = { r: 0, g: 0, b: 0, a: 1 };
 
 /** Runs a game's scenes; startGame makes one when given scenes and a controller. */
@@ -83,6 +92,10 @@ class SceneDirector<State, Action extends GameAction, Event> {
     private readonly kept = new Map<string, LiveScene<State, Action, Event>>();
     private readonly prepared = new Map<string, LiveScene<State, Action, Event>>();
     private readonly memories = new Map<string, unknown>();
+    private readonly focus = new UiFocusKeeper();
+    private readonly exitedFocus = new Map<string, UiFocusPath>();
+    /** Pointers whose press a transition dropped, by id. */
+    private readonly droppedPointers = new Set<number>();
     private transition: ActiveTransition<State, Action, Event> | undefined;
     /** The ids being loaded towards, when they differ from the stack. */
     private target: readonly string[] | undefined;
@@ -96,6 +109,8 @@ class SceneDirector<State, Action extends GameAction, Event> {
     private dirty = false;
     private reportedStack = "";
     private activeContexts = "";
+    /** Whether the engine's ui actions work. */
+    private menuActive = false;
     private skipTransition: boolean;
 
     /**
@@ -116,6 +131,9 @@ class SceneDirector<State, Action extends GameAction, Event> {
         }
         for (const [id, memory] of Object.entries(options.viewMemories ?? {})) {
             this.memories.set(id, memory);
+        }
+        for (const [id, path] of Object.entries(options.focusPaths ?? {})) {
+            this.exitedFocus.set(id, path);
         }
     }
 
@@ -152,6 +170,21 @@ class SceneDirector<State, Action extends GameAction, Event> {
             const memory = this.saveMemory(live);
             if (memory !== undefined) {
                 result[live.definition.id] = memory;
+            }
+        }
+        return result;
+    }
+
+    /** Returns where the focus last was in each scene it was in, as plain data. */
+    focusPaths(): Record<string, UiFocusPath> {
+        const result: Record<string, UiFocusPath> = {};
+        for (const [id, path] of this.exitedFocus) {
+            result[id] = path;
+        }
+        for (const live of [...this.stack, ...this.kept.values()]) {
+            const path = this.focusPath(live);
+            if (path !== undefined) {
+                result[live.definition.id] = path;
             }
         }
         return result;
@@ -200,6 +233,42 @@ class SceneDirector<State, Action extends GameAction, Event> {
             return;
         }
         this.runHook(() => cogs_native.guard(`scene ${top.definition.id} input`, hook, ctx, event));
+    }
+
+    /**
+     * Hands a ui event to the component it is for. A transition blocks what the player does, and the
+     * rest of a press made during it.
+     *
+     * @param event - The event.
+     */
+    uiEvent(event: cogs_native.FrameEvent & { type: cogs_native.UiEventType }): void {
+        const { type, id } = event;
+        const blocked = this.transition !== undefined && BLOCKED_UI_EVENTS.has(type);
+        if (type === "uiPress") {
+            if (blocked) {
+                this.droppedPointers.add(id);
+            } else {
+                this.droppedPointers.delete(id);
+            }
+        }
+        if (blocked || (HELD_UI_EVENTS.has(type) && this.droppedPointers.has(id))) {
+            return;
+        }
+        if (type === "uiConfirm") {
+            this.focus.remember(); // it may open another scope
+        }
+        this.runHook(() => routeUiEvent(event));
+    }
+
+    /**
+     * Moves the focus into a scope that has come on top, eg a scene or a dialog, when the player uses
+     * keys or a controller and the "ui" context is active. Called once a frame, after the UI rendered.
+     */
+    followFocus(): void {
+        const top = this.stack[this.stack.length - 1];
+        this.focus.follow(this.menuActive && cogs_native.ui_focus_visible(), (scope) =>
+            top?.ctx?.screen.handle === scope ? this.exitedFocus.get(top.definition.id) : undefined,
+        );
     }
 
     /**
@@ -286,6 +355,7 @@ class SceneDirector<State, Action extends GameAction, Event> {
             this.hideLoading();
             this.syncPause();
             this.syncContexts();
+            this.syncScopes([]);
             this.reportStack();
         } finally {
             this.depth--;
@@ -472,7 +542,7 @@ class SceneDirector<State, Action extends GameAction, Event> {
         if (transition.kind === "crossfade") {
             const leaving = this.stack.splice(keep);
             const arriving = this.enterAll(incoming, key, 0);
-            this.settleStack();
+            this.settleStack(leaving);
             this.transition = { kind: "crossfade", duration: transition.duration, elapsed: 0, leaving, arriving };
             return;
         }
@@ -687,20 +757,39 @@ class SceneDirector<State, Action extends GameAction, Event> {
             if (memory !== undefined) {
                 this.memories.set(live.definition.id, memory);
             }
+            const path = this.focusPath(live);
+            if (path !== undefined) {
+                this.exitedFocus.set(live.definition.id, path);
+            }
             ctx.destroyView();
             live.ctx = undefined;
         }
         cogs_native.asset_release_scope(live.scope);
     }
 
-    /** After a change: the top scene runs, the menu pause and contexts match the stack, which is reported. */
-    private settleStack(): void {
+    /**
+     * Returns where the focus last was in a scene, if anywhere.
+     *
+     * @param live - The scene.
+     */
+    private focusPath(live: LiveScene<State, Action, Event>): UiFocusPath | undefined {
+        return live.ctx === undefined ? undefined : this.focus.path(live.ctx.screen.handle);
+    }
+
+    /**
+     * After a change: the top scene runs, the menu pause, contexts and scopes match the stack, which is
+     * reported.
+     *
+     * @param leaving - Scenes off the stack that are still shown.
+     */
+    private settleStack(leaving: readonly LiveScene<State, Action, Event>[] = []): void {
         const top = this.stack[this.stack.length - 1];
         if (top !== undefined) {
             this.resume(top);
         }
         this.syncPause();
         this.syncContexts();
+        this.syncScopes(leaving);
         this.reportStack();
     }
 
@@ -727,12 +816,31 @@ class SceneDirector<State, Action extends GameAction, Event> {
                 live.definition.contexts?.forEach((context) => wanted.add(context));
             }
         });
+        this.menuActive = wanted.has("ui");
         const names = [...wanted].sort();
         const key = names.join("\n");
         if (key !== this.activeContexts) {
             this.activeContexts = key;
             cogs_native.input_set_contexts(names);
         }
+    }
+
+    /**
+     * Makes the top scene the scope that takes pointers and focus, and everything under the topmost
+     * overlay inert.
+     *
+     * @param leaving - Scenes off the stack that are still shown, inert too.
+     */
+    private syncScopes(leaving: readonly LiveScene<State, Action, Event>[]): void {
+        let inert = false;
+        for (let index = this.stack.length - 1; index >= 0; index--) {
+            const live = this.stack[index];
+            if (live !== undefined) {
+                setSceneInput(live, index === this.stack.length - 1, inert);
+                inert ||= live.definition.overlay === true;
+            }
+        }
+        leaving.forEach((live) => setSceneInput(live, false, true));
     }
 
     /** Tells the engine the stack's ids when they change, for the exit report. */
@@ -877,6 +985,22 @@ function setSceneOpacity<State, Action extends GameAction, Event>(live: LiveScen
     if (live.ctx !== undefined) {
         live.ctx.world.opacity = opacity;
         live.ctx.screen.opacity = opacity;
+    }
+}
+
+/**
+ * Sets what input can reach a scene.
+ *
+ * @param live - The scene.
+ * @param scope - Whether it confines pointers and focus to itself.
+ * @param inert - Whether to keep both off it.
+ */
+function setSceneInput<State, Action extends GameAction, Event>(live: LiveScene<State, Action, Event>, scope: boolean, inert: boolean): void {
+    if (live.ctx !== undefined) {
+        const { world, screen } = live.ctx;
+        cogs_native.node_set_scope(screen.handle, scope);
+        cogs_native.node_set_inert(screen.handle, inert);
+        cogs_native.node_set_inert(world.handle, inert);
     }
 }
 

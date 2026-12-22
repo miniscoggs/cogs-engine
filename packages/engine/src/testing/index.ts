@@ -4,6 +4,6 @@
 
 export { expect, ExpectMatchers } from "./expect";
 export { installFakeNatives } from "./fake_natives";
-export type { FakeAssetState, FakeBox, FakeNatives } from "./fake_natives";
+export type { FakeAssetState, FakeBox, FakeEvent, FakeFrame, FakeNatives } from "./fake_natives";
 export { beforeEach, describe, it, nextFailure, runTests } from "./registry";
 export type { TestingHook } from "./registry";

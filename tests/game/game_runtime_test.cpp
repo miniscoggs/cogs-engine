@@ -178,6 +178,9 @@ return {
         local where = native.ui_focused() == button and "button" or tostring(native.ui_focused())
         return where .. " " .. tostring(native.ui_focus_visible())
     end,
+    scopeState = function()
+        return native.ui_scope() == button and "button" or tostring(native.ui_scope())
+    end,
     unfocus = function() return native.ui_focus(0) end,
     move = function(direction) return native.ui_move_focus(direction) end,
     inert = function(on) native.node_set_inert(button, on) end,
@@ -589,7 +592,9 @@ TEST_CASE("a script moves the focus and hears of it on the next frame") {
     fixture.call("inert", {true});
     CHECK(fixture.frame() == "uiFocus button\nuiBlur button");
     fixture.call("inert", {false});
+    CHECK(std::get<std::string>(fixture.call("scopeState")) == "0");
     fixture.call("scope", {true});
+    CHECK(std::get<std::string>(fixture.call("scopeState")) == "button");
     CHECK(fixture.frame({mouse_button_event(SDL_BUTTON_LEFT, true, 200, 200)}) ==
           "uiOutside button");
     fixture.call("focus");

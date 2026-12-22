@@ -245,6 +245,8 @@ declare namespace cogs_native {
     /** Moves the focus to a node, or takes it away for 0. False when the node cannot have it. */
     function ui_focus(node: NodeHandle | NullHandle): boolean;
     function ui_focused(): NodeHandle | NullHandle;
+    /** The scope that confines pointers and focus now, or 0 when there is none. */
+    function ui_scope(): NodeHandle | NullHandle;
     /**
      * Focuses the nearest focusable node in a direction, or the first when none is focused. False
      * when there is none.

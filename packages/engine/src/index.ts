@@ -20,9 +20,10 @@ function log(message: string): void {
 }
 
 export { log };
-export { AppGame, assets, audio, clock, input, startGame } from "./app";
+export { AppGame, AppStore, assets, audio, clock, defineApp, input, startGame } from "./app";
 export type {
     AppConfig,
+    AppDefinition,
     AppFrame,
     AppInputEvent,
     AssetScopeHandle,

@@ -2,6 +2,7 @@
 // builds. Building an element calls no component; root.ts does, when it renders.
 
 import type { ViewColor, ViewLayoutStyle, ViewNode } from "../view";
+import type { UiEventProps } from "./events";
 import type { UiRef } from "./hooks";
 
 /** Tells an element apart from its siblings between renders. */
@@ -30,7 +31,7 @@ interface UiElement {
 }
 
 /** What every host element takes besides its layout. */
-interface UiSharedProps {
+interface UiSharedProps extends UiEventProps {
     key?: UiKey;
     /** Holds the element's node while it is mounted, eg to tween it. */
     ref?: UiRef<ViewNode | undefined>;
@@ -40,6 +41,19 @@ interface UiSharedProps {
     visible?: boolean;
     /** Orders drawing; what is inside does not take it on. Default 0. */
     layer?: number;
+    /** Whether pointers can press it, which then stay away from the game. Default false. */
+    interactive?: boolean;
+    /** Whether keys and controllers can focus it. Default false. */
+    focusable?: boolean;
+    /** Takes the focus when its scope opens, before the first focusable element; needs `focusable`. */
+    autoFocus?: boolean;
+    /**
+     * Confines pointers and focus to what is inside while it is mounted, eg for a dialog; the scope
+     * drawn last wins. Default false.
+     */
+    scope?: boolean;
+    /** Keeps pointers and focus off it and what is inside. Default false. */
+    inert?: boolean;
 }
 
 /** The layout of an element with nothing laid out inside it. */
@@ -197,5 +211,6 @@ export type {
     UiImageProps,
     UiKey,
     UiNode,
+    UiSharedProps,
     UiTextProps,
 };

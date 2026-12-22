@@ -74,7 +74,7 @@ function textOf(props: UiElementProps): string {
 }
 
 /**
- * Applies what every host element takes: layout, opacity, visibility and layer.
+ * Applies what every host element takes: layout, opacity, visibility, layer and input flags.
  *
  * @param node - The element's node.
  * @param before - The last render's props, or undefined for a new node.
@@ -93,6 +93,18 @@ function applyShared(node: ViewNode, before: UiElementProps | undefined, after: 
     }
     if (last.layer !== after.layer) {
         node.setLayer((after.layer as number | undefined) ?? 0);
+    }
+    if (last.interactive !== after.interactive) {
+        cogs_native.node_set_interactive(node.handle, after.interactive === true);
+    }
+    if (last.focusable !== after.focusable) {
+        cogs_native.node_set_focusable(node.handle, after.focusable === true);
+    }
+    if (last.scope !== after.scope) {
+        cogs_native.node_set_scope(node.handle, after.scope === true);
+    }
+    if (last.inert !== after.inert) {
+        cogs_native.node_set_inert(node.handle, after.inert === true);
     }
 }
 

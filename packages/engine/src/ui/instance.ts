@@ -1,11 +1,15 @@
 // The tree a mounted UI keeps between renders: one instance for each element on screen.
 
 import type { ViewNode } from "../view";
-import type { UiHook } from "./hooks";
+import type { UiHook, UiStoreHook } from "./hooks";
 import type { UiElement } from "./jsx";
 
 /** What an instance asks of the root it is in. */
 interface UiScheduler {
+    /** Names the root in logged errors. */
+    readonly label: string;
+    /** The hooks reading a store in the root's components. */
+    readonly readers: Set<UiStoreHook>;
     /** Has the instance's component rendered again at the next flush. */
     schedule(instance: UiInstance): void;
 }

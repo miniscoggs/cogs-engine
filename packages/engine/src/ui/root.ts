@@ -5,12 +5,13 @@
 import { createNode } from "../view";
 import type { ViewNode, ViewParent } from "../view";
 import { shallowEqual } from "./equal";
-import { abandonRender, cleanUpEffects, endHooks, hasPendingEffects, isRendering, renderWithHooks, runEffects } from "./hooks";
-import type { UiRef } from "./hooks";
+import { abandonRender, checkStoreHook, cleanUpEffects, endHooks, hasPendingEffects, isRendering, renderWithHooks, runEffects } from "./hooks";
+import type { UiRef, UiStoreHook } from "./hooks";
 import { applyHostProps } from "./host";
 import type { UiInstance, UiScheduler } from "./instance";
 import { flattenChildren } from "./jsx";
 import type { UiChild, UiElement, UiElementProps, UiKey, UiNode } from "./jsx";
+import type { UiStore } from "./stores";
 
 /** A mounted UI, as {@link mountUi} returns it. */
 interface UiRoot {
@@ -32,14 +33,19 @@ const MAX_RENDERS = 25;
 
 /** The roots with something to render at the next flush. */
 let dirtyRoots: UiRootTree[] = [];
+/** Every root not unmounted, oldest first. */
+const liveRoots = new Set<UiRootTree>();
 
 /** One mounted tree and the work waiting on it. */
 class UiRootTree implements UiRoot, UiScheduler {
-    private readonly parent: ViewParent;
-    private readonly label: string;
-    private element: UiNode;
+    readonly parent: ViewParent;
+    readonly label: string;
+    readonly readers = new Set<UiStoreHook>();
+    /** The host elements by their node's handle. */
+    readonly elements = new Map<number, UiInstance>();
     /** Holds the root's nodes; undefined until mounted and after a failure. */
-    private container: UiInstance | undefined;
+    container: UiInstance | undefined;
+    private element: UiNode;
     private sequence = 0;
     private elementChanged = false;
     private queued = false;
@@ -60,6 +66,7 @@ class UiRootTree implements UiRoot, UiScheduler {
     constructor(parent: ViewParent, label: string) {
         this.parent = parent;
         this.label = label;
+        liveRoots.add(this);
     }
 
     get mounted(): boolean {
@@ -80,6 +87,7 @@ class UiRootTree implements UiRoot, UiScheduler {
 
     unmount(): void {
         this.closed = true;
+        liveRoots.delete(this);
         if (!this.working) {
             this.tearDown(); // otherwise the flush under way does it
         }
@@ -193,6 +201,9 @@ class UiRootTree implements UiRoot, UiScheduler {
         for (const instance of removed) {
             this.dispose(instance, false);
         }
+        // a component that threw in its first render was never in the tree
+        this.readers.clear();
+        this.elements.clear();
         if (node !== undefined && !node.destroyed) {
             node.destroy();
         }
@@ -308,6 +319,7 @@ class UiRootTree implements UiRoot, UiScheduler {
             const node = createNode(host.node);
             host.placed.push(node);
             instance.node = node;
+            this.elements.set(node.handle, instance);
             applyHostProps(element.type, node, undefined, element.props);
             moveRef(node, undefined, element.props);
             this.reconcileHostChildren(instance);
@@ -382,6 +394,7 @@ class UiRootTree implements UiRoot, UiScheduler {
         if (node === undefined) {
             return;
         }
+        this.elements.delete(node.handle);
         moveRef(node, instance.element.props, undefined);
         if (!covered && !node.destroyed) {
             node.destroy();
@@ -435,19 +448,12 @@ function moveRef(node: ViewNode, before: UiElementProps | undefined, after: UiEl
 }
 
 /**
- * Appends the topmost nodes of some instances to a list, in order.
+ * Returns the topmost host elements among some instances and what is inside them, in order.
  *
  * @param instances - The instances.
- * @param nodes - The list.
  */
-function collectNodes(instances: UiInstance[], nodes: ViewNode[]): void {
-    for (const instance of instances) {
-        if (instance.node === undefined) {
-            collectNodes(instance.children, nodes);
-        } else {
-            nodes.push(instance.node);
-        }
-    }
+function topElements(instances: UiInstance[]): UiInstance[] {
+    return instances.flatMap((instance) => (instance.node === undefined ? topElements(instance.children) : [instance]));
 }
 
 /**
@@ -461,8 +467,7 @@ function placeNodes(host: UiInstance): void {
     if (parent === undefined) {
         return;
     }
-    const wanted: ViewNode[] = [];
-    collectNodes(host.children, wanted);
+    const wanted = topElements(host.children).map((element) => element.node as ViewNode);
     let settled = 0;
     for (const node of host.placed) {
         if (node === wanted[settled]) {
@@ -512,5 +517,56 @@ function flushUi(): void {
     }
 }
 
-export { flushUi, mountUi };
+/**
+ * Returns the mounted host element drawn by a node, if one is.
+ *
+ * @param handle - The node's handle.
+ */
+function findElement(handle: number): UiInstance | undefined {
+    for (const root of liveRoots) {
+        const element = root.elements.get(handle);
+        if (element !== undefined) {
+            return element;
+        }
+    }
+    return undefined;
+}
+
+/**
+ * Returns the containers of the roots mounted directly under a node, oldest first.
+ *
+ * @param handle - The node's handle.
+ */
+function containersUnder(handle: number): UiInstance[] {
+    const containers: UiInstance[] = [];
+    for (const { parent, container } of liveRoots) {
+        if (container !== undefined && typeof parent !== "string" && parent.handle === handle) {
+            containers.push(container);
+        }
+    }
+    return containers;
+}
+
+/**
+ * Has the components whose part of a store changed render at the next flush.
+ *
+ * @param store - The store.
+ */
+function checkStore(store: UiStore): void {
+    for (const root of liveRoots) {
+        for (const hook of root.readers) {
+            if (hook.store === store) {
+                checkStoreHook(hook);
+            }
+        }
+    }
+}
+
+/** Forgets every root without unmounting it, as its nodes went with the fake natives of an earlier test. */
+function forgetRoots(): void {
+    liveRoots.clear();
+    dirtyRoots = [];
+}
+
+export { checkStore, containersUnder, findElement, flushUi, forgetRoots, mountUi, topElements };
 export type { UiRoot };
