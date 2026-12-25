@@ -735,13 +735,25 @@ int audio_set_master_volume(lua_State *state) {
 
 // ---- clock
 
+// A script's debug pause is the tools' hold, so it leaves an error's alone.
+void set_pause(RuntimeState &impl, PauseReason reason, bool paused) {
+    if (reason == PauseReason::Debug) {
+        impl.held_by_tools = paused;
+        update_debug_pause(impl);
+    } else if (paused) {
+        impl.clock.pause(reason);
+    } else {
+        impl.clock.resume(reason);
+    }
+}
+
 int clock_pause(lua_State *state) {
-    runtime(state).clock.pause(option_arg(state, 1, pause_reason_names, "clock_pause"));
+    set_pause(runtime(state), option_arg(state, 1, pause_reason_names, "clock_pause"), true);
     return 0;
 }
 
 int clock_resume(lua_State *state) {
-    runtime(state).clock.resume(option_arg(state, 1, pause_reason_names, "clock_resume"));
+    set_pause(runtime(state), option_arg(state, 1, pause_reason_names, "clock_resume"), false);
     return 0;
 }
 

@@ -1,7 +1,7 @@
 // The scripted app fixture: starts a game in the engine and exports functions the C++ tests call
 // to drive it and read what happened.
 
-import { assets, clock, createNode, createSprite, createText, defineControls, setUiScale, startGame, viewMetrics, wait } from "@cogs/engine";
+import { assets, clock, createNode, createSprite, createText, defineControls, log, setUiScale, startGame, viewMetrics, wait } from "@cogs/engine";
 import type { AppInputEvent, ViewMetrics, ViewNode } from "@cogs/engine";
 
 import { counterGame } from "./counter";
@@ -70,8 +70,8 @@ const app = startGame({
     title: "Scripted fixture",
     designSize: DESIGN_SIZE,
     controls: defineControls({
-        contexts: { play: ["jump", "bump"] },
-        presets: { keyboard: [{ id: "standard", bindings: { jump: ["Space", "mouse:right"], bump: ["B"] } }] },
+        contexts: { play: ["jump", "bump", "probe"] },
+        presets: { keyboard: [{ id: "standard", bindings: { jump: ["Space", "mouse:right"], bump: ["B"], probe: ["F1", "`"] } }] },
     }),
     game: counterGame,
     seed: 7,
@@ -88,6 +88,10 @@ const app = startGame({
         }
         if (event.type === "actionPressed" && event.action === "bump") {
             running.dispatch({ type: "bump" });
+        }
+        // tools/verify.py checks which input a debug build keeps for its own windows
+        if (event.type === "pointerDown" || (event.type === "actionPressed" && event.action === "probe")) {
+            log(`fixture: ${describeEvent(event)}`);
         }
     },
     gameEvent: (_running, stamped) => {
@@ -187,6 +191,15 @@ function setMenuPause(paused: boolean): void {
     }
 }
 
+/** Pauses or resumes the clock as a debug tool does. */
+function setDebugPause(paused: boolean): void {
+    if (paused) {
+        clock.pause("debug");
+    } else {
+        clock.resume("debug");
+    }
+}
+
 /** Returns a texture's state after loading it into a new scope, then releases the scope. */
 function loadAndRelease(): string {
     const scope = assets.createScope();
@@ -249,6 +262,7 @@ export {
     moveDestroyedNode,
     refuse,
     reportScenes,
+    setDebugPause,
     setMenuPause,
     startTweens,
     takeEvents,

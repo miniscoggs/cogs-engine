@@ -20,7 +20,7 @@ if(WIN32)
     endif()
     if(COGS_DEBUG_HOST) # Release builds have only the no-op DebugHost
         target_sources(cogs_gpu_tests PRIVATE overlay_test.cpp)
-        target_link_libraries(cogs_gpu_tests PRIVATE cogs_debug)
+        target_link_libraries(cogs_gpu_tests PRIVATE cogs_debug cogs_imgui)
     endif()
     cogs_target_warnings(cogs_gpu_tests)
     cogs_copy_runtime_dlls(cogs_gpu_tests)

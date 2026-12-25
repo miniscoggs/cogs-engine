@@ -74,6 +74,8 @@ GALLERY_LOG = ["gallery: play pressed", "gallery: dialog opened", "gallery: dial
 WINDOW_POINTS = (800, 450)
 WINDOW_DISPLAY_SCALE = 1.6
 WINDOW_SAFE_POINTS = (8, 16, 24, 32)  # left, top, right, bottom
+DEBUG_INPUT_SCRIPT = REPO_ROOT / "tests" / "fixtures" / "debug_input.sim"
+DEBUG_INPUT_FRAMES = 80  # past the script's last line
 ERRORS_APP = "errors"  # tests/errors, a game that throws on request
 ERRORS_SCRIPTS = REPO_ROOT / "tests" / "fixtures" / "errors"
 ERRORS_LOG = "faulty: "  # what starts the lines it logs
@@ -297,6 +299,19 @@ def run_window_flags_smoke(preset, environment, app, app_dir):
                           f"not {reported}")
 
 
+def run_debug_input_smoke(preset, environment, app_dir):
+    """Plays keys and presses at the scripted fixture, which logs those that reach it: a debug build
+    keeps F1, the grave key and presses on its stats from the game, a release build nothing."""
+    beside, on_stats = "fixture: pointerDown 0 100,300", "fixture: pointerDown 0 850,40"
+    probe = "fixture: actionPressed probe"
+    expected = ([beside, on_stats] if preset.endswith("-debug")
+                else [probe, probe, on_stats, beside, probe, on_stats])
+    run_scripted_app_smoke(preset, environment, SCRIPTED_APP, app_dir, "debug input smoke",
+                           ["--size", GALLERY_WINDOW, "--display-scale", "1", "--simulate",
+                            str(DEBUG_INPUT_SCRIPT)],
+                           DEBUG_INPUT_FRAMES, "fixture: ", expected)
+
+
 def run_errors_smoke(preset, environment, app_dir):
     """Runs the game that throws on request: what it throws must reach the expected rungs of the
     engine's error ladder and leave its state alone, and hold a debug build under its panel."""
@@ -355,6 +370,7 @@ def run_smoke_checks(preset, environment):
         check_web_outputs(preset, playground_dir)
         return
     run_window_flags_smoke(preset, environment, SCRIPTED_APP, build_dir / "tests" / "scripted_app")
+    run_debug_input_smoke(preset, environment, build_dir / "tests" / "scripted_app")
     run_errors_smoke(preset, environment, build_dir / "tests" / "errors")
     executable = playground_dir / ("playground.exe" if IS_WINDOWS else "playground")
     command = [str(executable), "--frames", "120", "--exit"]

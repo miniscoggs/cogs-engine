@@ -75,8 +75,8 @@ class App {
     App &operator=(const App &) = delete;
 
     virtual AppResult init() { return AppResult::Continue; }
-    // Called first for every event: true when something drawn over the game, eg the debug
-    // overlay's panel, takes it, so input() never sees it. event() is still called.
+    // Called first for every event: true when something drawn over the game, eg a debug
+    // window, takes it, so input() never sees it. event() is still called.
     virtual bool claims_input(const SDL_Event & /*event*/) { return false; }
     // The default quits when the platform asks to, eg the last window closing.
     virtual AppResult event(const SDL_Event &event);

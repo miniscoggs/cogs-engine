@@ -164,9 +164,13 @@ struct RuntimeState {
     std::vector<int> recovery_rungs;
     std::uint64_t errors_handled = 0; // the script's error count when it was last looked at
     std::uint64_t error_holds = 0;
-    bool held_by_error = false;
+    bool held_by_error = false; // this and held_by_tools are what holds the clock's Debug reason
+    bool held_by_tools = false;
     bool failed = false;
 };
+
+// Sets the clock's Debug reason by its two holders; call it when either changes.
+void update_debug_pause(RuntimeState &impl);
 
 // Makes impl.bindings or impl.contexts what the connected input uses; while a script loads the
 // input is left alone, and load() applies both when it has started.

@@ -305,6 +305,7 @@ declare namespace cogs_native {
 
     // clock: the game clock behind pause reasons and a time scale
 
+    /** Holds a reason. "debug" is shared with the engine's hold on a script error, which a script cannot lift. */
     function clock_pause(reason: PauseReason): void;
     function clock_resume(reason: PauseReason): void;
     /** Whether any reason holds, or the given one. */

@@ -10,8 +10,6 @@
 #include "cogs/render/renderer.h"
 #include "cogs/render/sprite_batch.h"
 
-#include <SDL3/SDL_touch.h>
-
 #include <cstdint>
 #include <memory>
 #include <string>
@@ -54,7 +52,6 @@ class ScriptedApp : public App {
     void apply_fullscreen(); // does what the script last asked for, if anything
     view::Vec2 window_pixels() const;
     void update_metrics(); // hands the window's size, scale and safe area to the tree
-    bool over_overlay(float x, float y) const;
     void show_error(const script::ScriptError &error);
     bool closes_failed_game(const SDL_Event &event) const;
     void draw_failure();
@@ -71,11 +68,7 @@ class ScriptedApp : public App {
     std::unique_ptr<GameRuntime> runtime_; // after the services it uses, so it goes first
     std::unique_ptr<dev::HotReload> hot_reload_; // null unless built with COGS_DEV_TOOLS
     bool gpu_created_ = false;
-    // mouse buttons (bit n-1 for button n) and fingers whose press began on the overlay's panel,
-    // and buttons whose press began on the game: each keeps its pointer until released
-    std::uint32_t overlay_buttons_ = 0;
-    std::uint32_t game_buttons_ = 0;
-    std::vector<SDL_FingerID> overlay_fingers_;
+    bool event_claimed_ = false; // claims_input()'s answer, for the event() that follows it
     std::uint64_t frames_ = 0;
     std::uint64_t frames_drawn_ = 0;
     // frames that began with the clock paused, and the ticks they ran (none unless stepped)

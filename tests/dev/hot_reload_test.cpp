@@ -239,6 +239,21 @@ TEST_CASE("a hot reload ends an error's hold") {
     CHECK(fixture.runtime->error_holds() == 1); // still told in the exit report
 }
 
+TEST_CASE("a hot reload keeps the tools' pause while it ends an error's hold") {
+    cogs::game::GameRuntimeOptions options;
+    options.pause_on_error = true;
+    ReloadFixture fixture(options);
+    fixture.runtime->hold_for_tools(true);
+    fixture.runtime->script().report_error({"a hook", "broken on purpose", ""});
+    fixture.run_frame();
+    REQUIRE(fixture.runtime->held_by_error());
+    fixture.install("v2");
+    REQUIRE(fixture.settle() == ReloadResult::Reloaded);
+    CHECK_FALSE(fixture.runtime->held_by_error());
+    CHECK(fixture.runtime->held_by_tools());
+    CHECK(fixture.runtime->clock().paused_for(cogs::PauseReason::Debug));
+}
+
 TEST_CASE("a change still being written is loaded only once it settles") {
     ReloadFixture fixture;
     fixture.install("v2");

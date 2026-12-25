@@ -3,13 +3,18 @@
 #include "cogs/core/arena.h"
 #include "cogs/core/memory.h"
 #include "cogs/debug/debug_host.h"
+#include "cogs/input/input.h"
 #include "cogs/render/sprite_batch.h"
 
 #include <SDL3/SDL_events.h>
+#include <SDL3/SDL_mouse.h>
 #include <doctest/doctest.h>
+#include <imgui.h>
 
 #include <cstdint>
 #include <cstring>
+#include <string>
+#include <vector>
 
 namespace {
 
@@ -74,6 +79,63 @@ SDL_Event key_down(SDL_Keycode key, bool repeat) {
     event.key.key = key;
     event.key.repeat = repeat;
     return event;
+}
+
+SDL_Event scancode_event(SDL_Scancode scancode, bool down) {
+    SDL_Event event{};
+    event.type = down ? SDL_EVENT_KEY_DOWN : SDL_EVENT_KEY_UP;
+    event.key.scancode = scancode;
+    event.key.down = down;
+    return event;
+}
+
+SDL_Event button_event(bool down, float x, float y) {
+    SDL_Event event{};
+    event.type = down ? SDL_EVENT_MOUSE_BUTTON_DOWN : SDL_EVENT_MOUSE_BUTTON_UP;
+    event.button.button = SDL_BUTTON_LEFT;
+    event.button.down = down;
+    event.button.x = x;
+    event.button.y = y;
+    return event;
+}
+
+SDL_Event motion_event(float x, float y) {
+    SDL_Event event{};
+    event.type = SDL_EVENT_MOUSE_MOTION;
+    event.motion.x = x;
+    event.motion.y = y;
+    return event;
+}
+
+SDL_Event wheel_event(float x, float y) {
+    SDL_Event event{};
+    event.type = SDL_EVENT_MOUSE_WHEEL;
+    event.wheel.y = 1.0f;
+    event.wheel.mouse_x = x;
+    event.wheel.mouse_y = y;
+    return event;
+}
+
+// a finger at a point of the frame, which SDL gives as fractions of it
+SDL_Event finger_event(SDL_EventType type, float x, float y) {
+    SDL_Event event{};
+    event.type = type;
+    event.tfinger.touchID = 1;
+    event.tfinger.fingerID = 1;
+    event.tfinger.x = x / static_cast<float>(frame_width);
+    event.tfinger.y = y / static_cast<float>(frame_height);
+    return event;
+}
+
+constexpr float probe_x = 100.0f; // where the probe window is, and its size
+constexpr float probe_y = 60.0f;
+constexpr float probe_width = 200.0f;
+constexpr float probe_height = 150.0f;
+
+int place_probe() {
+    ImGui::SetNextWindowPos(ImVec2(probe_x, probe_y));
+    ImGui::SetNextWindowSize(ImVec2(probe_width, probe_height));
+    return ImGuiWindowFlags_NoResize;
 }
 
 } // namespace
@@ -174,4 +236,119 @@ TEST_CASE("the overlay needs a ready renderer") {
     CHECK_FALSE(host.initialised());
     host.set_visible(true);
     CHECK_FALSE(host.begin_frame(cogs::StepResult{}));
+}
+
+TEST_CASE("a registered window is listed, and draws and reports its rectangle while shown") {
+    OverlayScene scene;
+    const cogs::render::Image without = scene.draw();
+    int draws = 0;
+    const auto draw_probe = [&draws] {
+        ++draws;
+        ImGui::TextUnformatted("probe");
+    };
+    CHECK(scene.host.register_window(
+        {"probe", "Probe", cogs::debug::WindowTier::Dev, draw_probe, place_probe}));
+    CHECK_FALSE(scene.host.register_window({"probe", "Another", {}, {}, {}}));
+    const std::vector<cogs::debug::WindowInfo> windows = scene.host.windows();
+    REQUIRE(windows.size() == 3);
+    CHECK(windows[0].name == "perf");
+    CHECK(windows[1].name == "error");
+    CHECK(windows[2].name == "probe");
+    CHECK(windows[2].title == "Probe");
+    CHECK(windows[2].tier == cogs::debug::WindowTier::Dev);
+    CHECK_FALSE(windows[2].visible);
+    CHECK(scene.draw().pixels == without.pixels);
+    CHECK(draws == 0);
+
+    CHECK(scene.host.show_window("probe"));
+    CHECK_FALSE(scene.host.show_window("nothing"));
+    CHECK(scene.host.window_visible("probe"));
+    const cogs::render::Image with = scene.draw();
+    CHECK(draws == 1);
+    const cogs::debug::PanelRect rect = scene.host.window_rect("probe");
+    CHECK(rect.x == probe_x);
+    CHECK(rect.y == probe_y);
+    CHECK(rect.width == probe_width);
+    CHECK(rect.height == probe_height);
+    CHECK_FALSE(same_pixel(without, with, 200, 150)); // its background, over the clear colour
+    CHECK(same_pixel(without, with, 50, 30));
+
+    CHECK(scene.host.show_window("probe", false));
+    CHECK(scene.host.window_rect("probe").width == 0.0f);
+    CHECK(scene.draw().pixels == without.pixels);
+    cogs::test::check_no_device_errors(scene.renderer);
+}
+
+TEST_CASE("a press on a registered window stays from the game and one beside it does not") {
+    OverlayScene scene;
+    scene.host.register_window({"probe", "Probe", {}, {}, place_probe});
+    scene.host.show_window("probe");
+    for (int frame = 0; frame < settle_frames; ++frame) {
+        scene.draw();
+    }
+    cogs::input::Input input;
+    input.set_pointer_space(static_cast<float>(frame_width), static_cast<float>(frame_height),
+                            1.0f);
+    cogs::input::InputFrame frame;
+    // hands the events over as the app host does; how many pointer events reached the game
+    const auto pointer_events = [&](const std::vector<SDL_Event> &events) {
+        for (const SDL_Event &event : events) {
+            if (!scene.host.claims_input(event)) {
+                input.handle_event(event);
+            }
+        }
+        input.end_frame(frame);
+        return frame.pointer_events().size();
+    };
+    CHECK(pointer_events({button_event(true, 150, 100), button_event(false, 150, 100)}) == 0);
+    CHECK(pointer_events({button_event(true, 20, 20), button_event(false, 20, 20)}) == 2);
+    // a press keeps to where it began until it is released
+    CHECK(pointer_events({button_event(true, 150, 100), motion_event(20, 20),
+                          button_event(false, 20, 20)}) == 0);
+    CHECK(pointer_events({button_event(true, 20, 20), motion_event(150, 100),
+                          button_event(false, 150, 100)}) == 3);
+    CHECK(pointer_events({finger_event(SDL_EVENT_FINGER_DOWN, 150, 100),
+                          finger_event(SDL_EVENT_FINGER_UP, 20, 20)}) == 0);
+    CHECK(pointer_events({finger_event(SDL_EVENT_FINGER_DOWN, 20, 20),
+                          finger_event(SDL_EVENT_FINGER_UP, 20, 20)}) == 2);
+    CHECK(scene.host.claims_input(wheel_event(150, 100)));
+    CHECK_FALSE(scene.host.claims_input(wheel_event(20, 20)));
+
+    scene.host.show_window("probe", false);
+    CHECK(pointer_events({button_event(true, 150, 100), button_event(false, 150, 100)}) == 2);
+    cogs::test::check_no_device_errors(scene.renderer);
+}
+
+TEST_CASE("keys are the host's while a window wants text, and F1 and the grave key always") {
+    OverlayScene scene;
+    char typed[16] = "";
+    bool wants_text = false;
+    const auto draw_field = [&typed, &wants_text] {
+        if (wants_text) {
+            ImGui::SetKeyboardFocusHere();
+        }
+        ImGui::InputText("field", typed, sizeof(typed));
+    };
+    scene.host.register_window({"probe", "Probe", {}, draw_field, place_probe});
+    scene.host.show_window("probe");
+    scene.draw();
+    SDL_Event text{};
+    text.type = SDL_EVENT_TEXT_INPUT;
+    CHECK(scene.host.claims_input(scancode_event(SDL_SCANCODE_F1, true)));
+    CHECK(scene.host.claims_input(scancode_event(SDL_SCANCODE_F1, false)));
+    CHECK(scene.host.claims_input(scancode_event(SDL_SCANCODE_GRAVE, true)));
+    CHECK_FALSE(scene.host.claims_input(scancode_event(SDL_SCANCODE_A, true)));
+    CHECK_FALSE(scene.host.claims_input(text));
+
+    wants_text = true;
+    for (int frame = 0; frame < settle_frames; ++frame) {
+        scene.draw();
+    }
+    CHECK(scene.host.claims_input(text));
+    CHECK_FALSE(scene.host.claims_input(scancode_event(SDL_SCANCODE_A, false))); // held before
+    CHECK(scene.host.claims_input(scancode_event(SDL_SCANCODE_B, true)));
+    scene.host.show_window("probe", false);
+    CHECK(scene.host.claims_input(scancode_event(SDL_SCANCODE_B, false))); // its press was too
+    CHECK_FALSE(scene.host.claims_input(scancode_event(SDL_SCANCODE_B, true)));
+    cogs::test::check_no_device_errors(scene.renderer);
 }

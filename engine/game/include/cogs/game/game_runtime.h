@@ -103,7 +103,8 @@ class GameRuntime {
     // Hands text from save_state() to the next load(), for startGame to restore from.
     void carry_state(std::string text);
     // Takes over the previous runtime's clock (keeping this one's menu pause, which its scenes
-    // hold, and ending an error's hold), its background state and the events it had queued.
+    // hold, and ending an error's hold but not the tools'), its background state and the events it
+    // had queued.
     void continue_from(GameRuntime &previous);
     // Adds to `into` a reference to every asset held by the scopes this runtime's script created.
     void share_assets(assets::AssetScope into);
@@ -143,6 +144,10 @@ class GameRuntime {
     // reason is set, and frame() neither calls the script nor hands it later the presses it missed.
     bool held_by_error() const;
     void resume_from_error(); // ends the hold and recovers; nothing when not held
+    // The Debug reason's other holder: development tools and a script's clock.pause("debug"). The
+    // script is still called, as in any pause, and the reason is lifted once neither holds it.
+    bool held_by_tools() const;
+    void hold_for_tools(bool held);
     // Past recovery: the last rung was reached, or load() failed. The script is not called again.
     bool failed() const;
     const std::vector<int> &recovery_rungs() const; // every rung used, in order, reloads included

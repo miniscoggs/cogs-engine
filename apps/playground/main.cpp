@@ -101,6 +101,8 @@ class PlaygroundApp : public cogs::App {
         return cogs::AppResult::Continue;
     }
 
+    bool claims_input(const SDL_Event &event) override { return debug_.claims_input(event); }
+
     cogs::AppResult event(const SDL_Event &event) override {
         if (event.type == SDL_EVENT_WINDOW_PIXEL_SIZE_CHANGED) {
             renderer_.resize(static_cast<std::uint32_t>(event.window.data1),

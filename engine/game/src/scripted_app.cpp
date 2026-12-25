@@ -78,10 +78,6 @@ constexpr bool supports_quit() {
 #endif
 }
 
-std::uint32_t button_bit(std::uint8_t button) {
-    return button >= 1 && button <= 32 ? std::uint32_t{1} << (button - 1) : 0;
-}
-
 // `text` as a JSON string, quotes included.
 std::string json_string(std::string_view text) {
     std::string quoted = "\"";
@@ -170,22 +166,11 @@ void ScriptedApp::apply_fullscreen() {
     }
 }
 
-bool ScriptedApp::over_overlay(float x, float y) const {
-    // both all zero while hidden
-    for (const debug::PanelRect &panel : {debug_.panel_rect(), debug_.error_panel_rect()}) {
-        if (panel.width > 0.0f && x >= panel.x && y >= panel.y && x < panel.x + panel.width &&
-            y < panel.y + panel.height) {
-            return true;
-        }
-    }
-    return false;
-}
-
 void ScriptedApp::show_error(const script::ScriptError &error) {
     debug_.show_error({error.label, error.message, error.traceback});
 }
 
-// A key, a button or a tap once the failure message has been up a moment, but not on a panel.
+// A key, a button or a tap once the failure message has been up a moment.
 bool ScriptedApp::closes_failed_game(const SDL_Event &event) const {
     if (runtime_ == nullptr || !runtime_->failed() || failure_frames_ < failure_least_frames) {
         return false;
@@ -194,75 +179,17 @@ bool ScriptedApp::closes_failed_game(const SDL_Event &event) const {
     case SDL_EVENT_KEY_DOWN:
         return !event.key.repeat;
     case SDL_EVENT_GAMEPAD_BUTTON_DOWN:
+    case SDL_EVENT_MOUSE_BUTTON_DOWN:
+    case SDL_EVENT_FINGER_DOWN:
         return true;
-    case SDL_EVENT_MOUSE_BUTTON_DOWN: {
-        const float density = SDL_GetWindowPixelDensity(window());
-        return !over_overlay(event.button.x * density, event.button.y * density);
-    }
-    case SDL_EVENT_FINGER_DOWN: {
-        const view::Vec2 pixels = window_pixels();
-        return !over_overlay(event.tfinger.x * pixels.x, event.tfinger.y * pixels.y);
-    }
     default:
         return false;
     }
 }
 
-// A press that begins on the overlay's panel belongs to the overlay until it is released, and a
-// press that begins on the game to the game, wherever the pointer then goes.
 bool ScriptedApp::claims_input(const SDL_Event &event) {
-    float density = window() != nullptr ? SDL_GetWindowPixelDensity(window()) : 1.0f;
-    switch (event.type) {
-    case SDL_EVENT_MOUSE_BUTTON_DOWN: {
-        std::uint32_t bit = button_bit(event.button.button);
-        if (game_buttons_ == 0 &&
-            (overlay_buttons_ != 0 ||
-             over_overlay(event.button.x * density, event.button.y * density))) {
-            overlay_buttons_ |= bit;
-            return true;
-        }
-        game_buttons_ |= bit;
-        return false;
-    }
-    case SDL_EVENT_MOUSE_BUTTON_UP: {
-        std::uint32_t bit = button_bit(event.button.button);
-        if ((overlay_buttons_ & bit) != 0) {
-            overlay_buttons_ &= ~bit;
-            return true;
-        }
-        game_buttons_ &= ~bit;
-        return false;
-    }
-    case SDL_EVENT_MOUSE_MOTION:
-        if (overlay_buttons_ != 0) {
-            return true;
-        }
-        return game_buttons_ == 0 &&
-               over_overlay(event.motion.x * density, event.motion.y * density);
-    case SDL_EVENT_FINGER_DOWN: {
-        view::Vec2 window = window_pixels();
-        if (over_overlay(event.tfinger.x * window.x, event.tfinger.y * window.y)) {
-            overlay_fingers_.push_back(event.tfinger.fingerID);
-            return true;
-        }
-        return false;
-    }
-    case SDL_EVENT_FINGER_MOTION:
-    case SDL_EVENT_FINGER_UP:
-    case SDL_EVENT_FINGER_CANCELED:
-        for (std::size_t index = 0; index < overlay_fingers_.size(); ++index) {
-            if (overlay_fingers_[index] == event.tfinger.fingerID) {
-                if (event.type != SDL_EVENT_FINGER_MOTION) {
-                    overlay_fingers_.erase(overlay_fingers_.begin() +
-                                           static_cast<std::ptrdiff_t>(index));
-                }
-                return true;
-            }
-        }
-        return false;
-    default:
-        return false;
-    }
+    event_claimed_ = debug_.claims_input(event);
+    return event_claimed_;
 }
 
 AppResult ScriptedApp::event(const SDL_Event &event) {
@@ -291,7 +218,7 @@ AppResult ScriptedApp::event(const SDL_Event &event) {
     if (debug_.process_event(event)) {
         return AppResult::Continue;
     }
-    if (closes_failed_game(event)) {
+    if (!event_claimed_ && closes_failed_game(event)) {
         request_quit(AppResult::Failure);
     }
     return App::event(event);

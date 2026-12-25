@@ -4,15 +4,19 @@
 #include "cogs/render/render_pass.h"
 #include "cogs/render/renderer.h"
 
+#include <cstdint>
+#include <functional>
 #include <memory>
 #include <string>
+#include <string_view>
+#include <vector>
 
 struct SDL_Window;
 union SDL_Event;
 
 namespace cogs::debug {
 
-// Where the overlay panel was last drawn, in target pixels; all zero while hidden.
+// Where a window was last drawn, in target pixels; all zero while hidden.
 struct PanelRect {
     float x = 0.0f;
     float y = 0.0f;
@@ -27,14 +31,38 @@ struct ErrorReport {
     std::string traceback;
 };
 
+// Display windows only read; Dev ones may change the game.
+enum class WindowTier : std::uint8_t { Display, Dev };
+
+struct DebugWindow {
+    std::string name;  // unique; what it is shown and hidden by
+    std::string title; // on its title bar
+    WindowTier tier = WindowTier::Display;
+    std::function<void()> draw; // its contents: ImGui calls, between the host's Begin and End
+    // For a window that places itself: called before Begin for any SetNextWindow calls, and returns
+    // its ImGuiWindowFlags. Without one the window can be moved, resized and closed.
+    std::function<int()> prepare;
+};
+
+struct WindowInfo {
+    std::string name;
+    std::string title;
+    WindowTier tier = WindowTier::Display;
+    bool visible = false;
+};
+
+inline constexpr std::string_view stats_window = "perf"; // F1 toggles it
+inline constexpr std::string_view error_window = "error";
+
 #if COGS_DEBUG_HOST
 
 inline constexpr bool debug_host_built = true;
 
-// Dear ImGui over the engine's renderer, with a frame-stats overlay toggled by F1. Per frame,
+// Dear ImGui over the engine's renderer, drawing the registered windows that are shown; its own are
+// the frame stats, toggled by F1, and the error panel. Per frame,
 // inside Renderer::begin_frame() / end_frame(): begin_frame(app.last_step()), any ImGui calls of
-// the app's own while it returns true, then end_frame(renderer.pass()) last, so the overlay
-// draws over the scene. One host at a time; its ImGui memory counts as MemCategory::ui.
+// the app's own while it returns true, then end_frame(renderer.pass()) last, so the windows
+// draw over the scene. One host at a time; its ImGui memory counts as MemCategory::ui.
 class DebugHost {
   public:
     DebugHost();
@@ -48,24 +76,35 @@ class DebugHost {
     void shutdown(); // before the renderer shuts down
     bool initialised() const;
 
+    // Adds a window, hidden, at any time; false, having logged, when its name is taken.
+    bool register_window(DebugWindow window);
+    bool show_window(std::string_view name, bool visible = true); // false when there is none
+    bool window_visible(std::string_view name) const;
+    PanelRect window_rect(std::string_view name) const;
+    std::vector<WindowInfo> windows() const; // in the order registered
+
+    // For App::claims_input(), once per event and before process_event(): whether the event is the
+    // host's, so the game must not see it. F1 and the grave key always are; a press is when it
+    // begins on a window, until released, as is the wheel over one; keys are while ImGui wants them.
+    bool claims_input(const SDL_Event &event);
     // Every SDL event; true when it was the F1 toggle, which the app should then ignore.
     bool process_event(const SDL_Event &event);
-    void set_visible(bool visible);
+    void set_visible(bool visible); // the stats window
     bool visible() const;
 
-    // Opens the error panel, or replaces what it shows, whether or not the overlay is visible; it
+    // Opens the error panel, or replaces what it shows, whatever else is shown; it
     // stays until its Resume button is pressed or hide_error().
     void show_error(ErrorReport report);
     void hide_error();
     bool take_resume(); // whether Resume was pressed since the last call
 
-    // Records the frame's timing for the overlay; true when an ImGui frame is open, that is when
-    // initialised with the overlay or the error panel shown.
+    // Records the frame's timing for the stats; true when an ImGui frame is open, that is when
+    // initialised with any window shown.
     bool begin_frame(const StepResult &step);
     void end_frame(render::RenderPass &pass);
 
-    PanelRect panel_rect() const;       // the stats panel
-    PanelRect error_panel_rect() const; // likewise all zero while there is no error to show
+    PanelRect panel_rect() const { return window_rect(stats_window); }
+    PanelRect error_panel_rect() const { return window_rect(error_window); }
 
   private:
     struct Impl;
@@ -82,6 +121,12 @@ class DebugHost {
     bool init(SDL_Window *, render::Renderer &) { return true; }
     void shutdown() {}
     bool initialised() const { return false; }
+    bool register_window(DebugWindow) { return false; }
+    bool show_window(std::string_view, bool = true) { return false; }
+    bool window_visible(std::string_view) const { return false; }
+    PanelRect window_rect(std::string_view) const { return {}; }
+    std::vector<WindowInfo> windows() const { return {}; }
+    bool claims_input(const SDL_Event &) { return false; }
     bool process_event(const SDL_Event &) { return false; }
     void set_visible(bool) {}
     bool visible() const { return false; }

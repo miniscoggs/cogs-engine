@@ -544,6 +544,42 @@ TEST_CASE("with pause_on_error an error holds the script until it is resumed") {
     CHECK(fixture.runtime.error_holds() == 1);
 }
 
+TEST_CASE("the clock's debug pause lifts only when neither an error nor the tools hold it") {
+    GameRuntimeOptions options;
+    options.pause_on_error = true;
+    Fixture fixture(options);
+    const auto debug_paused = [&fixture] {
+        return fixture.runtime.clock().paused_for(cogs::PauseReason::Debug);
+    };
+    fixture.runtime.hold_for_tools(true);
+    CHECK(debug_paused());
+    fixture.call("failNextFrame");
+    fixture.runtime.frame(tick_ns);
+    REQUIRE(fixture.runtime.held_by_error());
+
+    fixture.runtime.resume_from_error();
+    CHECK_FALSE(fixture.runtime.held_by_error());
+    CHECK(fixture.runtime.held_by_tools());
+    CHECK(debug_paused());
+    const cogs::game::FrameReport paused = fixture.runtime.frame(tick_ns * 2);
+    CHECK(paused.called);
+    CHECK(paused.ticks == 0);
+
+    fixture.call("setDebugPause", {false}); // a script's debug pause is the tools' hold
+    CHECK_FALSE(fixture.runtime.held_by_tools());
+    CHECK_FALSE(debug_paused());
+
+    fixture.call("setDebugPause", {true});
+    CHECK(fixture.runtime.held_by_tools());
+    fixture.call("failNextFrame");
+    fixture.runtime.frame(tick_ns);
+    fixture.call("setDebugPause", {false});
+    CHECK(fixture.runtime.held_by_error());
+    CHECK(debug_paused());
+    fixture.runtime.resume_from_error();
+    CHECK_FALSE(debug_paused());
+}
+
 TEST_CASE("errors on every frame climb the ladder until the script is given up") {
     Fixture fixture;
     for (int frame = 0; frame < 5; ++frame) {

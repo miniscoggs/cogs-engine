@@ -302,7 +302,7 @@ void follow_errors(RuntimeState &impl) {
     if (impl.options.pause_on_error) {
         impl.held_by_error = true;
         ++impl.error_holds;
-        impl.clock.pause(PauseReason::Debug);
+        update_debug_pause(impl);
         return;
     }
     recover(impl);
@@ -391,6 +391,14 @@ input::ActionMap build_action_map(const RuntimeState &impl) {
 }
 
 } // namespace
+
+void update_debug_pause(RuntimeState &impl) {
+    if (impl.held_by_error || impl.held_by_tools) {
+        impl.clock.pause(PauseReason::Debug);
+    } else {
+        impl.clock.resume(PauseReason::Debug);
+    }
+}
 
 void apply_bindings(RuntimeState &impl) {
     input::ActionMap map = build_action_map(impl);
@@ -538,9 +546,8 @@ void GameRuntime::continue_from(GameRuntime &previous) {
     RuntimeState &old = *previous.impl_;
     bool menu = impl.clock.paused_for(PauseReason::Menu);
     impl.clock.continue_from(old.clock);
-    if (old.held_by_error) {
-        impl.clock.resume(PauseReason::Debug);
-    }
+    impl.held_by_tools = old.held_by_tools;
+    update_debug_pause(impl);
     impl.recovery_rungs = old.recovery_rungs;
     impl.error_holds = old.error_holds;
     if (menu) {
@@ -716,8 +723,15 @@ void GameRuntime::resume_from_error() {
         return;
     }
     impl_->held_by_error = false;
-    impl_->clock.resume(PauseReason::Debug);
+    update_debug_pause(*impl_);
     recover(*impl_);
+}
+
+bool GameRuntime::held_by_tools() const { return impl_->held_by_tools; }
+
+void GameRuntime::hold_for_tools(bool held) {
+    impl_->held_by_tools = held;
+    update_debug_pause(*impl_);
 }
 
 bool GameRuntime::failed() const { return impl_->failed; }
