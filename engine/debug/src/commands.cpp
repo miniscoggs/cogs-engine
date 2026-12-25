@@ -97,7 +97,7 @@ std::optional<CommandValue> parse_bool(const std::string &text) {
 }
 
 std::optional<CommandValue> parse_choice(const CommandArgument &argument, const std::string &text) {
-    const std::vector<std::string> choices = argument.choices();
+    const std::vector<std::string> choices = argument.choices(text);
     return std::find(choices.begin(), choices.end(), text) != choices.end()
                ? std::optional<CommandValue>(text)
                : std::nullopt;
@@ -193,12 +193,13 @@ std::vector<std::string> key_names() {
     return names;
 }
 
-std::vector<std::string> argument_candidates(const CommandArgument &argument) {
+std::vector<std::string> argument_candidates(const CommandArgument &argument,
+                                             std::string_view typed) {
     switch (argument.type) {
     case ArgumentType::Bool:
         return {"on", "off"};
     case ArgumentType::Choice:
-        return argument.choices();
+        return argument.choices(typed);
     case ArgumentType::Key:
         return key_names();
     default:
@@ -210,7 +211,18 @@ bool starts_with_any_case(const std::string &text, const std::string &prefix) {
     return SDL_strncasecmp(text.c_str(), prefix.c_str(), prefix.size()) == 0;
 }
 
-// What is wrong with a command's definition; empty when nothing is.
+} // namespace
+
+const char *tier_name(Tier tier) { return tier == Tier::Dev ? "dev" : "display"; }
+
+std::string usage(const Command &command) {
+    std::string text = command.name;
+    for (const CommandArgument &argument : command.arguments) {
+        text += argument.optional ? " [" + argument.name + "]" : " <" + argument.name + ">";
+    }
+    return text;
+}
+
 std::string definition_error(const Command &command) {
     if (command.name.empty() || command.name.find_first_of(" \t\r\n\"") != std::string::npos) {
         return "its name is not one word";
@@ -233,18 +245,6 @@ std::string definition_error(const Command &command) {
     return {};
 }
 
-} // namespace
-
-const char *tier_name(Tier tier) { return tier == Tier::Dev ? "dev" : "display"; }
-
-std::string usage(const Command &command) {
-    std::string text = command.name;
-    for (const CommandArgument &argument : command.arguments) {
-        text += argument.optional ? " [" + argument.name + "]" : " <" + argument.name + ">";
-    }
-    return text;
-}
-
 bool CommandRegistry::add(Command command) {
     const std::string error = find(command.name) != nullptr ? "there is already one of that name"
                                                             : definition_error(command);
@@ -257,6 +257,10 @@ bool CommandRegistry::add(Command command) {
     });
     commands_.insert(place, std::make_unique<const Command>(std::move(command)));
     return true;
+}
+
+bool CommandRegistry::remove(std::string_view name) {
+    return std::erase_if(commands_, [&](const auto &command) { return command->name == name; }) > 0;
 }
 
 const Command *CommandRegistry::find(std::string_view name) const {
@@ -326,7 +330,7 @@ Completion CommandRegistry::complete(std::string_view line) const {
             all.push_back(known->name);
         }
     } else if (command != nullptr && words_before <= command->arguments.size()) {
-        all = argument_candidates(command->arguments[words_before - 1]);
+        all = argument_candidates(command->arguments[words_before - 1], typed.text);
     }
     for (const std::string &candidate : all) {
         if (starts_with_any_case(candidate, typed.text)) {

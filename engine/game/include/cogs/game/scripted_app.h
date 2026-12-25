@@ -49,7 +49,7 @@ class ScriptedApp : public App {
     void quit() override;
 
   private:
-    void adopt_setup(); // the window title and actions startGame asked for
+    void adopt_setup(); // the window title and actions startGame asked for, then after_load_
     void apply_fullscreen(); // does what the script last asked for, if anything
     view::Vec2 window_pixels() const;
     void update_metrics(); // hands the window's size, scale and safe area to the tree
@@ -67,7 +67,9 @@ class ScriptedApp : public App {
     audio::Audio audio_;
     render::SpriteBatch sprites_{frame_arena()};
     std::unique_ptr<GameRuntime> runtime_; // after the services it uses, so it goes first
-    std::vector<std::function<void()>> before_frame_; // the debug libraries', which use the above
+    // the debug libraries', which use the above
+    std::vector<std::function<void()>> before_frame_;
+    std::vector<std::function<void()>> after_load_;
     bool gpu_created_ = false;
     bool event_claimed_ = false; // claims_input()'s answer, for the event() that follows it
     std::uint64_t frames_ = 0;

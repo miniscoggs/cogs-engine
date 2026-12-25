@@ -1,0 +1,6 @@
+# Commands of the debug tools fixture's own, started with `+echo at launch`: `fail` throws, which must
+# not stop those after it, and the second pick asks for a part that is gone.
+5 command echo hello
+10 command fail
+15 command pick bolt
+20 command pick bolt

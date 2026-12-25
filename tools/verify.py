@@ -73,6 +73,7 @@ SHADER_REBUILD_CHECK = REPO_ROOT / "tools" / "tests" / "check_shader_rebuild.py"
 GENERATED_ASSETS_CHECK = REPO_ROOT / "tools" / "assets" / "gen_test_assets.py"
 SCRIPTED_APP = "scripted_fixture_app"  # tests/scripted_app, a game executable from a bundle
 HOST_ONLY_APP = "host_only_app"  # the same with no debug library but the host
+DEBUG_TOOLS_APP = "debug_tools_app"  # tests/debug_tools, with debug commands of its own
 DEMO_APP = "demo"  # apps/demo, Cog Catcher
 GALLERY_APP = "ui_gallery"  # tests/ui_gallery, every widget on one screen
 GALLERY_SCRIPT = REPO_ROOT / "tests" / "fixtures" / "ui_gallery.sim"
@@ -87,6 +88,8 @@ WINDOW_SAFE_POINTS = (8, 16, 24, 32)  # left, top, right, bottom
 DEBUG_INPUT_SCRIPT = REPO_ROOT / "tests" / "fixtures" / "debug_input.sim"
 DEBUG_INPUT_FRAMES = 80  # past the script's last line
 DEBUG_COMMANDS_SCRIPT = REPO_ROOT / "tests" / "fixtures" / "debug_commands.sim"
+DEBUG_TOOLS_SCRIPT = REPO_ROOT / "tests" / "fixtures" / "debug_tools.sim"
+DEBUG_TOOLS_FRAMES = 60  # well past the script's last line
 # played in turn on one storage folder
 CONSOLE_SCRIPTS = [REPO_ROOT / "tests" / "fixtures" / name
                    for name in ("console.sim", "console_again.sim")]
@@ -114,10 +117,11 @@ APP_DIRS = {
     DEMO_APP: "apps/demo",
     "cogs_headless": "apps/headless",
     SCRIPTED_APP: "tests/scripted_app",
+    DEBUG_TOOLS_APP: "tests/debug_tools",
     GALLERY_APP: "tests/ui_gallery",
     ERRORS_APP: "tests/errors",
 }
-BUNDLED_APPS = (SCRIPTED_APP, DEMO_APP, GALLERY_APP, ERRORS_APP)  # those of APP_DIRS with scripts
+BUNDLED_APPS = (SCRIPTED_APP, DEBUG_TOOLS_APP, DEMO_APP, GALLERY_APP, ERRORS_APP)  # those of APP_DIRS with scripts
 TESTS_BUNDLE = "demo_script_tests"  # holds the demo's tests and the testing library
 DEMO_DEBUG_ENTRY = "apps.demo.src.debug.main"
 DEMO_BUNDLE_TARGET = "demo_scripts_demo"  # the CMake target of the demo's bundle alone
@@ -270,9 +274,9 @@ def json_summary(label, output):
 
 
 def run_scripted_app_smoke(preset, environment, app, app_dir, label, flags=(), frames=20,
-                           log_prefix=None, expected_log=(), storage=None):
+                           log_prefix=None, expected_log=(), storage=None, script_errors=0):
     """Runs a scripted app, a game built from a bundle, which must draw, quit cleanly and end its
-    report with a JSON summary showing no script or WebGPU errors. The lines it logs that start
+    report with a JSON summary showing script_errors and no WebGPU errors. The lines it logs that start
     with log_prefix, or any of several, must be expected_log. Returns the summary, or None on web, where the app is
     not run."""
     label = f"{preset} {label}"
@@ -294,7 +298,7 @@ def run_scripted_app_smoke(preset, environment, app, app_dir, label, flags=(), f
         raise VerifyError(f"{label}: the app reported WebGPU errors")
     lines = output.strip().splitlines()
     summary = json_summary(label, output)
-    if summary.get("script_errors") != 0 or summary.get("gpu_errors") != 0:
+    if summary.get("script_errors") != script_errors or summary.get("gpu_errors") != 0:
         raise VerifyError(f"{label}: the summary reports errors: {lines[-1]}")
     if not summary.get("frames_drawn") or not summary.get("sprites"):
         raise VerifyError(f"{label}: the app drew nothing: {lines[-1]}")
@@ -372,6 +376,21 @@ def run_debug_libraries_smoke(preset, environment, app_dir):
                            expected_log=["cogs-debug: host"])
 
 
+def run_debug_tools_smoke(preset, environment, app_dir):
+    """Runs the console commands a game's own debug code defines, one of which throws: that must be
+    counted and printed, and the game must run on, neither held nor recovered."""
+    expected = ["at launch", "hello", "fail failed: Error: failed on purpose", "picked bolt",
+                "pick: 'bolt' is not one of its choices for <part>", "usage: pick <part>"]
+    summary = run_scripted_app_smoke(
+        preset, environment, DEBUG_TOOLS_APP, app_dir, "debug tools smoke",
+        ["+echo", "at", "launch", "--simulate", str(DEBUG_TOOLS_SCRIPT)], DEBUG_TOOLS_FRAMES,
+        "cogs-debug: > ", [f"cogs-debug: > {line}" for line in expected], script_errors=1)
+    # a tick is about two frames, so this many run only if they still do after the error
+    if summary.get("paused_frames") != 0 or summary.get("recovery_rungs") != [] or \
+            summary.get("ticks", 0) < DEBUG_TOOLS_FRAMES // 4:
+        raise VerifyError(f"{preset} debug tools smoke: the game did not run on: {summary}")
+
+
 def run_console_smoke(preset, environment, app_dir):
     """Types into the debug console of the scripted fixture, which logs the actions that reach it:
     none may while the console is open. A second run must have the first's history and binds."""
@@ -435,6 +454,8 @@ def run_smoke_checks(preset, environment):
     build_dir = REPO_ROOT / "build" / preset
     run_scripted_app_smoke(preset, environment, SCRIPTED_APP, build_dir / "tests" / "scripted_app",
                            "scripted app smoke")
+    run_scripted_app_smoke(preset, environment, DEBUG_TOOLS_APP,
+                           build_dir / "tests" / "debug_tools", "debug tools app smoke")
     run_scripted_app_smoke(preset, environment, DEMO_APP, build_dir / "apps" / "demo",
                            "demo smoke")
     run_scripted_app_smoke(preset, environment, GALLERY_APP, build_dir / "tests" / "ui_gallery",
@@ -451,6 +472,7 @@ def run_smoke_checks(preset, environment):
     run_debug_commands_smoke(preset, environment, build_dir / "tests" / "scripted_app")
     if preset.endswith("-debug"):
         run_debug_libraries_smoke(preset, environment, build_dir / "tests" / "scripted_app")
+        run_debug_tools_smoke(preset, environment, build_dir / "tests" / "debug_tools")
         run_console_smoke(preset, environment, build_dir / "tests" / "scripted_app")
     run_errors_smoke(preset, environment, build_dir / "tests" / "errors")
     executable = playground_dir / ("playground.exe" if IS_WINDOWS else "playground")

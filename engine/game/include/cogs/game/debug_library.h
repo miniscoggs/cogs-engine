@@ -1,5 +1,7 @@
 #pragma once
 
+#include "cogs/game/runtime_module.h"
+
 #include <functional>
 #include <memory>
 #include <string>
@@ -29,6 +31,9 @@ struct DebugTarget {
     const std::string &bundle_path;
     std::vector<std::function<void()>> &before_frame; // run each frame until the game has failed
     std::function<void()> adopt_runtime;              // to be called once `runtime` is another
+    // run once `runtime` has loaded the game, before any command, and again after a hot reload
+    std::vector<std::function<void()>> &after_load;
+    std::vector<RuntimeModuleFactory> &modules; // what every runtime is made with
 };
 
 // Each library's one entry point, called before the game loads.

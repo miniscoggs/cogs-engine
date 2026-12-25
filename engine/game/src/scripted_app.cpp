@@ -94,7 +94,8 @@ AppResult ScriptedApp::init() {
     audio_.init(); // a machine with no playback device runs silent
     for (const DebugRegistration register_library : app_config_.debug_libraries) {
         register_library({debug_, runtime_, assets_, audio_, app_config_.bundle_path,
-                          before_frame_, [this] { adopt_setup(); }});
+                          before_frame_, [this] { adopt_setup(); }, after_load_,
+                          app_config_.modules});
     }
     GameRuntimeOptions runtime_options;
     runtime_options.storage_dir = command_line.storage_dir;
@@ -130,6 +131,9 @@ void ScriptedApp::adopt_setup() {
     // script's action ids
     set_action_map(runtime_->action_map());
     apply_fullscreen();
+    for (const std::function<void()> &step : after_load_) {
+        step();
+    }
 }
 
 void ScriptedApp::apply_fullscreen() {
@@ -366,6 +370,7 @@ void ScriptedApp::quit() {
                 name, script_errors, nodes, ticks, frames_, frames_drawn_, paused_frames_,
                 static_cast<double>(clock().elapsed_ns()) / nanoseconds_per_second);
     before_frame_.clear();
+    after_load_.clear();
     runtime_.reset(); // closes the script before the services it used go
     audio_.shutdown();
     assets_.release_scope(assets::AssetScope::Scene);

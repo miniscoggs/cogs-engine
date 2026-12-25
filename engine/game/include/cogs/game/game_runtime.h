@@ -170,6 +170,10 @@ class GameRuntime {
     // How many natives the script has called since the last frame() began, by group: the name up
     // to its first underscore, eg `node`. Not counted: log and guard, which are the ScriptHost's.
     const std::map<std::string, std::uint32_t> &native_calls() const;
+
+    // After a call into the script that was not the game's own, eg a console command, has failed:
+    // the error stays logged and counted, but the next frame neither holds for it nor recovers.
+    void excuse_error();
 #endif
 
   private:

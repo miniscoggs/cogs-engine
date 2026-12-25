@@ -3,6 +3,7 @@
 #include "cogs/assets/assets.h"
 #include "cogs/view/view_tree.h"
 
+#include <functional>
 #include <memory>
 #include <span>
 #include <string_view>
@@ -31,6 +32,6 @@ class RuntimeModule {
     virtual void after_script(view::ViewTree &tree, const assets::Assets &assets) = 0;
 };
 
-using RuntimeModuleFactory = std::unique_ptr<RuntimeModule> (*)();
+using RuntimeModuleFactory = std::function<std::unique_ptr<RuntimeModule>()>;
 
 } // namespace cogs::game

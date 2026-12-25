@@ -31,7 +31,9 @@ struct CommandArgument {
     std::string name;
     ArgumentType type = ArgumentType::Text;
     bool optional = false; // only optional ones may follow
-    std::function<std::vector<std::string>()> choices = {}; // for Choice, asked each time
+    // For Choice, asked each time: at least those that start with the text given, which is all of a
+    // word being checked and as much as is typed of one being completed.
+    std::function<std::vector<std::string>(std::string_view)> choices = {};
 };
 
 using CommandValue = std::variant<std::int64_t, double, bool, std::string>;
@@ -57,6 +59,7 @@ class CommandRegistry {
   public:
     // False, having logged why, when the name is taken or the command is malformed.
     bool add(Command command);
+    bool remove(std::string_view name); // not while it runs; false when there is none
     const Command *find(std::string_view name) const;
     std::vector<const Command *> commands() const; // by name
 
@@ -80,5 +83,6 @@ class CommandRegistry {
 };
 
 std::string usage(const Command &command); // eg `help [command]`
+std::string definition_error(const Command &command); // what is malformed in it; empty when nothing is
 
 } // namespace cogs::debug

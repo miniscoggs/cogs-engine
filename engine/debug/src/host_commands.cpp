@@ -7,6 +7,7 @@
 
 #include <optional>
 #include <string>
+#include <string_view>
 #include <utility>
 #include <vector>
 
@@ -17,7 +18,7 @@ namespace {
 using Values = std::vector<CommandValue>;
 
 void add_help(CommandRegistry &commands) {
-    const auto names = [&commands] {
+    const auto names = [&commands](std::string_view) {
         std::vector<std::string> all;
         for (const Command *command : commands.commands()) {
             all.push_back(command->name);
@@ -52,7 +53,7 @@ void add_list(CommandRegistry &commands) {
 // `show`, `hide` or, for no `visibility`, `toggle`
 void add_visibility(DebugHost &host, std::string name, std::string help,
                     std::optional<bool> visibility) {
-    const auto displays = [&host] {
+    const auto displays = [&host](std::string_view) {
         std::vector<std::string> all;
         for (WindowInfo &window : host.windows()) {
             all.push_back(std::move(window.name));
@@ -76,7 +77,8 @@ void add_stat(DebugHost &host) {
     host.commands().add({"stat",
                          "turns a small readout on or off, or with neither the other way",
                          Tier::Display,
-                         {{"name", ArgumentType::Choice, false, [&host] { return host.stats(); }},
+                         {{"name", ArgumentType::Choice, false,
+                           [&host](std::string_view) { return host.stats(); }},
                           {"on|off", ArgumentType::Bool, true}},
                          [&host](const Values &values, const CommandOutput &print) {
                              const auto &name = std::get<std::string>(values[0]);

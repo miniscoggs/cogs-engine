@@ -4,6 +4,7 @@
 
 #include <optional>
 #include <string>
+#include <string_view>
 #include <vector>
 
 namespace {
@@ -123,7 +124,7 @@ TEST_CASE("a damaged console.json is set aside, and the console starts afresh") 
 TEST_CASE("Tab puts in each candidate in turn, and moves on from an only one") {
     CommandRegistry commands;
     const auto run = [](const auto &, const auto &) {};
-    const auto fruit = [] { return Lines{"apple", "apricot", "blood orange"}; };
+    const auto fruit = [](std::string_view) { return Lines{"apple", "apricot", "blood orange"}; };
     REQUIRE(commands.add({"pick",
                           "",
                           cogs::debug::Tier::Display,

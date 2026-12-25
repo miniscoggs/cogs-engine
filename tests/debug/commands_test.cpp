@@ -7,6 +7,7 @@
 #include <limits>
 #include <optional>
 #include <string>
+#include <string_view>
 #include <utility>
 #include <vector>
 
@@ -22,7 +23,8 @@ using cogs::debug::Tier;
 using Values = std::vector<CommandValue>;
 using Lines = std::vector<std::string>;
 
-Lines fruit() { return {"apple", "apricot", "blood orange"}; }
+// all of them, whatever is typed: the registry picks
+Lines fruit(std::string_view) { return {"apple", "apricot", "blood orange"}; }
 
 // A registry with one command, `probe`, that records the values it was run with.
 struct Probe {
@@ -202,11 +204,32 @@ TEST_CASE("the word being typed completes to command names, then to its argument
 
 TEST_CASE("the choices are asked for each time") {
     Lines levels = {"one"};
-    Probe probe({{"level", ArgumentType::Choice, false, [&levels] { return levels; }}});
+    Probe probe({{"level", ArgumentType::Choice, false, [&levels](std::string_view) { return levels; }}});
     CHECK_FALSE(probe.run("probe two"));
     levels.push_back("two");
     CHECK(probe.run("probe two"));
     CHECK(completed(probe.registry, "probe t") == Lines{"two"});
+}
+
+TEST_CASE("the choices are asked for with what is typed") {
+    Lines typed;
+    Probe probe({{"level", ArgumentType::Choice, false, [&typed](std::string_view text) {
+                      typed.emplace_back(text);
+                      return Lines{"one", "two"};
+                  }}});
+    CHECK(probe.run("probe one"));
+    CHECK(completed(probe.registry, "probe t") == Lines{"two"});
+    CHECK(completed(probe.registry, "probe ") == Lines{"one", "two"});
+    CHECK(typed == Lines{"one", "t", ""});
+}
+
+TEST_CASE("a removed command is gone and its name free") {
+    Probe probe({});
+    CHECK(probe.registry.remove("probe"));
+    CHECK_FALSE(probe.registry.remove("probe"));
+    CHECK(probe.registry.find("probe") == nullptr);
+    CHECK(probe.registry.add({"probe", "another", Tier::Display, {},
+                              [](const Values &, const CommandOutput &) {}}));
 }
 
 TEST_CASE("the scrollback keeps the newest lines, split where the text is") {

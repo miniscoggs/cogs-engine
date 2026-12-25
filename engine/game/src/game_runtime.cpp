@@ -778,6 +778,9 @@ std::vector<std::string> GameRuntime::missing_natives() {
 const std::map<std::string, std::uint32_t> &GameRuntime::native_calls() const {
     return impl_->native_calls;
 }
+
+// one, not all of them, as the rules may have failed too in the same call
+void GameRuntime::excuse_error() { ++impl_->errors_handled; }
 #endif
 
 } // namespace cogs::game

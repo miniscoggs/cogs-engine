@@ -29,8 +29,9 @@ target_link_libraries(cogs_tests PRIVATE cogs_core cogs_assets cogs_audio cogs_i
 cogs_target_warnings(cogs_tests)
 
 if(COGS_DEBUG_HOST) # its commands need no window or GPU
-    target_sources(cogs_tests PRIVATE debug/commands_test.cpp debug/console_state_test.cpp)
-    target_link_libraries(cogs_tests PRIVATE cogs_debug)
+    target_sources(cogs_tests PRIVATE debug/commands_test.cpp debug/console_state_test.cpp
+        debug/script_commands_test.cpp)
+    target_link_libraries(cogs_tests PRIVATE cogs_debug cogs_debug_script)
 endif()
 
 # files the tests read through the VFS, the fixtures and the project's generated assets: where
@@ -67,6 +68,19 @@ if(EMSCRIPTEN)
 else()
     target_compile_definitions(cogs_tests PRIVATE
         COGS_TEST_SCRIPTED_APP_DIR="${CMAKE_BINARY_DIR}/scripts/scripted_app")
+endif()
+
+# the debug tools fixture, from its debug entry
+if(COGS_DEBUG_HOST)
+    cogs_add_scripts(cogs_tests PROJECT fixtures/debug_tools/tsconfig.json OUTPUT_NAME debug_tools
+        ENTRY src/debug/main.ts)
+    if(EMSCRIPTEN)
+        target_compile_definitions(cogs_tests PRIVATE
+            COGS_TEST_DEBUG_TOOLS_DIR="/scripts/debug_tools")
+    else()
+        target_compile_definitions(cogs_tests PRIVATE
+            COGS_TEST_DEBUG_TOOLS_DIR="${CMAKE_BINARY_DIR}/scripts/debug_tools")
+    endif()
 endif()
 
 # hot reload (debug desktop builds only): versions of one fixture game, swapped in by the test
@@ -135,4 +149,5 @@ if(NOT EMSCRIPTEN) # only ever run natively
     add_subdirectory(errors)
 endif()
 add_subdirectory(scripted_app)
+add_subdirectory(debug_tools)
 add_subdirectory(ui_gallery)

@@ -1,8 +1,9 @@
 #pragma once
 
 // For engine/game and the runtime modules only: reading a native's arguments. Every native has its
-// runtime in its one upvalue, which these find it through.
+// runtime in its first upvalue and the module it belongs to in its second, which these find them by.
 
+#include "cogs/game/runtime_module.h"
 #include "cogs/view/view_tree.h"
 
 #include <lua.h>
@@ -16,6 +17,7 @@
 namespace cogs::game {
 
 view::ViewTree &native_tree(lua_State *state);
+RuntimeModule &native_module(lua_State *state); // only for a module's own natives
 
 // The live node at argument `index`. A wrong or stale handle raises a script error naming the
 // function when handles are strict; else it is logged once and the native should do nothing.

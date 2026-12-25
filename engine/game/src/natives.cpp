@@ -1,6 +1,6 @@
 // The functions in cogs_native that packages/engine/src/native.d.ts declares, past log and guard
 // (which the ScriptHost registers). Plain Lua C functions: setters return nothing, creating
-// returns a handle, reading a value is a query. Each finds its runtime through its one upvalue.
+// returns a handle, reading a value is a query. Each finds its runtime through its first upvalue.
 
 #include "runtime_impl.h"
 
@@ -1232,26 +1232,29 @@ constexpr luaL_Reg natives[] = {
 };
 
 #if COGS_DEBUG_HOST
-// Stands in for a native, whose runtime stays the first upvalue: counts the call and runs it.
+// Stands in for a native, whose own upvalues stay the first two: counts the call and runs it.
 int call_counted(lua_State *state) {
     const auto &native =
-        *static_cast<const CountedNative *>(lua_touserdata(state, lua_upvalueindex(2)));
+        *static_cast<const CountedNative *>(lua_touserdata(state, lua_upvalueindex(3)));
     ++*native.calls;
     return native.function(state);
 }
 
-void push_native(lua_State *state, RuntimeState &impl, std::string_view name,
-                 lua_CFunction function) {
+void push_native(lua_State *state, RuntimeState &impl, RuntimeModule *module,
+                 std::string_view name, lua_CFunction function) {
     std::uint32_t &calls = impl.native_calls[std::string(name.substr(0, name.find('_')))];
     CountedNative &counted = impl.counted_natives.emplace_back(CountedNative{function, &calls});
     lua_pushlightuserdata(state, &impl);
+    lua_pushlightuserdata(state, module);
     lua_pushlightuserdata(state, &counted);
-    lua_pushcclosure(state, call_counted, 2);
+    lua_pushcclosure(state, call_counted, 3);
 }
 #else
-void push_native(lua_State *state, RuntimeState &impl, std::string_view, lua_CFunction function) {
+void push_native(lua_State *state, RuntimeState &impl, RuntimeModule *module, std::string_view,
+                 lua_CFunction function) {
     lua_pushlightuserdata(state, &impl);
-    lua_pushcclosure(state, function, 1);
+    lua_pushlightuserdata(state, module);
+    lua_pushcclosure(state, function, 2);
 }
 #endif
 
@@ -1260,16 +1263,16 @@ int run_register(lua_State *state) {
     if (lua_getglobal(state, "cogs_native") != LUA_TTABLE) {
         return luaL_error(state, "the script host has no cogs_native table");
     }
-    const auto add = [&](const char *name, lua_CFunction function) {
-        push_native(state, *impl, name, function);
+    const auto add = [&](const char *name, lua_CFunction function, RuntimeModule *module) {
+        push_native(state, *impl, module, name, function);
         lua_setfield(state, -2, name);
     };
     for (const luaL_Reg &native : natives) {
-        add(native.name, native.func);
+        add(native.name, native.func, nullptr);
     }
     for (const auto &module : impl->modules) {
         for (const ModuleNative &native : module->natives()) {
-            add(native.name, native.function);
+            add(native.name, native.function, module.get());
         }
     }
     return 0;
@@ -1278,6 +1281,10 @@ int run_register(lua_State *state) {
 } // namespace
 
 view::ViewTree &native_tree(lua_State *state) { return runtime(state).tree; }
+
+RuntimeModule &native_module(lua_State *state) {
+    return *static_cast<RuntimeModule *>(lua_touserdata(state, lua_upvalueindex(2)));
+}
 
 std::optional<view::NodeHandle> native_node(lua_State *state, int index, const char *function) {
     return node_arg(state, runtime(state), index, function);
