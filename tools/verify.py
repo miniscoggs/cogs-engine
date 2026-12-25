@@ -12,9 +12,11 @@
 
 Every mode first runs `npm ci` when node_modules does not match package-lock.json, then the
 script checks: typecheck, ESLint and the lint rules' own tests, then the release checks' own
-test. A release preset ends with the release checks: no debug code in any app's binary, no test
-hooks in the web demo's page and no Clay in an app without the ui module. They build the debug
-twin's control app, which must hold what they search for. Exits non-zero on the first failure.
+test. Every preset checks that no app's script bundle holds a test or the testing library. A
+release preset ends with the release checks: no debug code in any app's binary or script bundle, no
+test hooks in the web demo's page and no Clay in an app without the ui module. They build the debug
+twin's control app and the demo's bundle, which must hold what they search for. Exits non-zero on
+the first failure.
 Works from a plain shell: the MSVC and Emscripten environments are found and imported by
 toolchain_env.py.
 """
@@ -58,6 +60,10 @@ LOG_HEADER_PATTERN = re.compile(r"^\d{4}-\d\d-\d\d \d\d:\d\d:\d\d\.\d+ \S+\[\d+:
 # what debug code leaves in a binary, in lower case: Dear ImGui names itself (eg
 # "imgui_impl_sdl3"), and every debug and developer library logs a line with its prefix
 DEBUG_MARKERS = (b"imgui", b"cogs-debug:", b"cogs-dev:")
+# what debug code leaves in a script bundle, besides its modules
+BUNDLE_DEBUG_MARKERS = (b"imgui", b"cogs-debug")
+# a module of a script bundle, named by its path from the repository's root with dots for slashes
+BUNDLE_MODULE_PATTERN = re.compile(rb'^\["([^"\n]+)"\] = ', re.MULTILINE)
 # the test hooks of the web demo's page, apps/demo/debug/page_pre.js
 PAGE_HOOK_MARKERS = (b'get("sim")', b'get("report")')
 # an error message of the layout solver's, in any binary with the ui module
@@ -111,6 +117,10 @@ APP_DIRS = {
     GALLERY_APP: "tests/ui_gallery",
     ERRORS_APP: "tests/errors",
 }
+BUNDLED_APPS = (SCRIPTED_APP, DEMO_APP, GALLERY_APP, ERRORS_APP)  # those of APP_DIRS with scripts
+TESTS_BUNDLE = "demo_script_tests"  # holds the demo's tests and the testing library
+DEMO_DEBUG_ENTRY = "apps.demo.src.debug.main"
+DEMO_BUNDLE_TARGET = "demo_scripts_demo"  # the CMake target of the demo's bundle alone
 SCRIPTED_SMOKE = REPO_ROOT / "tools" / "tests" / "smoke.py"
 WEB_SMOKE = REPO_ROOT / "tools" / "tests" / "web_smoke.py"
 WEB_SMOKE_SKIPPED = 2  # web_smoke.py's exit code when Edge is not installed
@@ -486,6 +496,9 @@ def verify_preset(preset):
     # ctest exits 0 when it finds no tests at all
     test_command = ["ctest", "--preset", preset, "--output-on-failure", "--no-tests=error"]
     run(f"{preset} test", test_command, environment)
+    check_no_tests_in_bundles(preset)
+    if preset.endswith("-debug"):
+        check_demo_debug_entry(preset)
     run_smoke_checks(preset, environment)
     if preset.endswith("-release"):
         run_release_checks(preset, environment)
@@ -494,6 +507,67 @@ def verify_preset(preset):
 def app_binary(preset, app):
     suffix = ".wasm" if is_web(preset) else ".exe" if IS_WINDOWS else ""
     return REPO_ROOT / "build" / preset / APP_DIRS[app] / f"{app}{suffix}"
+
+
+def script_bundle(preset, name):
+    return REPO_ROOT / "build" / preset / "scripts" / name / f"{name}.lua"
+
+
+def app_bundles(preset):
+    """The script bundle of every app the preset builds."""
+    apps = [app for app in BUNDLED_APPS if app != ERRORS_APP or not is_web(preset)]
+    if preset.endswith("-debug") and not is_web(preset):
+        apps.append(HOST_ONLY_APP)
+    return [script_bundle(preset, app) for app in apps]
+
+
+def bundle_modules(path):
+    """The names of the modules in a script bundle."""
+    try:
+        names = BUNDLE_MODULE_PATTERN.findall(path.read_bytes())
+    except OSError as error:
+        raise VerifyError(f"bundle check: cannot read {path}: {error}")
+    if not names:
+        raise VerifyError(f"bundle check: found no modules in {path}")
+    return [name.decode() for name in names]
+
+
+def is_test_file(module):
+    return module.endswith("_test")  # name.test.ts: TypeScriptToLua writes a dot in a name as _
+
+
+def is_in_testing(module):
+    return "testing" in module.split(".")[:-1]
+
+
+def is_in_debug(module):
+    return "debug" in module.split(".")[:-1]
+
+
+def check_modules_absent(label, is_unwanted, control, paths):
+    """No bundle in paths may hold a module is_unwanted picks; control must hold one, which proves
+    the search finds it."""
+    if not any(is_unwanted(module) for module in bundle_modules(control)):
+        raise VerifyError(f"{label}: the control {control} has no such module to find")
+    for path in paths:
+        for module in bundle_modules(path):
+            if is_unwanted(module):
+                raise VerifyError(f"{label}: {path} contains {module}")
+    print(f"\n== {label}: none in {', '.join(path.name for path in paths)}", flush=True)
+
+
+def check_no_tests_in_bundles(preset):
+    control = script_bundle(preset, TESTS_BUNDLE)
+    bundles = app_bundles(preset)
+    check_modules_absent(f"{preset} bundled test files check", is_test_file, control, bundles)
+    check_modules_absent(f"{preset} bundled testing library check", is_in_testing, control, bundles)
+
+
+def check_demo_debug_entry(preset):
+    bundle = script_bundle(preset, DEMO_APP)
+    if DEMO_DEBUG_ENTRY not in bundle_modules(bundle):
+        raise VerifyError(f"{preset} debug entry check: {bundle} has no {DEMO_DEBUG_ENTRY}")
+    print(f"\n== {preset} debug entry check: {bundle.name} has {DEMO_DEBUG_ENTRY}", flush=True)
 
 
 def markers_in(path, markers):
@@ -521,7 +595,8 @@ def check_markers_absent(label, markers, control, paths):
 def run_release_checks(preset, environment):
     """Checks a built release preset for debug code, test hooks and Clay where it is not linked."""
     debug_preset = preset.removesuffix("-release") + "-debug"
-    controls = [SCRIPTED_APP, DEMO_APP] if is_web(preset) else [SCRIPTED_APP]
+    # the page's hooks are in the web demo's own output; elsewhere its bundle is enough
+    controls = [SCRIPTED_APP, DEMO_APP if is_web(preset) else DEMO_BUNDLE_TARGET]
     run(f"{debug_preset} control configure", ["cmake", "--preset", debug_preset], environment)
     run(f"{debug_preset} control build",
         ["cmake", "--build", "--preset", debug_preset, "--target", *controls], environment)
@@ -529,6 +604,11 @@ def run_release_checks(preset, environment):
     check_markers_absent(f"{preset} debug code check", DEBUG_MARKERS,
                          app_binary(debug_preset, SCRIPTED_APP),
                          [app_binary(preset, app) for app in apps])
+    bundles = app_bundles(preset)
+    check_modules_absent(f"{preset} bundled debug modules check", is_in_debug,
+                         script_bundle(debug_preset, DEMO_APP), bundles)
+    check_markers_absent(f"{preset} bundled debug text check", BUNDLE_DEBUG_MARKERS,
+                         app_binary(debug_preset, SCRIPTED_APP), bundles)
     if is_web(preset):
         page = app_binary(preset, DEMO_APP)
         check_markers_absent(f"{preset} page hooks check", PAGE_HOOK_MARKERS,

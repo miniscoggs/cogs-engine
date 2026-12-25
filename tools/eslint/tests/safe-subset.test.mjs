@@ -11,6 +11,7 @@ import { ESLint, RuleTester } from "eslint";
 import { builtinRules } from "eslint/use-at-your-own-risk";
 import tseslint from "typescript-eslint";
 
+import { debugImports } from "../debug-boundary.mjs";
 import plugin from "../plugin.mjs";
 import { safeSubsetRules, safeSubsetTestRules } from "../safe-subset.mjs";
 
@@ -240,17 +241,22 @@ describe("the repository's ESLint config", () => {
         for (const file of ["apps/demo/src/view/board.ts", "apps/demo/src/main.ts",
             "packages/engine/src/game/host.ts"]) {
             for (const rule of Object.keys(safeSubsetRules)) {
-                assert.equal(await ruleSettings(file, rule), undefined, `${rule} is on for ${file}`);
+                // on everywhere for debug imports, which debug-boundary.test.mjs checks
+                if (rule !== "no-restricted-imports") {
+                    assert.equal(await ruleSettings(file, rule), undefined, `${rule} is on for ${file}`);
+                }
             }
+            const [, { patterns }] = await ruleSettings(file, "no-restricted-imports");
+            assert.deepEqual(patterns, [debugImports], `the import ban is wrong for ${file}`);
         }
     });
 
     it("lifts the engine import ban only for tests beside the rules", async () => {
         const patternCount = async (file) =>
             (await ruleSettings(file, "no-restricted-imports"))[1].patterns.length;
-        assert.equal(await patternCount("apps/demo/src/rules/move.ts"), 2);
-        assert.equal(await patternCount("apps/demo/src/rules/move.test.ts"), 1);
-        assert.equal(await patternCount("apps/demo/src/bots/greedy.test.ts"), 1);
+        assert.equal(await patternCount("apps/demo/src/rules/move.ts"), 3);
+        assert.equal(await patternCount("apps/demo/src/rules/move.test.ts"), 2);
+        assert.equal(await patternCount("apps/demo/src/bots/greedy.test.ts"), 2);
     });
 
     it("fails a rules file that breaks the subset", async () => {

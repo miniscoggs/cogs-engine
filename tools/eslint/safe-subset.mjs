@@ -1,6 +1,7 @@
 // The rules safe subset: what src/rules/ and src/bots/ may not use, because it behaves differently
 // once compiled to Lua or is not deterministic. Every message says what to do instead.
 
+import { debugImports } from "./debug-boundary.mjs";
 import plugin from "./plugin.mjs";
 
 const ORDER = "iterates in a different order in Lua";
@@ -80,6 +81,7 @@ const viewAndControlImports = {
 };
 const restrictedImports = {
     patterns: [
+        debugImports,
         viewAndControlImports,
         {
             regex: "^@cogs/engine(?!/rules$)(/.*)?$",
@@ -110,7 +112,7 @@ const safeSubsetConfig = {
 // A test beside the rules is still held to the subset, but it runs them through a GameHost and
 // @cogs/engine/testing, so it may import the rest of the engine.
 const safeSubsetTestRules = {
-    "no-restricted-imports": ["error", { patterns: [viewAndControlImports] }],
+    "no-restricted-imports": ["error", { patterns: [debugImports, viewAndControlImports] }],
 };
 
 const safeSubsetTestConfig = {

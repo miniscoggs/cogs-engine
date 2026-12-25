@@ -3,8 +3,8 @@
 
     python tools/dev.py <app> [--preset NAME] [-- app arguments...]
 
-Builds the native debug preset (which has COGS_DEV_TOOLS on), starts `tstl --watch` on the app's
-script project and launches the app. Each time the watcher finishes a bundle, its map's sources are
+Builds the native debug preset (which has COGS_DEV_TOOLS on), starts `tstl --watch` on the
+project the app's bundle is built from and launches the app. Each time the watcher finishes a bundle, its map's sources are
 rewritten as tools/build_script_bundle.mjs does and both files are copied over the bundle the app
 reads, which reloads it at the next frame boundary. Stops the watcher when the app exits or on
 Ctrl+C. <app> is a cogs_add_scripted_app target, eg scripted_fixture_app.

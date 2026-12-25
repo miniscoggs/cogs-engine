@@ -1,9 +1,10 @@
 # TypeScript scripts, compiled to one Lua bundle per project at build time.
 #
-# cogs_add_scripts(<target> PROJECT <tsconfig> OUTPUT_NAME <name>) builds the project with
-# TypeScriptToLua (through tools/build_script_bundle.mjs) into
-# ${CMAKE_BINARY_DIR}/scripts/<name>/<name>.lua and <name>.lua.map, before <target> builds. A type
-# error fails the build. On web the directory is preloaded into <target> at /scripts/<name>.
+# cogs_add_scripts(<target> PROJECT <tsconfig> OUTPUT_NAME <name> [ENTRY <file>]) builds ENTRY, by
+# default the project's tstl.luaBundleEntry, and what it imports with TypeScriptToLua (through
+# tools/build_script_bundle.mjs) into ${CMAKE_BINARY_DIR}/scripts/<name>/<name>.lua and
+# <name>.lua.map, before <target> builds. A type error in those files fails the build. On web the
+# directory is preloaded into <target> at /scripts/<name>.
 # Needs the root npm workspace installed (npm ci at the repository root).
 
 set(_cogs_scripts_builder "${PROJECT_SOURCE_DIR}/tools/build_script_bundle.mjs")
@@ -34,10 +35,10 @@ function(_cogs_glob_scripts out_var project_dir)
     set(${out_var} "${sources}" PARENT_SCOPE)
 endfunction()
 
-# Sets out_var to the JSON "paths" of a test tsconfig in generated_dir: @cogs/engine, then the
+# Sets out_var to the JSON "paths" of a generated tsconfig in generated_dir: @cogs/engine, then the
 # project file's own entries. TSTL resolves an inherited entry against generated_dir and joins each
 # target onto it, so every target is rewritten relative to that directory.
-function(_cogs_test_paths out_var project_file generated_dir)
+function(_cogs_generated_paths out_var project_file generated_dir)
     cmake_path(RELATIVE_PATH PROJECT_SOURCE_DIR BASE_DIRECTORY "${generated_dir}"
         OUTPUT_VARIABLE repo_from_generated)
     set(engine_src "${repo_from_generated}/packages/engine/src")
@@ -67,8 +68,44 @@ function(_cogs_test_paths out_var project_file generated_dir)
     set(${out_var} "${paths}" PARENT_SCOPE)
 endfunction()
 
+# Sets out_var to where cogs_add_scripts generates the tsconfig of the bundle <name>.
+function(_cogs_bundle_project out_var name)
+    set(${out_var} "${CMAKE_BINARY_DIR}/script_projects/${name}/tsconfig.json" PARENT_SCOPE)
+endfunction()
+
+# Writes the tsconfig of the bundle <name>: the project with entry as its only file, because TSTL
+# bundles every file a project includes, its tests too. An empty entry means the project's own.
+function(_cogs_generate_bundle_project project_file name entry)
+    cmake_path(GET project_file PARENT_PATH project_dir)
+    if(NOT entry)
+        file(READ "${project_file}" project_json)
+        string(JSON entry ERROR_VARIABLE no_entry GET "${project_json}" tstl luaBundleEntry)
+        if(no_entry)
+            message(FATAL_ERROR "${project_file} has no tstl.luaBundleEntry")
+        endif()
+    endif()
+    cmake_path(ABSOLUTE_PATH entry BASE_DIRECTORY "${project_dir}" NORMALIZE)
+    if(NOT EXISTS "${entry}")
+        message(FATAL_ERROR "the entry of the bundle ${name} does not exist: ${entry}")
+    endif()
+
+    _cogs_bundle_project(bundle_project "${name}")
+    cmake_path(GET bundle_project PARENT_PATH generated_dir)
+    _cogs_generated_paths(paths "${project_file}" "${generated_dir}")
+    set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${project_file}")
+    file(CONFIGURE OUTPUT "${bundle_project}" CONTENT
+"{
+  \"extends\": \"${project_file}\",
+  \"compilerOptions\": { \"paths\": ${paths} },
+  \"include\": [],
+  \"files\": [\"${entry}\"],
+  \"tstl\": { \"luaBundleEntry\": \"${entry}\" }
+}
+" @ONLY)
+endfunction()
+
 function(cogs_add_scripts target)
-    cmake_parse_arguments(PARSE_ARGV 1 arg "" "PROJECT;OUTPUT_NAME" "")
+    cmake_parse_arguments(PARSE_ARGV 1 arg "" "PROJECT;OUTPUT_NAME;ENTRY" "")
     if(NOT arg_PROJECT OR NOT arg_OUTPUT_NAME)
         message(FATAL_ERROR "cogs_add_scripts(${target}) needs PROJECT and OUTPUT_NAME")
     endif()
@@ -87,10 +124,12 @@ function(cogs_add_scripts target)
         message(FATAL_ERROR "cogs_add_scripts(${target}): no .ts or .tsx files in ${project_dir}/src")
     endif()
 
+    _cogs_generate_bundle_project("${project_file}" "${arg_OUTPUT_NAME}" "${arg_ENTRY}")
+    _cogs_bundle_project(bundle_project "${arg_OUTPUT_NAME}")
     set(output_dir "${CMAKE_BINARY_DIR}/scripts/${arg_OUTPUT_NAME}")
     set(bundle "${output_dir}/${arg_OUTPUT_NAME}.lua")
-    _cogs_add_bundle_command("${project_file}" "${arg_OUTPUT_NAME}"
-        "Compiling ${arg_PROJECT} to ${arg_OUTPUT_NAME}.lua" ${script_sources})
+    _cogs_add_bundle_command("${bundle_project}" "${arg_OUTPUT_NAME}"
+        "Compiling ${arg_PROJECT} to ${arg_OUTPUT_NAME}.lua" ${script_sources} "${project_file}")
     add_custom_target(${target}_scripts_${arg_OUTPUT_NAME} DEPENDS "${bundle}" "${bundle}.map")
     add_dependencies(${target} ${target}_scripts_${arg_OUTPUT_NAME})
 
@@ -144,7 +183,7 @@ ${entry_imports}
 export { nextFailure, runTests } from \"@cogs/engine/testing\";
 " @ONLY)
 
-    _cogs_test_paths(test_paths "${project_file}" "${generated_dir}")
+    _cogs_generated_paths(test_paths "${project_file}" "${generated_dir}")
     set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${project_file}")
     set(test_project "${generated_dir}/tsconfig.json")
     file(CONFIGURE OUTPUT "${test_project}" CONTENT
@@ -227,18 +266,22 @@ function(cogs_add_declared_natives target typings module)
 endfunction()
 
 # cogs_add_scripted_app(<target> PROJECT <tsconfig> ASSETS <dir> SOURCES <main.cpp>...
-# [SHELL <shell.html>] [MODULES <module>...] [DEBUG <library>...|none]) adds a game executable: the sources (usually one file
-# with COGS_SCRIPTED_APP_MAIN), linked with ScriptedApp, and the project's bundle as
-# ${CMAKE_BINARY_DIR}/scripts/<target>/<target>.lua. It defines COGS_APP_BUNDLE and
-# COGS_APP_ASSETS_DIR for the sources: the build and source trees natively, the preloaded
-# /scripts/<target> and /assets on web, where the executable is an .html (from SHELL when given).
+# [SHELL <shell.html>] [MODULES <module>...] [DEBUG <library>...|none] [DEBUG_ENTRY <file>]) adds a
+# game executable: the sources (usually one file with COGS_SCRIPTED_APP_MAIN), linked with
+# ScriptedApp, and the project's bundle as ${CMAKE_BINARY_DIR}/scripts/<target>/<target>.lua. It
+# defines COGS_APP_BUNDLE and COGS_APP_ASSETS_DIR for the sources: the build and source trees
+# natively, the preloaded /scripts/<target> and /assets on web, where the executable is an .html
+# (from SHELL when given).
 # Natively it also writes ${CMAKE_BINARY_DIR}/dev/<target>.json, which tools/dev.py reads to find
 # the project, the bundle and the executable. MODULES names the optional engine parts to link, of
 # which there is one: ui, the layout of nodes with a layout style. DEBUG names the debug libraries
 # to link beside the debug host (see cogs_link_debug), all of them by default and with none no other;
-# those the build leaves out, as a release build does every one, are passed over.
+# those the build leaves out, as a release build does every one, are passed over. DEBUG_ENTRY, a path
+# from the project's folder, is the file bundled instead of the project's entry when the debug host
+# is built: it imports the game's debug code, then the entry.
 function(cogs_add_scripted_app target)
-    cmake_parse_arguments(PARSE_ARGV 1 arg "" "PROJECT;ASSETS;SHELL" "SOURCES;MODULES;DEBUG")
+    cmake_parse_arguments(PARSE_ARGV 1 arg "" "PROJECT;ASSETS;SHELL;DEBUG_ENTRY"
+        "SOURCES;MODULES;DEBUG")
     if(NOT arg_PROJECT OR NOT arg_ASSETS OR NOT arg_SOURCES)
         message(FATAL_ERROR "cogs_add_scripted_app(${target}) needs PROJECT, ASSETS and SOURCES")
     endif()
@@ -262,7 +305,11 @@ function(cogs_add_scripted_app target)
     cogs_link_debug(${target} ${arg_DEBUG})
     cogs_target_warnings(${target})
     cogs_copy_runtime_dlls(${target})
-    cogs_add_scripts(${target} PROJECT "${arg_PROJECT}" OUTPUT_NAME ${target})
+    set(bundle_entry "")
+    if(COGS_DEBUG_HOST AND arg_DEBUG_ENTRY)
+        set(bundle_entry ENTRY "${arg_DEBUG_ENTRY}")
+    endif()
+    cogs_add_scripts(${target} PROJECT "${arg_PROJECT}" OUTPUT_NAME ${target} ${bundle_entry})
     if(EMSCRIPTEN)
         cogs_preload_directory(${target} "${assets_dir}" /assets)
         target_compile_definitions(${target} PRIVATE
@@ -287,10 +334,9 @@ function(cogs_add_scripted_app target)
         set(bundle "${CMAKE_BINARY_DIR}/scripts/${target}/${target}.lua")
         target_compile_definitions(${target} PRIVATE
             COGS_APP_BUNDLE="${bundle}" COGS_APP_ASSETS_DIR="${assets_dir}")
-        cmake_path(ABSOLUTE_PATH arg_PROJECT BASE_DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}"
-            NORMALIZE OUTPUT_VARIABLE project_file)
+        _cogs_bundle_project(bundle_project ${target})
         file(GENERATE OUTPUT "${CMAKE_BINARY_DIR}/dev/${target}.json" CONTENT
-"{\"project\": \"${project_file}\", \"bundle\": \"${bundle}\", \"executable\": \"$<TARGET_FILE:${target}>\"}
+"{\"project\": \"${bundle_project}\", \"bundle\": \"${bundle}\", \"executable\": \"$<TARGET_FILE:${target}>\"}
 ")
     endif()
 endfunction()
