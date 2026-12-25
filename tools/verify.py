@@ -4,19 +4,19 @@
     python tools/verify.py                 host native debug preset and web-debug
     python tools/verify.py --quick         host native debug preset only
     python tools/verify.py --full          also the release presets, the shader rebuild check,
-                                           the generated assets check, that no ImGui is in a
-                                           release playground or scripted app and no dev tools in a release
-                                           scripted app nor Clay in one without the ui
-                                           module, the scripted f1_smoke scene and
-                                           demo runs, the demo played in headless Edge
+                                           the generated assets check, the scripted f1_smoke
+                                           scene and demo runs, the demo played in headless Edge
                                            (skipped without Edge) and an actionlint pass
                                            over .github/workflows
     python tools/verify.py --preset NAME   one preset
 
 Every mode first runs `npm ci` when node_modules does not match package-lock.json, then the
-script checks: typecheck, ESLint and the lint rules' own tests. Exits non-zero on the first
-failure. Works from a plain shell: the MSVC and Emscripten environments are found and imported
-by toolchain_env.py.
+script checks: typecheck, ESLint and the lint rules' own tests, then the release checks' own
+test. A release preset ends with the release checks: no debug code in any app's binary, no test
+hooks in the web demo's page and no Clay in an app without the ui module. They build the debug
+twin's control app, which must hold what they search for. Exits non-zero on the first failure.
+Works from a plain shell: the MSVC and Emscripten environments are found and imported by
+toolchain_env.py.
 """
 
 import argparse
@@ -55,12 +55,14 @@ MAX_PLAYGROUND_DRAW_CALLS = 3
 OVERLAY_PATTERN = re.compile(r"playground: overlay drawn (\d+) frames, panel (\d+)x(\d+)")
 # what macOS logs before each line, eg `2026-01-02 03:04:05.678 demo[123:4567] `
 LOG_HEADER_PATTERN = re.compile(r"^\d{4}-\d\d-\d\d \d\d:\d\d:\d\d\.\d+ \S+\[\d+:\d+\] ")
-# any Dear ImGui code leaves this in a binary (eg "imgui_impl_sdl3"); release builds must have none
-IMGUI_MARKER = b"imgui"
-# every cogs_dev log line starts with this, so a binary holding any of its code holds it
-DEV_TOOLS_MARKER = b"cogs-dev: "
+# what debug code leaves in a binary, in lower case: Dear ImGui names itself (eg
+# "imgui_impl_sdl3"), and every debug and developer library logs a line with its prefix
+DEBUG_MARKERS = (b"imgui", b"cogs-debug:", b"cogs-dev:")
+# the test hooks of the web demo's page, apps/demo/debug/page_pre.js
+PAGE_HOOK_MARKERS = (b'get("sim")', b'get("report")')
 # an error message of the layout solver's, in any binary with the ui module
 CLAY_MARKER = b"Clay attempted to allocate memory in its arena"
+RELEASE_CHECKS_TEST = REPO_ROOT / "tools" / "tests" / "check_release_checks.py"
 SHADER_REBUILD_CHECK = REPO_ROOT / "tools" / "tests" / "check_shader_rebuild.py"
 GENERATED_ASSETS_CHECK = REPO_ROOT / "tools" / "assets" / "gen_test_assets.py"
 SCRIPTED_APP = "scripted_fixture_app"  # tests/scripted_app, a game executable from a bundle
@@ -99,6 +101,15 @@ ERRORS_RUNS = {
 ERRORS_HOLD_RUNS = {
     "hold": ("handler", 40, 0, []),
     "resume": ("resume", 80, 0, [1]),
+}
+# every app a preset builds and its folder; web builds no errors app
+APP_DIRS = {
+    "playground": "apps/playground",
+    DEMO_APP: "apps/demo",
+    "cogs_headless": "apps/headless",
+    SCRIPTED_APP: "tests/scripted_app",
+    GALLERY_APP: "tests/ui_gallery",
+    ERRORS_APP: "tests/errors",
 }
 SCRIPTED_SMOKE = REPO_ROOT / "tools" / "tests" / "smoke.py"
 WEB_SMOKE = REPO_ROOT / "tools" / "tests" / "web_smoke.py"
@@ -456,7 +467,7 @@ def node_modules_match_lockfile():
 
 def run_script_checks():
     """Installs the npm workspace if it is out of date, then type-checks and lints the scripts
-    and tests the lint rules."""
+    and tests the lint rules and the release checks."""
     environment = dict(os.environ)
     if node_modules_match_lockfile():
         print("\n== npm ci: node_modules matches package-lock.json", flush=True)
@@ -465,6 +476,7 @@ def run_script_checks():
     run("script typecheck", ["npm", "run", "typecheck"], environment)
     run("script lint", ["npm", "run", "lint"], environment)
     run("lint rule tests", ["npm", "run", "test:lint-rules"], environment)
+    run("release checks test", [sys.executable, str(RELEASE_CHECKS_TEST)], environment)
 
 
 def verify_preset(preset):
@@ -475,65 +487,69 @@ def verify_preset(preset):
     test_command = ["ctest", "--preset", preset, "--output-on-failure", "--no-tests=error"]
     run(f"{preset} test", test_command, environment)
     run_smoke_checks(preset, environment)
+    if preset.endswith("-release"):
+        run_release_checks(preset, environment)
 
 
-def app_binary(preset, app_dir, app):
+def app_binary(preset, app):
     suffix = ".wasm" if is_web(preset) else ".exe" if IS_WINDOWS else ""
-    return REPO_ROOT / "build" / preset / app_dir / f"{app}{suffix}"
+    return REPO_ROOT / "build" / preset / APP_DIRS[app] / f"{app}{suffix}"
 
 
-def playground_binary(preset):
-    return app_binary(preset, "apps/playground", "playground")
+def markers_in(path, markers):
+    """Those of markers, which are in lower case, that the file holds in any case."""
+    try:
+        content = path.read_bytes().lower()
+    except OSError as error:
+        raise VerifyError(f"release checks: cannot read {path}: {error}")
+    return [marker for marker in markers if marker in content]
 
 
-def check_no_imgui_in_release(presets):
-    """A release playground or scripted app (COGS_DEBUG_HOST=OFF) must carry no Dear ImGui code; its
-    debug twin, which must, proves the search finds it."""
-    for preset in [name for name in presets if name.endswith("-release")]:
-        for binary in (playground_binary, scripted_app_binary):
-            debug_binary = binary(preset.removesuffix("-release") + "-debug")
-            if debug_binary.is_file() and IMGUI_MARKER not in debug_binary.read_bytes().lower():
-                raise VerifyError(f"release ImGui check: {debug_binary} has no ImGui to find")
-            if IMGUI_MARKER in binary(preset).read_bytes().lower():
-                raise VerifyError(f"release ImGui check: {binary(preset)} contains ImGui code")
-        print(f"\n== {preset} release ImGui check: no ImGui in the playground or a scripted app",
-              flush=True)
+def check_markers_absent(label, markers, control, paths):
+    """No file in paths may hold any of markers; control must hold them all, which proves the
+    search finds each one."""
+    held = markers_in(control, markers)
+    for marker in markers:
+        if marker not in held:
+            raise VerifyError(f"{label}: the control {control} has no '{marker.decode()}' to find")
+    for path in paths:
+        for marker in markers_in(path, markers):
+            raise VerifyError(f"{label}: {path} contains '{marker.decode()}'")
+    print(f"\n== {label}: none in {', '.join(path.name for path in paths)}", flush=True)
 
 
-def scripted_app_binary(preset):
-    return app_binary(preset, "tests/scripted_app", SCRIPTED_APP)
+def run_release_checks(preset, environment):
+    """Checks a built release preset for debug code, test hooks and Clay where it is not linked."""
+    debug_preset = preset.removesuffix("-release") + "-debug"
+    controls = [SCRIPTED_APP, DEMO_APP] if is_web(preset) else [SCRIPTED_APP]
+    run(f"{debug_preset} control configure", ["cmake", "--preset", debug_preset], environment)
+    run(f"{debug_preset} control build",
+        ["cmake", "--build", "--preset", debug_preset, "--target", *controls], environment)
+    apps = [app for app in APP_DIRS if app != ERRORS_APP or not is_web(preset)]
+    check_markers_absent(f"{preset} debug code check", DEBUG_MARKERS,
+                         app_binary(debug_preset, SCRIPTED_APP),
+                         [app_binary(preset, app) for app in apps])
+    if is_web(preset):
+        page = app_binary(preset, DEMO_APP)
+        check_markers_absent(f"{preset} page hooks check", PAGE_HOOK_MARKERS,
+                             app_binary(debug_preset, DEMO_APP).with_suffix(".js"),
+                             [page.with_suffix(".html"), page.with_suffix(".js")])
+    check_no_clay_without_ui_module(preset)
 
 
-def check_no_dev_tools_in_release(presets):
-    """A release scripted app (COGS_DEV_TOOLS=OFF) must carry no development tools; its debug twin,
-    which must, proves the search finds them."""
-    for preset in [name for name in presets if name.endswith("-release")]:
-        debug_preset = preset.removesuffix("-release") + "-debug"
-        debug_binary = scripted_app_binary(debug_preset)
-        if debug_binary.is_file() and DEV_TOOLS_MARKER not in debug_binary.read_bytes():
-            raise VerifyError(f"release dev tools check: {debug_binary} has none to find")
-        if DEV_TOOLS_MARKER in scripted_app_binary(preset).read_bytes():
-            raise VerifyError(f"release dev tools check: {preset}'s scripted app contains them")
-        print(f"\n== {preset} release dev tools check: none in the scripted app", flush=True)
-
-
-def check_no_clay_without_ui_module(presets):
+def check_no_clay_without_ui_module(preset):
     """A release scripted app built without the ui module must carry no Clay code; the demo, which
     has the module, proves the search finds it."""
-    for preset in [name for name in presets if name.endswith("-release")]:
-        demo_binary = app_binary(preset, "apps/demo", DEMO_APP)
-        if CLAY_MARKER not in demo_binary.read_bytes():
-            raise VerifyError(f"release Clay check: {demo_binary} has no Clay to find")
-        if CLAY_MARKER in scripted_app_binary(preset).read_bytes():
-            raise VerifyError(f"release Clay check: {preset}'s scripted app contains Clay code")
-        print(f"\n== {preset} release Clay check: no Clay in the scripted app", flush=True)
+    demo_binary = app_binary(preset, DEMO_APP)
+    if CLAY_MARKER not in demo_binary.read_bytes():
+        raise VerifyError(f"release Clay check: {demo_binary} has no Clay to find")
+    if CLAY_MARKER in app_binary(preset, SCRIPTED_APP).read_bytes():
+        raise VerifyError(f"release Clay check: {preset}'s scripted app contains Clay code")
+    print(f"\n== {preset} release Clay check: no Clay in the scripted app", flush=True)
 
 
 def run_full_checks(presets):
     """Checks that only --full runs, once every preset has passed."""
-    check_no_imgui_in_release(presets)
-    check_no_dev_tools_in_release(presets)
-    check_no_clay_without_ui_module(presets)
     # the first preset is the native debug one when there is a native one
     command = [sys.executable, str(SHADER_REBUILD_CHECK), "--preset", presets[0]]
     run("shader rebuild check", command, dict(os.environ))

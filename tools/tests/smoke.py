@@ -46,8 +46,8 @@ from verify import (  # noqa: E402
     REPO_ROOT,
     SMOKE_TIMEOUT_SECONDS,
     SOFTWARE_FLAGS,
+    app_binary,
     check_png,
-    playground_binary,
 )
 
 FRAMES = 180
@@ -158,7 +158,7 @@ def check_f1_summary(summary):
 
 
 def smoke_f1(preset):
-    command = [str(playground_binary(preset)), "--scene", "f1_smoke", "--frames", str(FRAMES),
+    command = [str(app_binary(preset, "playground")), "--scene", "f1_smoke", "--frames", str(FRAMES),
                "--exit", *SOFTWARE_FLAGS, "--capture", str(CAPTURE), "--simulate", str(SCRIPT)]
     output = run_app("f1_smoke", command, CAPTURE, LOG)
     if AUDIO_DRIVER_TEXT not in output:  # else the voice count proves nothing about a device

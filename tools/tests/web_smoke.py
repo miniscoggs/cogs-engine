@@ -4,10 +4,11 @@
     python tools/tests/web_smoke.py [--preset web-debug]
 
 Serves build/<preset>/apps/demo/ and the input script on a local port and opens the demo's page
-with launch arguments in its query (see apps/demo/shell.html), twice in one browser profile. The
+with launch arguments in its query (see apps/demo/shell.html and
+apps/demo/debug/page_pre.js, which only a debug build has), twice in one browser profile. The
 first visit plays tests/fixtures/demo_flow_keyboard.sim, raises the UI scale and then plays games;
 the second reloads the page and must find that scale and the best score again, from IndexedDB.
-Each run's output is what the page copies into its #log element. The server and the browser are
+Each run's output is what the page posts back. The server and the browser are
 always stopped, on failure too. Exit 0 means it passed; exit 2 means no Edge, which
 tools/verify.py --full reports and skips.
 """
@@ -199,7 +200,7 @@ def smoke(preset):
 
 def main():
     parser = argparse.ArgumentParser(description="Play the demo in headless Edge.")
-    parser.add_argument("--preset", default="web-debug", help="a built web preset")
+    parser.add_argument("--preset", default="web-debug", help="a built web debug preset")
     try:
         return smoke(parser.parse_args().preset)
     except ToolError as error:

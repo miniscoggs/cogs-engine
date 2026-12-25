@@ -93,6 +93,8 @@ jobs:
         include:
           - os: windows-latest
             preset: windows-msvc-release
+          - os: macos-latest
+            preset: macos-release
           - os: ubuntu-latest
             preset: web-release
     steps:

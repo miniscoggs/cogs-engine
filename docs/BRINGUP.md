@@ -12,6 +12,8 @@ Code and configuration that was written on Windows but only runs on macOS or in 
 
 ## CI
 
+- `ci.yml` `macos-release`: the job is new and has not run yet. Check it passes, its release checks included: they configure `macos-debug` in the same job and build `scripted_fixture_app` there as their control.
+- The release checks on `ubuntu-latest` (`web-release`) build the `web-debug` control apps in the same job, which has only run on Windows. Check the job's time stays reasonable.
 - `engine/input/src/input.cpp` at a pixel density above 1: pointer positions are SDL's window coordinates times `SDL_GetWindowPixelDensity` (mouse) or the normalised finger position times the window's pixel size (touch). A click lands exactly under the pointer on a Retina Mac (see Resolved), but no window asks for `SDL_WINDOW_HIGH_PIXEL_DENSITY`, so the window there is 1280x720 pixels at density 1 and the scaling has still only run at 1. Check it once a window is created at a higher density. On a touch screen in Chrome, check one tap prints `confirm pressed 1 times` in the playground (the browser's compatibility mouse events must arrive as SDL's `SDL_TOUCH_MOUSEID` mouse, which `Input` drops, or not at all).
 - `engine/audio` in Chrome: sound is heard (see Resolved). Still to check: the console shows no `cogs: audio:` line.
 - `ci.yml` artifacts: the native playground mounts `assets/` by the absolute source path it was built at, so the uploaded `.exe` (with its DLLs) or macOS binary is for inspection and size, not for running elsewhere; the web artifact (`.html`, `.js`, `.wasm`, `.data`) is self-contained.
