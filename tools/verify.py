@@ -95,6 +95,11 @@ DEMO_REPLAY_FRAMES = 480  # three times what it plays, for a fast display
 REPORT_SAVED_TEXT = "cogs-debug: report saved "  # then its storage name and size
 DEBUG_TOOLS_SCRIPT = REPO_ROOT / "tests" / "fixtures" / "debug_tools.sim"
 DEBUG_TOOLS_FRAMES = 60  # well past the script's last line
+DEBUG_STEP_SCRIPT = REPO_ROOT / "tests" / "fixtures" / "debug_step.sim"
+DEBUG_STEP_FRAMES = 40  # well past the last tick stepped
+DEMO_SET_SCRIPT = REPO_ROOT / "tests" / "fixtures" / "demo_set.sim"
+DEMO_SET_FRAMES = 185  # past the script's last line
+DEMO_DEBUG_REPLAY = "demo_debug_report"  # the CTest test whose bundle replays a devOnly report
 DEBUG_DISPLAYS_SCRIPT = REPO_ROOT / "tests" / "fixtures" / "debug_displays.sim"
 DEBUG_DISPLAYS_FRAMES = 80  # past the script's last line
 # played in turn on one storage folder
@@ -399,6 +404,21 @@ def run_debug_tools_smoke(preset, environment, app_dir):
         raise VerifyError(f"{preset} debug tools smoke: the game did not run on: {summary}")
 
 
+def run_debug_step_smoke(preset, environment, app_dir):
+    """Pauses the debug tools fixture before its first tick, then does so again and steps three
+    ticks, which must be all that run."""
+    runs = [("pause", [], ["paused"], 0),
+            ("step", ["--simulate", str(DEBUG_STEP_SCRIPT)], ["paused", "stepping 3 ticks"], 3)]
+    for name, flags, expected, ticks in runs:
+        summary = run_scripted_app_smoke(
+            preset, environment, DEBUG_TOOLS_APP, app_dir, f"debug {name} smoke",
+            ["+pause", *flags], DEBUG_STEP_FRAMES, "cogs-debug: > ",
+            [f"cogs-debug: > {line}" for line in expected])
+        if summary.get("ticks") != ticks or summary.get("paused_frames") != DEBUG_STEP_FRAMES:
+            raise VerifyError(f"{preset} debug {name} smoke: expected {ticks} ticks, all paused: "
+                              f"{summary}")
+
+
 def run_debug_displays_smoke(preset, environment, app_dir):
     """Presses the controls of a display written in TypeScript, which logs what they change, then
     shows one that throws: that must be reported once and hidden, and the game must run on."""
@@ -517,6 +537,28 @@ def run_replay_smoke(preset, environment, app_dir):
         raise VerifyError(f"{preset} demo replay smoke: ended with {summary}")
 
 
+def run_set_smoke(preset, environment, build_dir):
+    """Sets the demo's score in the console: the report saved after it must hold that as an action,
+    be devOnly and replay to the same state in the bundle with the demo's debug actions."""
+    label = f"{preset} demo set smoke"
+    storage = REPO_ROOT / "build" / preset / "smoke" / "storage" / "demo_set"
+    shutil.rmtree(storage, ignore_errors=True)
+    run_scripted_app_smoke(preset, environment, DEMO_APP, build_dir / "apps" / "demo",
+                           "demo set smoke", ["--simulate", str(DEMO_SET_SCRIPT)], DEMO_SET_FRAMES,
+                           "cogs-debug: > score", ["cogs-debug: > score is now 40"], storage)
+    paths = list((storage / "reports").glob("*.json"))
+    if len(paths) != 1:
+        raise VerifyError(f"{label}: saved {len(paths)} reports, expected one")
+    report = json.loads(paths[0].read_bytes())["data"]
+    actions = [entry["action"] for entry in report["replay"]["actions"]]
+    if {"type": "debug.set", "path": "score", "value": 40} not in actions or not report["devOnly"]:
+        raise VerifyError(f"{label}: the report has devOnly {report['devOnly']}, actions {actions}")
+    bundle = build_dir / "scripts" / DEMO_DEBUG_REPLAY / f"{DEMO_DEBUG_REPLAY}.lua"
+    run(f"{preset} demo set replay",
+        [str(app_binary(preset, "cogs_headless")), "replay", str(bundle), str(paths[0])],
+        environment, SMOKE_TIMEOUT_SECONDS)
+
+
 def check_rules_reports(label, reports):
     """Each must hold what the failing game's rules threw on: the action, payload and all."""
     for report in reports:
@@ -595,11 +637,13 @@ def run_smoke_checks(preset, environment):
     if preset.endswith("-debug"):
         run_debug_libraries_smoke(preset, environment, build_dir / "tests" / "scripted_app")
         run_debug_tools_smoke(preset, environment, build_dir / "tests" / "debug_tools")
+        run_debug_step_smoke(preset, environment, build_dir / "tests" / "debug_tools")
         run_debug_displays_smoke(preset, environment, build_dir / "tests" / "debug_tools")
         run_debug_windows_smoke(preset, environment, build_dir / "apps" / "demo")
         run_console_smoke(preset, environment, build_dir / "tests" / "scripted_app")
         run_report_smoke(preset, environment, build_dir)
         run_replay_smoke(preset, environment, build_dir / "apps" / "demo")
+        run_set_smoke(preset, environment, build_dir)
     run_errors_smoke(preset, environment, build_dir / "tests" / "errors")
     executable = playground_dir / ("playground.exe" if IS_WINDOWS else "playground")
     command = [str(executable), "--frames", "120", "--exit"]

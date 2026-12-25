@@ -2,7 +2,7 @@
 /// <reference path="./native.d.ts" />
 
 /** The debug libraries that debug modules call, by their names in DEBUG lists, and their CMake targets. */
-const LIBRARY_TARGETS = { script: "cogs_debug_script", dev: "cogs_dev" };
+const LIBRARY_TARGETS = { script: "cogs_debug_script", tools: "cogs_debug_tools", dev: "cogs_dev" };
 
 /**
  * Throws, naming the library to add, when the app was built without one that a module needs.

@@ -156,6 +156,11 @@ set_tests_properties(demo_report_altered PROPERTIES WILL_FAIL TRUE)
 add_test(NAME demo_report_altered_reason COMMAND ${replay_altered}
     WORKING_DIRECTORY "${PROJECT_SOURCE_DIR}")
 set_tests_properties(demo_report_altered_reason PROPERTIES PASS_REGULAR_EXPRESSION "state differs")
+# a report whose score was set in the console, which needs the bundle with the demo's debug actions
+if(COGS_DEBUG_HOST)
+    cogs_add_script_report_test(demo_debug_report PROJECT ../apps/demo/tsconfig.json
+        ENTRY src/debug/headless.ts REPORT fixtures/reports/cog_catcher_set.json)
+endif()
 # the report of a rules error: its action still fails, which --expect-fixed does not accept, until
 # the rules are fixed
 cogs_add_script_report_test(errors_report PROJECT fixtures/errors/tsconfig.json

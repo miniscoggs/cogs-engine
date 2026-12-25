@@ -1,7 +1,7 @@
 // What other parts of a bundle may ask of startGame without the game's entry file knowing of them.
 // They must set these before startGame runs, so the entry imports them first.
 
-import type { GameAction } from "../rules";
+import type { GameAction, GameExtension } from "../rules";
 import type { AppGame } from "./start";
 
 /** A running game of any kind, as a hook gets it. */
@@ -9,6 +9,8 @@ type AppHooksGame = AppGame<unknown, GameAction, unknown, unknown, unknown>;
 
 /** What startGame consults; all of it is empty in a bundle where nothing sets it. */
 interface AppHooks {
+    /** Added to the game's own extensions, by prefix, before anything is applied to its state. */
+    extensions: Record<string, GameExtension<unknown, unknown>>;
     /** Chooses a new game's seed over the one configured; nothing leaves it as it was. */
     seed?: (this: void) => number | undefined;
     /** Gives the app store's first state, laid over its initial one; not asked when a hot reload carries one. */
@@ -27,7 +29,7 @@ interface AppHooks {
     started: ((this: void, app: AppHooksGame) => void)[];
 }
 
-const appHooks: AppHooks = { started: [] };
+const appHooks: AppHooks = { extensions: {}, started: [] };
 
 /** Returns whether the player's input reaches the game now. */
 function inputOpen(): boolean {

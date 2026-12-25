@@ -19,6 +19,8 @@ struct GameFigures {
     bool real_time = false; // false for a turn-based game, whose ticks mean nothing
     std::size_t script_bytes = 0;
     const std::map<std::string, std::uint32_t> &native_calls; // this frame's, by group
+    bool held_by_error = false; // who holds the clock's Debug reason
+    bool held_by_tools = false;
 };
 
 // Asked several times a frame; nothing while there is no game.

@@ -161,7 +161,8 @@ class GameRuntime {
     bool held_by_error() const;
     void resume_from_error(); // ends the hold and recovers; nothing when not held
     // The Debug reason's other holder: development tools and a script's clock.pause("debug"). The
-    // script is still called, as in any pause, and the reason is lifted once neither holds it.
+    // script is still called, as in any pause, but tweens move only by the ticks stepped. The reason
+    // is lifted once neither holds it.
     bool held_by_tools() const;
     void hold_for_tools(bool held);
     // Past recovery: the last rung was reached, or load() failed. The script is not called again.

@@ -120,6 +120,8 @@ DEBUG_SHOTS = [
          "debug-state", 300),
     Shot("demo", DEMO_PLAY + "\n60 key Left\n80 key Right\n100 key Right\n280 command show log",
          "debug-log", 300),
+    Shot("debug_tools_app", "5 command pause\n6 command timescale 0.5\n8 command step 3\n20 command show perf",
+         "debug-paused"),
     # the checkbox of the view tree's window, then a cog
     Shot("demo", DEMO_PLAY + "\n100 command show view\n110 pointer 118 137\n130 pointer 800 760",
          "debug-view", 200),

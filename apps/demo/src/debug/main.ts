@@ -4,5 +4,6 @@
 import "@cogs/engine/debug/dev/replay_player";
 import "@cogs/engine/debug/displays/log";
 import "@cogs/engine/debug/displays/state";
+import "@cogs/engine/debug/tools/edit";
 
 import "../main";

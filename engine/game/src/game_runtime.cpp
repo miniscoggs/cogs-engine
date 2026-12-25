@@ -738,7 +738,10 @@ FrameReport GameRuntime::frame(std::uint64_t real_delta_ns) {
     impl.batch_ticks = report.ticks;
     impl.batch_alpha = real_time ? step.alpha : 0.0;
     impl.batch_delta = static_cast<double>(real_delta_ns) / nanoseconds_per_second;
-    impl.tweens.update(impl.tree, static_cast<float>(impl.batch_delta));
+    // under the tools' hold tweens move with the ticks stepped, so that each step can be looked at
+    const double tween_delta =
+        impl.held_by_tools ? step.ticks * impl.clock.tick_seconds() : impl.batch_delta;
+    impl.tweens.update(impl.tree, static_cast<float>(tween_delta));
     impl.ui.update(static_cast<float>(impl.batch_delta));
     queue_ui_events(impl);
     if (impl.frame_ref != LUA_NOREF) {

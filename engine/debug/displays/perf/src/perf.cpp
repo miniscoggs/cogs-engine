@@ -30,11 +30,10 @@ constexpr double bytes_per_mib = 1024.0 * 1024.0;
 constexpr double ns_per_ms = 1'000'000.0;
 constexpr int call_groups_per_row = 2;
 
-constexpr std::array<std::pair<PauseReason, const char *>, 4> pause_names = {{
+constexpr std::array<std::pair<PauseReason, const char *>, 3> pause_names = {{
     {PauseReason::Tactical, "tactical"},
     {PauseReason::Menu, "menu"},
     {PauseReason::Background, "background"},
-    {PauseReason::Debug, "debug"},
 }};
 
 #if defined(__clang__) || defined(__GNUC__)
@@ -50,14 +49,17 @@ format(const char *pattern, ...) {
     return text.data();
 }
 
-// eg ", x0.5, paused: menu debug"; nothing for a clock running at its usual rate
-std::string clock_state(const GameClock &clock) {
+// eg ", x0.5, paused: menu tools"; nothing for a clock running at its usual rate
+std::string clock_state(const GameFigures &game) {
+    const GameClock &clock = game.clock;
     std::string text = clock.time_scale() != 1.0 ? format(", x%g", clock.time_scale()) : "";
     if (clock.paused()) {
         text += ", paused:";
         for (const auto &[reason, name] : pause_names) {
             text += clock.paused_for(reason) ? std::string(" ") + name : "";
         }
+        text += game.held_by_tools ? " tools" : "";
+        text += game.held_by_error ? " error" : "";
     }
     return text;
 }
@@ -153,7 +155,7 @@ class PerfDisplay {
         }
         return (game->real_time ? format("tick %" PRIu64, game->clock.tick_count())
                                 : std::string("turn-based")) +
-               clock_state(game->clock);
+               clock_state(*game);
     }
 
     std::string calls_text() const {

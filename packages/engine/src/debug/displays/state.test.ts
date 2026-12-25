@@ -5,7 +5,7 @@ import { appHooks } from "../../app/hooks";
 import { startGame } from "../../app/start";
 import { defineApp } from "../../app/store";
 import { defineGame } from "../../rules";
-import "./state";
+import { readStateValue, stateDisplay } from "./state";
 
 // taken as they load, since other tests empty the hooks
 const started = [...appHooks.started];
@@ -26,6 +26,7 @@ describe("the state display", () => {
     /** Draws the display of a new game, with or without app state. */
     const drawState = (withApp: boolean) => {
         const fake = installFakeNatives();
+        stateDisplay.drawGameValue = readStateValue; // the edit tools, tested in this bundle too, change it
         appHooks.started.length = 0;
         appHooks.started.push(...started);
         startGame({

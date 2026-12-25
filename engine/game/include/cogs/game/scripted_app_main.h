@@ -53,7 +53,8 @@ inline void register_perf(const DebugTarget &target) {
         }
         GameRuntime &runtime = *target.runtime;
         return debug::GameFigures{runtime.clock(), runtime.setup().tick_rate > 0,
-                                  runtime.script().memory_bytes(), runtime.native_calls()};
+                                  runtime.script().memory_bytes(), runtime.native_calls(),
+                                  runtime.held_by_error(), runtime.held_by_tools()};
     });
 }
 #endif

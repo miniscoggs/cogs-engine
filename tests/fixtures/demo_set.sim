@@ -1,0 +1,8 @@
+# Starts Cog Catcher, sets its score in the console, plays on and saves a report, for tools/verify.py
+# to replay without a window.
+20 confirm
+40 key Return
+100 right
+120 command set score 40
+140 left
+179 command report

@@ -152,7 +152,8 @@ const audio = {
 
 /**
  * The game clock: ticks run only while no pause reason holds, and the time scale multiplies real
- * time before it becomes ticks. Tweens and the view keep running on real time.
+ * time before it becomes ticks. Tweens and the view keep running on real
+ * time, but for the "debug" reason, under which tweens move only with the ticks stepped.
  *
  * @example
  * ```ts

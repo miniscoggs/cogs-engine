@@ -523,6 +523,7 @@ function startGame<State, Action extends GameAction, Event, Observation, Player,
         installControls(config.controls);
     }
     config.settings?.load(config.controls);
+    Object.assign(config.game.extensions, appHooks.extensions);
     const seed = appHooks.seed?.() ?? config.seed ?? math.random(1, 2147483646);
     const carried = readCarried<State, Action>();
     const host = carried === undefined ? new GameHost(config.game, seed) : carriedHost(config.game, carried.host, seed);

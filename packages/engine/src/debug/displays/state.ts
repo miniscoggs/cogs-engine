@@ -68,9 +68,12 @@ function drawEntries(table: object, keys: string[] | undefined, path: string, dr
 }
 
 /** Draws a value as text. */
-const readValue: StateDrawValue = (key, value) => {
+const readStateValue: StateDrawValue = (key, value) => {
     imgui.text(`${key}: ${serialisePlain(value)}`);
 };
+
+/** What draws the values of the game's state; ../tools/edit.ts puts controls in its place. */
+const stateDisplay = { drawGameValue: readStateValue };
 
 /**
  * Draws one of the two sections.
@@ -78,8 +81,9 @@ const readValue: StateDrawValue = (key, value) => {
  * @param title - Its heading.
  * @param root - What its paths start with.
  * @param state - What it shows.
+ * @param drawValue - Draws what is not a table.
  */
-function drawSection(title: string, root: string, state: unknown): void {
+function drawSection(title: string, root: string, state: unknown, drawValue: StateDrawValue): void {
     if (!imgui.collapsingHeader(title, { open: true })) {
         return;
     }
@@ -90,7 +94,7 @@ function drawSection(title: string, root: string, state: unknown): void {
     const table = state as object;
     const isArray = checkTable(table, root, new LuaSet<object>()) === "array";
     imgui.pushId(root); // both sections may have a key of one name
-    drawEntries(table, isArray ? undefined : sortedRecordKeys(table), root, readValue);
+    drawEntries(table, isArray ? undefined : sortedRecordKeys(table), root, drawValue);
     imgui.popId();
 }
 
@@ -103,7 +107,10 @@ defineDisplay({
     title: "State",
     size: { width: 360, height: 520 },
     draw: () => {
-        drawSection("Game state", "state", running?.state);
-        drawSection("App state", "app", running?.appState);
+        drawSection("Game state", "state", running?.state, stateDisplay.drawGameValue);
+        drawSection("App state", "app", running?.appState, readStateValue);
     },
 });
+
+export { readStateValue, stateDisplay };
+export type { StateDrawValue };
