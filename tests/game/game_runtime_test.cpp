@@ -7,11 +7,13 @@
 #include "cogs/core/version.h"
 #include "cogs/game/game_runtime.h"
 #include "cogs/input/input.h"
+#include "cogs/storage/storage.h"
 
 #include <SDL3/SDL_events.h>
 #include <SDL3/SDL_gamepad.h>
 #include <SDL3/SDL_log.h>
 #include <SDL3/SDL_mouse.h>
+#include <SDL3/SDL_platform.h>
 
 #include <doctest/doctest.h>
 
@@ -381,6 +383,35 @@ return {
     CHECK_FALSE(call("supports", {std::string("flight")}).ok());
     CHECK(call("version").value == ScriptValue{std::string(cogs::version())});
     CHECK(std::get<std::int64_t>(call("time").value) > 1'700'000'000); // late 2023
+}
+
+TEST_CASE("a script can name the build it runs in, itself included") {
+    constexpr std::string_view script = R"lua(
+local native = cogs_native
+native.app_configure("build-test", "", 1, 1, 0, "1.2.0")
+native.app_start(function() end, function() return "" end)
+local while_loading = native.app_build_info().scriptHash
+return {
+    field = function(name) return native.app_build_info()[name] end,
+    whileLoading = function() return while_loading end,
+}
+)lua";
+    cogs::assets::Vfs vfs;
+    CpuTextureLoader loader;
+    cogs::assets::Assets assets{vfs, loader, {0}};
+    cogs::audio::Audio audio;
+    GameRuntime runtime(assets, audio);
+    REQUIRE(runtime.load(script, "build.lua"));
+    auto field = [&runtime](const char *name) {
+        const std::vector<ScriptValue> arguments = {std::string(name)};
+        return std::get<std::string>(runtime.script().call("field", arguments).value);
+    };
+    CHECK(field("engineVersion") == cogs::version());
+    CHECK(field("gameVersion") == "1.2.0");
+    CHECK((field("configuration") == "debug" || field("configuration") == "release"));
+    CHECK(field("platform") == SDL_GetPlatform());
+    CHECK(field("scriptHash") == cogs::storage::checksum(script));
+    CHECK(runtime.script().call("whileLoading", {}).value == ScriptValue{field("scriptHash")});
 }
 
 TEST_CASE("a game id that cannot name a folder stops the game starting") {

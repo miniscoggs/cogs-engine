@@ -48,6 +48,7 @@ struct GameRuntimeOptions {
 struct GameSetup {
     bool started = false; // startGame ran and gave a frame function
     std::string id; // names the player's folder for the game, eg "cog-catcher"
+    std::string version = "0.0.0"; // the game's
     std::string title;
     view::Vec2 design_size{1280.0f, 720.0f};
     std::uint32_t tick_rate = 0; // 0 for a turn-based game, which has no clock

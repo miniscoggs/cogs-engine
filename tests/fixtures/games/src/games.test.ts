@@ -5,14 +5,17 @@ import {
     parseReplay,
     replayStateText,
     runReplay,
+    savedAt,
     serialisePlain,
     serialiseReplay,
 } from "@cogs/engine";
-import type { GameReplay } from "@cogs/engine";
+import type { GameHostSaved, GameReplay } from "@cogs/engine";
 import { defineGame } from "@cogs/engine/rules";
+import type { GameAction } from "@cogs/engine/rules";
 import { describe, expect, it } from "@cogs/engine/testing";
 
 import { cardsGame } from "./rules/cards";
+import type { CardsAction, CardsState } from "./rules/cards";
 import { runnerGame } from "./rules/runner";
 import type { RunnerAction, RunnerEvent, RunnerState } from "./rules/runner";
 
@@ -261,6 +264,195 @@ describe("replay", () => {
 
     it("refuses a replay recorded with another stateVersion", () => {
         expect(() => runReplay(runnerGame, { seed: 1, stateVersion: 2, actions: [] })).toThrow("stateVersion 2");
+    });
+});
+
+describe("listeners", () => {
+    it("hear accepted actions, rejected ones and ticks in order, until they stop", () => {
+        const host = new GameHost(runnerGame, 4);
+        const heard: string[] = [];
+        const stop = host.listen({
+            accepted: (entry, events) =>
+                heard.push(`${entry.action.type} at ${tostring(entry.tick)}: ${events.map((stamped) => stamped.event.type).join()}`),
+            rejected: (failure) => heard.push(`${failure.action.type} rejected: ${failure.error}`),
+            ticked: (ticks) => heard.push(`tick ${tostring(ticks)}`),
+        });
+        host.tick();
+        host.dispatch({ type: "boost", amount: 1 }, 0.1);
+        host.dispatch({ type: "stumble" }, 0.1);
+        host.tick();
+        stop();
+        host.tick();
+        expect(heard).toEqual(["tick 1", "boost at 1: boosted", "stumble rejected: stumbled", "tick 2"]);
+    });
+
+    it("cannot change the log, the events or the game", () => {
+        const host = new GameHost(cardsGame, 11);
+        let calls = 0;
+        host.listen({
+            accepted: (entry, events) => {
+                entry.playTime = 99;
+                events.pop();
+            },
+        });
+        host.listen({
+            accepted: () => {
+                calls++;
+                host.dispatch({ type: "draw", player: 1 }, 2);
+            },
+        });
+        const drawn = host.dispatch({ type: "draw", player: 0 }, 1);
+        expect(drawn.ok && drawn.events.length).toBe(1);
+        expect(host.log).toEqual([{ action: { type: "draw", player: 0 }, playTime: 1 }]);
+        host.dispatch({ type: "draw", player: 1 }, 2);
+        expect(host.log).toHaveLength(2);
+        expect(calls).toBe(1); // it threw, so it was removed
+    });
+
+    it("are removed when they throw, and the others still hear", () => {
+        const host = new GameHost(runnerGame, 4);
+        const heard: string[] = [];
+        host.listen({
+            ticked: () => {
+                heard.push("broken");
+                throw new Error("listener broken on purpose");
+            },
+        });
+        host.listen({ ticked: () => heard.push("sound") });
+        expect(host.tick().ok).toBe(true);
+        expect(host.tick().ok).toBe(true);
+        expect(heard).toEqual(["broken", "sound", "sound"]);
+        expect(host.ticks).toBe(2);
+    });
+});
+
+describe("extensions", () => {
+    /** A runner game with an extension that moves the runner, or throws halfway. */
+    const extended = () => {
+        const game: typeof runnerGame = { ...runnerGame, extensions: {} };
+        game.extensions.cheat = (state, action: GameAction & { to?: number }) => {
+            state.position = action.to ?? -1;
+            if (action.to === undefined) {
+                throw new Error("nowhere to go");
+            }
+            return [{ type: "boosted", speed: state.speed }];
+        };
+        return game;
+    };
+    const jump = { type: "cheat.jump", to: 50 } as unknown as RunnerAction;
+
+    it("apply the actions of their prefix, logged and replayed like any other", () => {
+        const host = new GameHost(extended(), 4);
+        playRunner(host, 12);
+        expect(host.toReplay().devOnly).toBe(undefined);
+        const jumped = host.dispatch(jump, 1.2);
+        expect(jumped.ok && jumped.events[0]?.event.type).toBe("boosted");
+        expect(host.state.position).toBe(50);
+        host.tick();
+        const replay = host.toReplay();
+        expect(replay.devOnly).toBe(true);
+        expect(replay.actions[1]).toEqual({ action: jump, tick: 12, playTime: 1.2 });
+        const replayed = runReplay(extended(), parseReplay<RunnerAction>(serialiseReplay(replay)));
+        expect(replayed.state).toEqual(host.state);
+        expect(replayed.rejections).toHaveLength(0);
+    });
+
+    it("are rolled back when they throw, over one applied since the snapshot", () => {
+        const host = new GameHost(extended(), 4);
+        playRunner(host, 12);
+        host.dispatch(jump, 1.2);
+        const before = clonePlain(host.state);
+        expect(host.dispatch({ type: "cheat.jump" } as unknown as RunnerAction, 1.2).ok).toBe(false);
+        expect(host.state).toEqual(before);
+    });
+
+    it("have to be there: the action is unknown without one, live and in a replay", () => {
+        const host = new GameHost(runnerGame, 4);
+        const failed = host.dispatch(jump, 0);
+        expect(!failed.ok && failed.failure.error).toBe('unknown action cheat.jump: the game has no "cheat" extension');
+        expect(host.log).toHaveLength(0);
+        const other = new GameHost(extended(), 4);
+        other.dispatch(jump, 0);
+        expect(runReplay(runnerGame, other.toReplay()).rejections).toHaveLength(1);
+        expect(runnerGame.extensions.cheat).toBe(undefined); // each definition has its own table
+    });
+});
+
+describe("restore", () => {
+    it("replaces the game in place, keeping the host and its listeners", () => {
+        const source = new GameHost(runnerGame, 4);
+        playRunner(source, 14);
+        const host = new GameHost(runnerGame, 9);
+        playRunner(host, 3);
+        let ticksHeard = 0;
+        host.listen({ ticked: (ticks) => (ticksHeard = ticks) });
+        host.restore(source.save());
+        expect(host.seed).toBe(4);
+        expect(host.ticks).toBe(14);
+        expect(host.state).toEqual(source.state);
+        expect(host.log).toEqual(source.log);
+        const before = clonePlain(host.state);
+        expect(host.dispatch({ type: "stumble" }, 1.4).ok).toBe(false); // back to the new snapshot
+        expect(host.state).toEqual(before);
+        expect(host.tick()).toEqual(source.tick());
+        expect(ticksHeard).toBe(15);
+        expect(runReplay(runnerGame, host.toReplay()).state).toEqual(host.state);
+    });
+
+    it("leaves the host alone when what it is given does not fit", () => {
+        const host = new GameHost(runnerGame, 4);
+        playRunner(host, 5);
+        const before = host.save();
+        expect(() => host.restore({ ...before, stateVersion: 2 })).toThrow("stateVersion 2");
+        expect(() => host.restore({ ...before, seed: 1, ticks: 0, state: { ...before.state, wobble: Infinity } })).toThrow("infinity");
+        expect(host.save()).toEqual(before);
+    });
+
+    it("goes to any tick of a real-time game, as forward play had it", () => {
+        const host = new GameHost(runnerGame, 4);
+        const start = host.takeSnapshot();
+        const played: GameHostSaved<RunnerState, RunnerAction>[] = [host.save()];
+        let middle = start;
+        for (let tick = 1; tick <= 30; tick++) {
+            host.tick();
+            if (tick % 6 === 0) {
+                host.dispatch({ type: "boost", amount: 1 }, tick * 0.1);
+                host.dispatch({ type: "boost", amount: 2 }, tick * 0.1);
+            }
+            if (tick === 12) {
+                middle = host.takeSnapshot();
+            }
+            played.push(host.save());
+        }
+        const replay = host.toReplay();
+        for (let tick = 0; tick <= 30; tick++) {
+            expect(savedAt(runnerGame, replay, start, tick)).toEqual(played[tick]);
+        }
+        expect(savedAt(runnerGame, replay, middle, 20)).toEqual(played[20]);
+        expect(savedAt(runnerGame, replay, middle, 99)).toEqual(played[30]);
+        expect(() => savedAt(runnerGame, replay, middle, 11)).toThrow("after position 11");
+        host.restore(savedAt(runnerGame, replay, middle, 17));
+        expect(host.ticks).toBe(17);
+        host.tick(); // the boosts at tick 18 are not dispatched again
+        expect(host.state.position).toBe(played[18]?.state.position);
+    });
+
+    it("goes to any action of a turn-based game, as forward play had it", () => {
+        const host = new GameHost(cardsGame, 23);
+        const start = host.takeSnapshot();
+        const played: GameHostSaved<CardsState, CardsAction>[] = [host.save()];
+        for (let turn = 0; turn < 6; turn++) {
+            host.dispatch({ type: turn < 4 ? "draw" : "discard", player: turn % 2 }, turn);
+            played.push(host.save());
+        }
+        const replay = host.toReplay();
+        for (let count = 0; count <= 6; count++) {
+            expect(savedAt(cardsGame, replay, start, count)).toEqual(played[count]);
+        }
+        host.restore(savedAt(cardsGame, replay, start, 3));
+        expect(host.log).toHaveLength(3);
+        host.dispatch({ type: "draw", player: 1 }, 3);
+        expect(host.save()).toEqual(played[4]);
     });
 });
 

@@ -1,8 +1,11 @@
 // GameHost: runs one game. It applies actions and ticks, stamps the events they return, keeps the
 // action log a replay needs, and rolls state back when apply throws.
 
+import { guarded } from "../errors/guarded";
 import type { Game, GameAction, GameTickAction } from "../rules";
 import { clonePlain } from "./plain_data";
+import { applyAction, extensionPrefix, rebuildFrom, TICK_ACTION } from "./rebuild";
+import type { GameSnapshot } from "./rebuild";
 
 /** An event as the host hands it out: the game's event, numbered, with its tick in real time. */
 interface GameStampedEvent<Event> {
@@ -45,6 +48,8 @@ interface GameReplay<Action> {
     /** Ticks run by the end of the recording; absent for a turn-based game. */
     ticks?: number;
     actions: GameLoggedAction<Action>[];
+    /** Set when an action needs one of the game's extensions, which not every build has. */
+    devOnly?: boolean;
 }
 
 /** A host's whole progress as plain data, for {@link GameHost.resume}, eg across a hot reload. */
@@ -65,14 +70,18 @@ interface GameHostOptions {
     snapshotInterval?: number;
 }
 
-/** The state a host can roll back to, and where in the log it was taken. */
-interface GameSnapshot<State> {
-    state: State;
-    tick: number;
-    logLength: number;
+/**
+ * What {@link GameHost.listen} calls. Everything passed is a copy, so events must be plain data
+ * while anything listens.
+ */
+interface GameHostListener<Action, Event> {
+    /** Called with each accepted action as logged, and its events. */
+    accepted?: (this: void, entry: GameLoggedAction<Action>, events: GameStampedEvent<Event>[]) => void;
+    /** Called with each action or tick that was rolled back. */
+    rejected?: (this: void, failure: GameFailure<Action>) => void;
+    /** Called after each tick, with the number run so far and the tick's events. */
+    ticked?: (this: void, ticks: number, events: GameStampedEvent<Event>[]) => void;
 }
-
-const TICK_ACTION: GameTickAction = { type: "tick" };
 
 const ERROR_PREFIX = "Error: "; // how a plain Error's text starts
 
@@ -84,6 +93,9 @@ const ERROR_PREFIX = "Error: "; // how a plain Error's text starts
  * Turn-based games are snapshotted before every action. Real-time games are snapshotted every
  * snapshotInterval ticks; a failure restores the snapshot and re-applies the ticks and logged
  * actions since it. Snapshots also check the state is plain data.
+ *
+ * An action whose type has a dotted prefix, eg "cheat.win", is applied by the game's extension of
+ * that name and logged like any other; it is rejected when the game has none.
  *
  * @example
  * ```ts
@@ -100,11 +112,13 @@ const ERROR_PREFIX = "Error: "; // how a plain Error's text starts
  */
 class GameHost<State, Action extends GameAction, Event, Observation = State, Player = number> {
     readonly game: Game<State, Action, Event, Observation, Player>;
-    readonly seed: number;
+    private currentSeed: number;
     private currentState: State;
     private tickCount = 0;
     private lastSequence = 0;
     private readonly actionLog: GameLoggedAction<Action>[] = [];
+    private readonly listeners: GameHostListener<Action, Event>[] = [];
+    private notifying = false;
     private readonly snapshotInterval: number;
     private snapshot: GameSnapshot<State>;
 
@@ -117,13 +131,13 @@ class GameHost<State, Action extends GameAction, Event, Observation = State, Pla
      */
     constructor(game: Game<State, Action, Event, Observation, Player>, seed: number, options: GameHostOptions = {}) {
         this.game = game;
-        this.seed = seed;
+        this.currentSeed = seed;
         this.currentState = game.initial(seed);
         this.snapshotInterval = options.snapshotInterval ?? game.tickRate ?? 1;
         if (Math.floor(this.snapshotInterval) !== this.snapshotInterval || this.snapshotInterval < 1) {
             error("GameHost: snapshotInterval must be a whole number of ticks", 2);
         }
-        this.snapshot = { state: clonePlain(this.currentState, "state"), tick: 0, logLength: 0 };
+        this.snapshot = this.takeSnapshot();
     }
 
     /**
@@ -146,16 +160,14 @@ class GameHost<State, Action extends GameAction, Event, Observation = State, Pla
         saved: GameHostSaved<State, Action>,
         options: GameHostOptions = {},
     ): GameHost<State, Action, Event, Observation, Player> {
-        if (saved.stateVersion !== game.stateVersion) {
-            error(`GameHost.resume: the saved game has stateVersion ${saved.stateVersion}, the game ${game.stateVersion}`, 2);
-        }
         const host = new GameHost(game, saved.seed, options);
-        host.currentState = clonePlain(saved.state, "state");
-        host.tickCount = saved.ticks;
-        host.lastSequence = saved.sequence;
-        host.actionLog.push(...clonePlain(saved.actions, "log"));
-        host.snapshot = { state: clonePlain(host.currentState, "state"), tick: host.tickCount, logLength: host.actionLog.length };
+        host.restore(saved);
         return host;
+    }
+
+    /** What the game started from; {@link GameHost.restore} may change it. */
+    get seed(): number {
+        return this.currentSeed;
     }
 
     /** The current state. Read it; change it only through dispatch and tick. */
@@ -187,17 +199,21 @@ class GameHost<State, Action extends GameAction, Event, Observation = State, Pla
      * @param playTime - The play time in seconds, recorded in the log.
      */
     dispatch(action: Action, playTime: number): GameStepResult<Action, Event> {
+        this.refuseListeners("dispatch");
         if (action.type === "tick") {
             error("GameHost.dispatch: ticks come from GameHost.tick", 2);
         }
         const logged = clonePlain(action, "action"); // before apply, which may change it
-        const result = this.step(action);
+        const result = this.step(action, logged);
         if (result.ok) {
             const entry: GameLoggedAction<Action> = { action: logged, playTime };
             if (this.realTime) {
                 entry.tick = this.tickCount;
             }
             this.actionLog.push(entry);
+            this.notify((listener) => {
+                listener.accepted?.(clonePlain(entry, "entry"), copyEvents(result.events));
+            });
         }
         return result;
     }
@@ -207,19 +223,19 @@ class GameHost<State, Action extends GameAction, Event, Observation = State, Pla
      * A failed tick is rolled back and does not count.
      */
     tick(): GameStepResult<Action, Event> {
+        this.refuseListeners("tick");
         if (!this.realTime) {
             error("GameHost.tick: a turn-based game has no clock", 2);
         }
-        const result = this.step(TICK_ACTION);
+        const result = this.step(TICK_ACTION, TICK_ACTION);
         if (result.ok) {
             this.tickCount++;
             if (this.tickCount % this.snapshotInterval === 0) {
-                this.snapshot = {
-                    state: clonePlain(this.currentState, "state"),
-                    tick: this.tickCount,
-                    logLength: this.actionLog.length,
-                };
+                this.snapshot = this.takeSnapshot();
             }
+            this.notify((listener) => {
+                listener.ticked?.(this.tickCount, copyEvents(result.events));
+            });
         }
         return result;
     }
@@ -234,10 +250,13 @@ class GameHost<State, Action extends GameAction, Event, Observation = State, Pla
         if (this.realTime) {
             replay.ticks = this.tickCount;
         }
+        if (this.actionLog.some((entry) => extensionPrefix(entry.action) !== undefined)) {
+            replay.devOnly = true;
+        }
         return replay;
     }
 
-    /** Returns the host's whole progress as plain data, for {@link GameHost.resume}. */
+    /** Returns the host's whole progress as plain data, for {@link GameHost.resume} and {@link GameHost.restore}. */
     save(): GameHostSaved<State, Action> {
         return {
             seed: this.seed,
@@ -249,15 +268,71 @@ class GameHost<State, Action extends GameAction, Event, Observation = State, Pla
         };
     }
 
+    /** Returns a copy of the state and where in the recording it is, for savedAt to start from. */
+    takeSnapshot(): GameSnapshot<State> {
+        return {
+            state: clonePlain(this.currentState, "state"),
+            ticks: this.tickCount,
+            logLength: this.actionLog.length,
+            sequence: this.lastSequence,
+        };
+    }
+
+    /**
+     * Replaces the seed, state, ticks, event numbering and action log with a saved host's, keeping
+     * this host and whoever listens to it. The saved stateVersion must be the game's. Whatever draws
+     * the state has to follow by itself.
+     *
+     * @param saved - From {@link GameHost.save} or savedAt.
+     */
+    restore(saved: GameHostSaved<State, Action>): void {
+        this.refuseListeners("restore");
+        if (saved.stateVersion !== this.game.stateVersion) {
+            error(`GameHost: the saved game has stateVersion ${saved.stateVersion}, the game ${this.game.stateVersion}`, 2);
+        }
+        const state = clonePlain(saved.state, "state"); // both first, as either may throw
+        const actions = clonePlain(saved.actions, "log");
+        this.currentSeed = saved.seed;
+        this.currentState = state;
+        this.tickCount = saved.ticks;
+        this.lastSequence = saved.sequence;
+        this.actionLog.splice(0);
+        for (const entry of actions) {
+            this.actionLog.push(entry);
+        }
+        this.snapshot = this.takeSnapshot();
+    }
+
+    /**
+     * Tells a listener of every action and tick from now on, before dispatch or tick returns. A
+     * listener cannot change what happens: it may not run the game, and one that throws is reported
+     * and removed.
+     *
+     * @param listener - What to call.
+     * @returns Stops the listening.
+     *
+     * @example
+     * ```ts
+     * const stop = host.listen({ accepted: (entry) => log(entry.action.type) });
+     * ```
+     */
+    listen(listener: GameHostListener<Action, Event>): (this: void) => void {
+        this.listeners.push(listener);
+        return () => {
+            this.stopListening(listener);
+        };
+    }
+
     /**
      * Goes back to the last snapshot, forgetting the actions and ticks since: the state before the
      * last action, or in real time the state up to snapshotInterval ticks ago. Events already handed
      * out stay counted.
      */
     rollBack(): void {
-        const { state, tick, logLength } = this.snapshot;
+        this.refuseListeners("rollBack");
+        const { state, ticks, logLength } = this.snapshot;
         this.currentState = clonePlain(state, "state");
-        this.tickCount = tick;
+        this.tickCount = ticks;
         this.actionLog.splice(logLength);
     }
 
@@ -265,24 +340,28 @@ class GameHost<State, Action extends GameAction, Event, Observation = State, Pla
      * Applies an action or a tick with rollback, and stamps its events.
      *
      * @param action - The action, or the tick action.
+     * @param given - A copy of it for a failure to carry, as apply may change the action.
      */
-    private step(action: Action | GameTickAction): GameStepResult<Action, Event> {
-        const before = this.realTime ? undefined : clonePlain(this.currentState, "state");
+    private step(action: Action | GameTickAction, given: Action | GameTickAction): GameStepResult<Action, Event> {
+        const before = this.realTime ? undefined : this.takeSnapshot();
         let returned: Event[] = [];
         const [message, traceback] = cogs_native.guard(() => {
-            returned = this.apply(this.currentState, action);
+            returned = applyAction(this.game, this.currentState, action);
         });
         if (message !== undefined) {
-            this.currentState = before ?? this.rebuildFromSnapshot();
+            this.currentState = (before ?? rebuildFrom(this.game, this.snapshot, this.actionLog, this.tickCount)).state;
             const text = message.startsWith(ERROR_PREFIX) ? message.substring(ERROR_PREFIX.length) : message;
-            const failure: GameFailure<Action> = { error: text, traceback: traceback ?? "", action, seed: this.seed };
+            const failure: GameFailure<Action> = { error: text, traceback: traceback ?? "", action: given, seed: this.seed };
             if (this.realTime) {
                 failure.tick = this.tickCount;
             }
+            this.notify((listener) => {
+                listener.rejected?.(clonePlain(failure, "failure"));
+            });
             return { ok: false, failure };
         }
         if (before !== undefined) {
-            this.snapshot = { state: before, tick: 0, logLength: this.actionLog.length };
+            this.snapshot = before;
         }
         const events: GameStampedEvent<Event>[] = [];
         for (const event of returned) {
@@ -297,36 +376,52 @@ class GameHost<State, Action extends GameAction, Event, Observation = State, Pla
     }
 
     /**
-     * Calls the game's apply with an action or a tick, which a real-time game's actions include.
+     * Calls every listener protected, dropping one that throws.
      *
-     * @param state - The state, changed in place.
-     * @param action - The action or the tick action.
+     * @param call - Calls one listener.
      */
-    private apply(state: State, action: Action | GameTickAction): Event[] {
-        return this.game.apply(state, action as Action);
+    private notify(call: (this: void, listener: GameHostListener<Action, Event>) => void): void {
+        this.notifying = true;
+        for (const listener of [...this.listeners]) {
+            if (!guarded("game listener", call, listener)) {
+                this.stopListening(listener);
+            }
+        }
+        this.notifying = false;
     }
 
     /**
-     * Returns the state as it was before the failed step: a copy of the snapshot with the ticks and
-     * logged actions since it applied again, their events dropped.
+     * Removes a listener, if it is still there.
+     *
+     * @param listener - The listener.
      */
-    private rebuildFromSnapshot(): State {
-        const state = clonePlain(this.snapshot.state, "state");
-        let tick = this.snapshot.tick;
-        const runTicksTo = (target: number): void => {
-            for (; tick < target; tick++) {
-                this.apply(state, TICK_ACTION);
-            }
-        };
-        for (let index = this.snapshot.logLength; index < this.actionLog.length; index++) {
-            const entry = this.actionLog[index] as GameLoggedAction<Action>;
-            runTicksTo(entry.tick ?? tick);
-            this.apply(state, entry.action);
+    private stopListening(listener: GameHostListener<Action, Event>): void {
+        const index = this.listeners.indexOf(listener);
+        if (index >= 0) {
+            this.listeners.splice(index, 1);
         }
-        runTicksTo(this.tickCount);
-        return state;
+    }
+
+    /**
+     * Raises an error when a listener is being called, as it may not change the game.
+     *
+     * @param method - The method called.
+     */
+    private refuseListeners(method: string): void {
+        if (this.notifying) {
+            error(`GameHost.${method}: a listener cannot change the game`, 3);
+        }
     }
 }
 
+/**
+ * Copies events for a listener, each by itself, as two may share a table.
+ *
+ * @param events - The events.
+ */
+function copyEvents<Event>(events: GameStampedEvent<Event>[]): GameStampedEvent<Event>[] {
+    return events.map((event) => clonePlain(event, "event"));
+}
+
 export { GameHost };
-export type { GameFailure, GameHostOptions, GameHostSaved, GameLoggedAction, GameReplay, GameStampedEvent, GameStepResult };
+export type { GameFailure, GameHostListener, GameHostOptions, GameHostSaved, GameLoggedAction, GameReplay, GameStampedEvent, GameStepResult };

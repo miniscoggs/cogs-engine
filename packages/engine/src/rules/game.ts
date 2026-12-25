@@ -11,6 +11,12 @@ interface GameTickAction {
     type: "tick";
 }
 
+/**
+ * Applies the actions of one prefix, eg every "cheat.<name>", as a game's own apply does its actions:
+ * it changes the state in place, keeps it plain data and returns the events it caused.
+ */
+type GameExtension<State, Event> = (this: void, state: State, action: GameAction) => Event[];
+
 /** What both kinds of game define; see {@link defineGame}. */
 interface GameRules<State, Action extends GameAction, Event, Observation, Player> {
     /**
@@ -36,6 +42,11 @@ interface GameRules<State, Action extends GameAction, Event, Observation, Player
      * replay the action log into the new rules ("replay").
      */
     onStateVersionChange?: "restart" | "replay";
+    /**
+     * Applies actions that are not the game's own, by the part of their type before its first dot.
+     * The game's own action types therefore have no dot.
+     */
+    extensions?: Record<string, GameExtension<NoInfer<State>, NoInfer<Event>>>;
 }
 
 /** A turn-based game: no clock, so apply runs only for dispatched actions. */
@@ -55,7 +66,11 @@ interface GameRealTimeRules<State, Action extends GameAction, Event, Observation
 type Game<State, Action extends GameAction, Event, Observation = State, Player = number> = (
     | GameTurnRules<State, Action, Event, Observation, Player>
     | GameRealTimeRules<State, Action, Event, Observation, Player>
-) & { onStateVersionChange: "restart" | "replay" };
+) & {
+    onStateVersionChange: "restart" | "replay";
+    /** Whoever adds actions to a game it did not define puts their function here. */
+    extensions: Record<string, GameExtension<State, Event>>;
+};
 
 /** Makes a real-time definition fail to type-check when its action union has no tick. */
 type GameNeedsTick<Action> = [GameTickAction] extends [Action]
@@ -110,8 +125,12 @@ function defineGame<State, Action extends GameAction, Event, Observation, Player
     if (tickRate !== undefined && (Math.floor(tickRate) !== tickRate || tickRate < 1)) {
         error("defineGame: tickRate must be a whole number of steps per second", 2);
     }
-    return { ...definition, onStateVersionChange: definition.onStateVersionChange ?? "restart" };
+    return {
+        ...definition,
+        onStateVersionChange: definition.onStateVersionChange ?? "restart",
+        extensions: { ...definition.extensions },
+    };
 }
 
 export { defineGame };
-export type { Game, GameAction, GameRealTimeRules, GameRules, GameTickAction, GameTurnRules };
+export type { Game, GameAction, GameExtension, GameRealTimeRules, GameRules, GameTickAction, GameTurnRules };

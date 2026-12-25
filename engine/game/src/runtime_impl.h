@@ -141,6 +141,7 @@ struct RuntimeState {
     view::Tweens tweens;
     GameClock clock;
     GameSetup setup;
+    std::string script_hash; // of the bundle's text, from load()
     std::vector<std::unique_ptr<RuntimeModule>> modules;
     bool loading = false; // inside load(), when startGame may configure the app
 

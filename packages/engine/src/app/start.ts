@@ -19,6 +19,8 @@ import { connectStores } from "../ui/stores";
 import type { UiStore } from "../ui/stores";
 import type { ViewMetrics } from "../view";
 import { finishTweens } from "../view/tween";
+import { appHooks, inputOpen } from "./hooks";
+import type { AppHooksGame } from "./hooks";
 import { checkInputLabels, endCapture, installControls } from "./input";
 import type { SettingsLink } from "./settings";
 import type { AppStoreLink } from "./store";
@@ -128,6 +130,7 @@ class AppGame<State, Action extends GameAction, Event, Observation, Player> {
     private readonly config: AppConfig<State, Action, Event, Observation, Player>;
     private readonly gameStore: UiStore = { read: () => this.host.state };
     private readonly appStore: UiStore | undefined;
+    private latestFailure: GameFailure<Action> | undefined;
 
     /**
      * Runs the game's rules for startGame.
@@ -172,6 +175,11 @@ class AppGame<State, Action extends GameAction, Event, Observation, Player> {
         return this.host.state;
     }
 
+    /** The last action or tick the rules threw on, whole, if any has. */
+    get lastFailure(): GameFailure<Action> | undefined {
+        return this.latestFailure;
+    }
+
     /**
      * Applies a player action to the rules and hands its events to the gameEvent hook. An action
      * the rules reject changes nothing and is logged.
@@ -182,7 +190,7 @@ class AppGame<State, Action extends GameAction, Event, Observation, Player> {
     dispatch(action: Action): boolean {
         const result = this.host.dispatch(action, cogs_native.clock_play_time());
         if (!result.ok) {
-            reportFailure(result.failure);
+            this.fail(result.failure);
             return false;
         }
         this.deliver(result.events);
@@ -225,14 +233,23 @@ class AppGame<State, Action extends GameAction, Event, Observation, Player> {
             this.scenes?.rebuild("top");
         } else if (rung === RUNG.rollBack) {
             this.host.rollBack();
-            this.scenes?.rebuild("all");
-            checkStore(this.gameStore);
+            this.rebuildViews();
         } else if (rung === RUNG.returnToMenu) {
             this.returnToMenu();
         }
         roots.forEach((root) => {
             root.retry();
         });
+        flushUi();
+    }
+
+    /**
+     * Builds every scene's view again from the game's state and brings the UI in step with it, for when
+     * the state was replaced and not reached by play, eg by GameHost.restore. View memories stay.
+     */
+    rebuildViews(): void {
+        this.scenes?.rebuild("all");
+        checkStore(this.gameStore);
         flushUi();
     }
 
@@ -254,6 +271,9 @@ class AppGame<State, Action extends GameAction, Event, Observation, Player> {
             const event = batch.events[index];
             if (event?.type === "inputCaptured") {
                 guarded("input capture", endCapture, event.binding);
+            }
+            if (event !== undefined && isPlayerInput(event) && !inputOpen()) {
+                continue;
             }
             if (event !== undefined && isUiEvent(event)) {
                 if (this.scenes === undefined) {
@@ -278,7 +298,7 @@ class AppGame<State, Action extends GameAction, Event, Observation, Player> {
                 if (result.ok) {
                     this.deliver(result.events);
                 } else {
-                    reportFailure(result.failure);
+                    this.fail(result.failure);
                 }
             }
             if (batch.ticks > 0) {
@@ -295,6 +315,17 @@ class AppGame<State, Action extends GameAction, Event, Observation, Player> {
         checkInputLabels();
         flushUi();
         this.scenes?.followFocus();
+    }
+
+    /**
+     * Keeps and reports an action or tick the rules threw on, which the host has undone.
+     *
+     * @param failure - What failed.
+     */
+    private fail(failure: GameFailure<Action>): void {
+        this.latestFailure = failure;
+        logFailure(failure);
+        reportError({ what: `game rules: ${failure.action.type}`, message: failure.error, traceback: failure.traceback });
     }
 
     /** Starts the scenes afresh from wherever the recover hook puts the app. */
@@ -346,13 +377,15 @@ function isAppInput(event: cogs_native.FrameEvent): event is cogs_native.FrameEv
 }
 
 /**
- * Reports an action or tick the rules threw on, which the host has undone.
+ * Returns whether an event is something the player did, not the window or where the focus went.
  *
- * @param failure - What failed.
+ * @param event - The event, from the frame batch.
  */
-function reportFailure<Action extends GameAction>(failure: GameFailure<Action>): void {
-    logFailure(failure);
-    reportError({ what: `game rules: ${failure.action.type}`, message: failure.error, traceback: failure.traceback });
+function isPlayerInput(event: cogs_native.FrameEvent): boolean {
+    if (isUiEvent(event)) {
+        return event.type !== "uiFocus" && event.type !== "uiBlur";
+    }
+    return event.type.startsWith("action") || event.type.startsWith("pointer");
 }
 
 /**
@@ -456,25 +489,30 @@ function carriedHost<State, Action extends GameAction, Event, Observation, Playe
 function startGame<State, Action extends GameAction, Event, Observation, Player, Context extends string = never>(
     config: AppConfig<State, Action, Event, Observation, Player, Context>,
 ): AppGame<State, Action, Event, Observation, Player> {
+    const version = config.version ?? "0.0.0";
     cogs_native.app_configure(
         config.id,
         config.title,
         config.designSize.width,
         config.designSize.height,
         config.game.tickRate ?? 0,
+        version,
     );
-    identifyGame(config.id, config.version ?? "0.0.0");
+    identifyGame(config.id, version);
     if (config.controls !== undefined) {
         installControls(config.controls);
     }
     config.settings?.load(config.controls);
-    const seed = config.seed ?? math.random(1, 2147483646);
+    const seed = appHooks.seed?.() ?? config.seed ?? math.random(1, 2147483646);
     const carried = readCarried<State, Action>();
     const host = carried === undefined ? new GameHost(config.game, seed) : carriedHost(config.game, carried.host, seed);
     if (carried?.app !== undefined) {
         config.app?.restore(carried.app);
     }
     const app = new AppGame(config, host, carried);
+    for (const started of appHooks.started) {
+        guarded("app hook", started, app as unknown as AppHooksGame);
+    }
     if (app.scenes === undefined) {
         cogs_native.input_set_contexts((config.controls?.contexts ?? []).map((context) => context.id));
     }

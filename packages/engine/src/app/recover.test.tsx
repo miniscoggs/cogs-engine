@@ -152,6 +152,18 @@ describe("recovering from errors", () => {
         expect(words()).toEqual(["1", "1"]);
     });
 
+    it("builds the views again after the state was replaced in place", () => {
+        const { game } = launch();
+        const saved = game.host.save();
+        game.dispatch({ type: "add" });
+        expect(words()).toEqual(["1"]);
+        calls = [];
+        game.host.restore(saved);
+        game.rebuildViews();
+        expect(calls).toEqual(["play exit", "play 2"]);
+        expect(words()).toEqual(["0"]);
+    });
+
     it("saves the settings and starts the menu afresh on the fourth rung", () => {
         const { app, game, settings } = launch();
         settings.set("audio.masterVolume", 0.5);

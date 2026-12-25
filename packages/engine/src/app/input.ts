@@ -6,6 +6,7 @@ import type { Controls, ControlsDevice, ControlsSelection } from "../controls";
 import { useStore } from "../ui/hooks";
 import { checkStore } from "../ui/root";
 import type { UiStore } from "../ui/stores";
+import { inputOpen } from "./hooks";
 
 /** What the player used last; keyboard and mouse count as one. */
 type InputDevice = cogs_native.InputDevice;
@@ -53,7 +54,7 @@ const input = {
      * @param action - The action's name.
      */
     held(action: string): boolean {
-        return cogs_native.input_held(action);
+        return inputOpen() && cogs_native.input_held(action);
     },
     /**
      * Puts the player's choice of controls in force. Anything held lets go without an event, and

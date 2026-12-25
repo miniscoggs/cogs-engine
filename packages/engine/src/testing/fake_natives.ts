@@ -223,6 +223,7 @@ function installFakeNatives(): FakeNatives {
     const assetStates = new Map<string, FakeAssetState>();
     const activeTweens = new Set<number>();
     let nextHandle = 1;
+    let gameVersion = "0.0.0";
 
     const newNode = (parent: number): number => {
         const handle = nextHandle++;
@@ -564,7 +565,9 @@ function installFakeNatives(): FakeNatives {
         app_collect_garbage: () => {
             fake.collections++;
         },
-        app_configure: () => undefined,
+        app_configure: (_id: string, _title: string, _width: number, _height: number, _tickRate: number, version?: string) => {
+            gameVersion = version ?? "0.0.0";
+        },
         app_start: (frame: (batch: cogs_native.FrameBatch) => void, save: () => string, flush?: () => void) => {
             frameFunction = frame;
             saveFunction = save;
@@ -579,6 +582,13 @@ function installFakeNatives(): FakeNatives {
         },
         app_supports: (feature: cogs_native.PlatformFeature) => fake.supported.has(feature),
         app_engine_version: () => "0.0.0-fake",
+        app_build_info: (): cogs_native.BuildInfo => ({
+            engineVersion: "0.0.0-fake",
+            gameVersion,
+            configuration: "fake",
+            platform: "Fake",
+            scriptHash: "0000000000000000",
+        }),
         app_wall_time: () => fake.wallTime,
         clock_play_time: () => 0,
     };

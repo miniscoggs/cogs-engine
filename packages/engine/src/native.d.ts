@@ -41,6 +41,17 @@ declare namespace cogs_native {
     type AssetState = "loading" | "ready" | "failed" | "unloaded";
     /** What only some platforms can do: a game closing itself, eg, is not for phones or web pages. */
     type PlatformFeature = "fullscreen" | "quit";
+    /** The build a game runs in. */
+    interface BuildInfo {
+        engineVersion: string;
+        gameVersion: string;
+        /** Eg "debug" or "release". */
+        configuration: string;
+        /** Eg "Windows", "macOS" or "Emscripten". */
+        platform: string;
+        /** Of the running script bundle's text, as storage_checksum gives it. */
+        scriptHash: string;
+    }
     type PauseReason = "tactical" | "menu" | "background" | "debug";
 
     /** What the player used last; keyboard and mouse count as one. */
@@ -352,8 +363,8 @@ declare namespace cogs_native {
 
     // app
 
-    /** Only while startGame runs. The id names the player's folder. A tick rate of 0 is a turn-based game. */
-    function app_configure(id: string, title: string, designWidth: number, designHeight: number, tickRate: number): void;
+    /** Only while startGame runs. The id names the player's folder. A tick rate of 0 is a turn-based game. The version is the game's, "0.0.0" by default. */
+    function app_configure(id: string, title: string, designWidth: number, designHeight: number, tickRate: number, version?: string): void;
     /**
      * Registers the function the engine calls once a frame, and the one that saves the game as
      * plain-data text for a hot reload to carry over. Flush writes files not yet saved: it is called
@@ -372,6 +383,8 @@ declare namespace cogs_native {
     function app_supports(feature: PlatformFeature): boolean;
     /** Eg "0.0.0-f1". */
     function app_engine_version(): string;
+    /** Which build is running; the game's version is known once startGame has run app_configure. */
+    function app_build_info(): BuildInfo;
     /** Whole seconds since 1970, UTC, to stamp files with. */
     function app_wall_time(): number;
     /** Runs a full garbage collection at the end of this frame, in place of its budgeted step. */

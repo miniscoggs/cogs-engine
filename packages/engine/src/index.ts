@@ -115,17 +115,20 @@ export {
     parseReplay,
     replayStateText,
     runReplay,
+    savedAt,
     serialisePlain,
     serialiseReplay,
 } from "./game";
 export type {
     GameFailure,
+    GameHostListener,
     GameHostOptions,
     GameHostSaved,
     GameLoggedAction,
     GameReplay,
     GameReplayOptions,
     GameReplayResult,
+    GameSnapshot,
     GameStampedEvent,
     GameStepResult,
 } from "./game";

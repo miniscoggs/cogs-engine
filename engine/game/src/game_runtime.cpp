@@ -477,6 +477,7 @@ bool GameRuntime::load(std::string_view source, std::string_view chunk_name,
                        std::optional<script::SourceMap> map) {
     impl_->script.set_source_map(std::move(map));
     impl_->announced_metrics = impl_->tree.metrics(); // startGame can read them
+    impl_->script_hash = storage::checksum(source);
     impl_->loading = true;
     bool loaded = impl_->script.load(source, chunk_name).ok();
     impl_->loading = false;

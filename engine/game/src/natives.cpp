@@ -9,6 +9,7 @@
 #include "cogs/input/binding_names.h"
 
 #include <SDL3/SDL_log.h>
+#include <SDL3/SDL_platform.h>
 #include <SDL3/SDL_time.h>
 #include <SDL3/SDL_timer.h>
 
@@ -994,7 +995,7 @@ int storage_checksum(lua_State *state) {
 
 // ---- app
 
-// app_configure(id, title, design_width, design_height, tick_rate): only while the bundle loads;
+// app_configure(id, title, design_width, design_height, tick_rate, version): only while the bundle loads;
 // tick_rate 0 is a turn-based game, which gets no ticks
 int app_configure(lua_State *state) {
     RuntimeState &impl = runtime(state);
@@ -1002,6 +1003,7 @@ int app_configure(lua_State *state) {
     const char *title = luaL_checkstring(state, 2);
     view::Vec2 design_size = {number_arg(state, 3), number_arg(state, 4)};
     lua_Integer tick_rate = luaL_checkinteger(state, 5);
+    const char *game_version = luaL_optstring(state, 6, "0.0.0");
     if (!impl.loading) {
         return luaL_error(state, "cogs_native.app_configure: only startGame configures the app");
     }
@@ -1014,6 +1016,7 @@ int app_configure(lua_State *state) {
                                  "the tick rate 0 to 1000");
     }
     impl.setup.id = id;
+    impl.setup.version = game_version;
     impl.setup.title = title;
     impl.setup.design_size = design_size;
     impl.setup.tick_rate = static_cast<std::uint32_t>(tick_rate);
@@ -1109,6 +1112,24 @@ int app_supports(lua_State *state) {
 
 int app_engine_version(lua_State *state) {
     lua_pushstring(state, version());
+    return 1;
+}
+
+// app_build_info(): a table naming the build that is running
+int app_build_info(lua_State *state) {
+    const RuntimeState &impl = runtime(state);
+    const std::array<std::pair<const char *, const char *>, 5> fields = {{
+        {"engineVersion", version()},
+        {"gameVersion", impl.setup.version.c_str()},
+        {"configuration", COGS_CONFIGURATION},
+        {"platform", SDL_GetPlatform()},
+        {"scriptHash", impl.script_hash.c_str()},
+    }};
+    lua_createtable(state, 0, static_cast<int>(fields.size()));
+    for (const auto &[name, value] : fields) {
+        lua_pushstring(state, value);
+        lua_setfield(state, -2, name);
+    }
     return 1;
 }
 
@@ -1224,6 +1245,7 @@ constexpr luaL_Reg natives[] = {
     {"app_set_fullscreen", app_set_fullscreen},
     {"app_supports", app_supports},
     {"app_engine_version", app_engine_version},
+    {"app_build_info", app_build_info},
     {"app_wall_time", app_wall_time},
     {"app_collect_garbage", app_collect_garbage},
     {"debug_scene_stack", debug_scene_stack},
