@@ -52,6 +52,8 @@ declare namespace cogs_native {
         /** Of the running script bundle's text, as storage_checksum gives it. */
         scriptHash: string;
     }
+    /** Writes a report; what was running, the message and the traceback are given together or not at all. */
+    type ReportFunction = (reason: string, what?: string, message?: string, traceback?: string) => string | undefined;
     type PauseReason = "tactical" | "menu" | "background" | "debug";
 
     /** What the player used last; keyboard and mouse count as one. */
@@ -346,7 +348,7 @@ declare namespace cogs_native {
     function input_held(action: string): boolean;
 
     // storage: the game's small text files, kept between runs. A name is lower-case letters, digits,
-    // - and _, then ".json"; any other is an error.
+    // - and _, then ".json", in one folder at most, eg "reports/first.json"; any other is an error.
 
     /** The file's text, or undefined when there is none. */
     function storage_read(name: string): string | undefined;
@@ -358,6 +360,8 @@ declare namespace cogs_native {
     function storage_quarantine(name: string): boolean;
     /** Deletes the file and its backup. */
     function storage_remove(name: string): boolean;
+    /** The names of the files in a folder, or beside the folders for "", in byte order; backups are left out. */
+    function storage_list(folder: string): string[];
     /** The FNV-1a 64-bit hash of the text, as 16 hex digits. */
     function storage_checksum(text: string): string;
 
@@ -369,9 +373,17 @@ declare namespace cogs_native {
      * Registers the function the engine calls once a frame, and the one that saves the game as
      * plain-data text for a hot reload to carry over. Flush writes files not yet saved: it is called
      * before the app closes, and as it goes to the background. Recover carries out a rung, 1 to 4, of
-     * the ladder in engine/game's error_ladder.h, after a frame with errors. Only while startGame runs.
+     * the ladder in engine/game's error_ladder.h, after a frame with errors. Report writes a report of
+     * the game, about an error when given one, and returns its storage name, or nothing when it was
+     * not written. Only while startGame runs.
      */
-    function app_start(frame: (batch: FrameBatch) => void, save: () => string, flush?: () => void, recover?: (rung: number) => void): void;
+    function app_start(
+        frame: (batch: FrameBatch) => void,
+        save: () => string,
+        flush?: () => void,
+        recover?: (rung: number) => void,
+        report?: ReportFunction,
+    ): void;
     /** While startGame runs after a hot reload, what the previous script saved; else undefined. */
     function app_carried_state(): string | undefined;
     /** Where the world camera looks: the world point at the design area's centre, and design pixels per world unit. */

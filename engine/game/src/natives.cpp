@@ -937,7 +937,7 @@ std::string_view file_name_arg(lua_State *state) {
     const std::string_view name = text_arg(state, 1);
     if (!storage::valid_file_name(name)) {
         luaL_error(state, "'%s' is not a storage file name: lower-case letters, digits, - and _, "
-                          "then .json", lua_tostring(state, 1));
+                          "then .json, in one folder at most", lua_tostring(state, 1));
     }
     return name;
 }
@@ -985,6 +985,25 @@ int storage_remove(lua_State *state) {
     const std::string_view name = file_name_arg(state);
     storage::Storage *files = open_storage(state);
     return push_success(state, files != nullptr && files->remove(name));
+}
+
+// storage_list(folder): the names of the files in it, "" being beside the folders
+int storage_list(lua_State *state) {
+    const std::string_view folder = text_arg(state, 1);
+    if (!folder.empty() && !storage::valid_game_id(folder)) {
+        return luaL_error(state, "'%s' is not a storage folder: lower-case letters, digits, - and _",
+                          lua_tostring(state, 1));
+    }
+    const storage::Storage *files = open_storage(state);
+    lua_newtable(state);
+    if (files != nullptr) {
+        lua_Integer position = 0;
+        for (const std::string &name : files->list(folder)) {
+            lua_pushlstring(state, name.data(), name.size());
+            lua_rawseti(state, -2, ++position);
+        }
+    }
+    return 1;
 }
 
 int storage_checksum(lua_State *state) {
@@ -1038,10 +1057,10 @@ int take_optional_function(lua_State *state) {
     return luaL_ref(state, LUA_REGISTRYINDEX);
 }
 
-// app_start(frame, save, flush, recover): the function the engine calls once a frame with the frame
+// app_start(frame, save, flush, recover, report): the function the engine calls once a frame with the frame
 // batch, the one that returns the game as plain-data text for a reload to carry over and,
-// optionally, the one that writes unsaved files before the app closes or goes to the background and
-// the one that carries out a rung of the error ladder
+// optionally, the one that writes unsaved files before the app closes or goes to the background, the
+// one that carries out a rung of the error ladder and the one that writes a report of the game
 int app_start(lua_State *state) {
     RuntimeState &impl = runtime(state);
     luaL_checktype(state, 1, LUA_TFUNCTION);
@@ -1049,7 +1068,8 @@ int app_start(lua_State *state) {
     if (!impl.loading) {
         return luaL_error(state, "cogs_native.app_start: only startGame starts the app");
     }
-    lua_settop(state, 4);
+    lua_settop(state, 5);
+    int report_reference = take_optional_function(state);
     int recover_reference = take_optional_function(state);
     int flush_reference = take_optional_function(state);
     int save_reference = luaL_ref(state, LUA_REGISTRYINDEX);
@@ -1058,10 +1078,12 @@ int app_start(lua_State *state) {
     luaL_unref(state, LUA_REGISTRYINDEX, impl.save_ref);
     luaL_unref(state, LUA_REGISTRYINDEX, impl.flush_ref);
     luaL_unref(state, LUA_REGISTRYINDEX, impl.recover_ref);
+    luaL_unref(state, LUA_REGISTRYINDEX, impl.report_ref);
     impl.frame_ref = frame_reference;
     impl.save_ref = save_reference;
     impl.flush_ref = flush_reference;
     impl.recover_ref = recover_reference;
+    impl.report_ref = report_reference;
     impl.setup.started = true;
     return 0;
 }
@@ -1236,6 +1258,7 @@ constexpr luaL_Reg natives[] = {
     {"storage_write", storage_write},
     {"storage_quarantine", storage_quarantine},
     {"storage_remove", storage_remove},
+    {"storage_list", storage_list},
     {"storage_checksum", storage_checksum},
     {"app_configure", app_configure},
     {"app_start", app_start},

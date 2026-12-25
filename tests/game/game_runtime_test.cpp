@@ -278,6 +278,7 @@ return {
     readBackup = function(name) return native.storage_read_backup(name) end,
     quarantine = function(name) return native.storage_quarantine(name) end,
     remove = function(name) return native.storage_remove(name) end,
+    list = function(folder) return table.concat(native.storage_list(folder), " ") end,
     checksum = function(text) return native.storage_checksum(text) end,
 }
 )lua";
@@ -307,6 +308,13 @@ return {
     CHECK(call(runtime, "read", {name}) == ScriptValue{});
     CHECK(call(runtime, "checksum", {std::string("a")}) ==
           ScriptValue{std::string("af63dc4c8601ec8c")});
+    for (const char *file : {"notes/b.json", "notes/a.json"}) {
+        CHECK(call(runtime, "write", {std::string(file), std::string("1")}) == ScriptValue{true});
+    }
+    CHECK(call(runtime, "list", {std::string("notes")}) ==
+          ScriptValue{std::string("notes/a.json notes/b.json")});
+    std::vector<ScriptValue> bad_folder = {std::string("../notes")};
+    CHECK_FALSE(runtime.script().call("list", bad_folder).ok());
     std::vector<ScriptValue> bad_name = {std::string("../slot.json")};
     CHECK_FALSE(runtime.script().call("read", bad_name).ok());
 
@@ -314,6 +322,49 @@ return {
     REQUIRE(homeless.load(script, "storage.lua"));
     CHECK(call(homeless, "write", {name, std::string("one")}) == ScriptValue{false});
     CHECK(call(homeless, "read", {name}) == ScriptValue{});
+    CHECK(call(homeless, "list", {std::string("notes")}) == ScriptValue{std::string()});
+}
+
+TEST_CASE("a script is asked for a report, and one it cannot give does not hold the game") {
+    constexpr std::string_view script = R"lua(
+local native = cogs_native
+native.app_configure("report-test", "", 1, 1, 0)
+native.app_start(function() end, function() return "" end, nil, nil, function(reason, what, message, traceback)
+    if reason == "broken" then error("broken on purpose") end
+    if reason == "unwritten" then return nil end
+    native.storage_write("reports/one.json", table.concat({reason, what, message, traceback}, "|"))
+    return "reports/one.json"
+end)
+return { read = function() return native.storage_read("reports/one.json") end }
+)lua";
+    cogs::assets::Vfs vfs;
+    CpuTextureLoader loader;
+    cogs::assets::Assets assets{vfs, loader, {0}};
+    cogs::audio::Audio audio;
+    GameRuntimeOptions options;
+    options.storage_dir = std::string(COGS_TEST_STORAGE_DIR) + "/runtime_report";
+    options.pause_on_error = true;
+    GameRuntime runtime(assets, audio, options);
+    CHECK_FALSE(runtime.save_report("early")); // before a script has started
+    REQUIRE(runtime.load(script, "report.lua"));
+    const auto written = [&runtime] { return runtime.script().call("read", {}).value; };
+
+    const auto saved = runtime.save_report("asked");
+    REQUIRE(saved);
+    CHECK(saved->name == "reports/one.json");
+    CHECK(saved->path == options.storage_dir + "/reports/one.json");
+    CHECK(written() == ScriptValue{std::string("asked")});
+    const cogs::script::ScriptError error{"frame", "it broke", "line 3"};
+    CHECK(runtime.save_report("panel", &error));
+    CHECK(written() == ScriptValue{std::string("panel|frame|it broke|line 3")});
+
+    CHECK_FALSE(runtime.save_report("unwritten"));
+    CHECK(runtime.error_count() == 0);
+    CHECK_FALSE(runtime.save_report("broken"));
+    CHECK(runtime.error_count() == 1);
+    runtime.frame(0);
+    CHECK_FALSE(runtime.held_by_error());
+    CHECK(runtime.recovery_rungs().empty());
 }
 
 TEST_CASE("a script writes its files as the app goes to the background and when it closes") {

@@ -7,6 +7,7 @@
 
 #include <optional>
 #include <string>
+#include <vector>
 
 using cogs::storage::Storage;
 
@@ -17,7 +18,7 @@ std::string fresh_folder(const char *name) {
     std::string folder = std::string(COGS_TEST_STORAGE_DIR) + "/" + name + "/";
     int count = 0;
     char **files = SDL_GlobDirectory(folder.c_str(), nullptr, 0, &count);
-    for (int index = 0; index < count; ++index) {
+    for (int index = count - 1; index >= 0; --index) { // a folder comes before what it holds
         SDL_RemovePath((folder + files[index]).c_str());
     }
     SDL_free(files);
@@ -109,11 +110,48 @@ TEST_CASE("removing a file takes its backup too, but not one set aside") {
     CHECK(storage.remove("slot.json")); // already gone
 }
 
+TEST_CASE("a file in a folder of its own behaves as one beside it") {
+    const std::string folder = fresh_folder("nested");
+    Storage storage(folder);
+    REQUIRE(storage.write("reports/a.json", "one"));
+    REQUIRE(storage.write("reports/a.json", "two"));
+    CHECK(storage.read("reports/a.json") == "two");
+    CHECK(storage.read_backup("reports/a.json") == "one");
+    CHECK(storage.read("a.json") == std::nullopt);
+    CHECK(exists(storage.path("reports/a.json")));
+    const std::string leftover = folder + "reports/a.json.tmp";
+    REQUIRE(SDL_SaveFile(leftover.c_str(), "ha", 2));
+    CHECK(Storage(folder).read("reports/a.json") == "two");
+    CHECK_FALSE(exists(leftover));
+    REQUIRE(storage.quarantine("reports/a.json"));
+    CHECK(exists(folder + "reports/a.json.corrupt"));
+    CHECK(storage.remove("reports/a.json"));
+    CHECK(storage.read_backup("reports/a.json") == std::nullopt);
+}
+
+TEST_CASE("a folder's files are listed by name, without backups, other files or other folders") {
+    using Names = std::vector<std::string>;
+    const std::string folder = fresh_folder("listed");
+    Storage storage(folder);
+    CHECK(storage.list("") == Names{});
+    CHECK(storage.list("reports") == Names{});
+    for (const char *name : {"reports/b.json", "reports/a.json", "reports/a.json", "top.json",
+                             "other/c.json"}) {
+        REQUIRE(storage.write(name, "text"));
+    }
+    REQUIRE(SDL_SaveFile((folder + "reports/Notes.json").c_str(), "ha", 2)); // not one of its names
+    REQUIRE(SDL_CreateDirectory((folder + "reports/folder.json").c_str()));
+    CHECK(storage.list("reports") == Names{"reports/a.json", "reports/b.json"});
+    CHECK(storage.list("") == Names{"top.json"});
+    CHECK(storage.list("..") == Names{});
+    CHECK(storage.list("reports/") == Names{});
+}
+
 TEST_CASE("only plain lower-case .json names are taken") {
     const std::string folder = fresh_folder("names");
     Storage storage(folder);
     for (const char *name : {"", ".json", "settings", "settings.txt", "Settings.json", "a b.json",
-                             "../a.json", "a/b.json", "a\\b.json", "c:a.json", "a.b.json",
+                             "../a.json", "/a.json", "a/.json", "A/b.json", "a/b/c.json", "a\\b.json", "c:a.json", "a.b.json",
                              "a.json.bak", "\xC3\xA9.json"}) {
         CAPTURE(name);
         CHECK_FALSE(cogs::storage::valid_file_name(name));
@@ -125,6 +163,7 @@ TEST_CASE("only plain lower-case .json names are taken") {
     }
     CHECK_FALSE(exists(folder));
     CHECK(cogs::storage::valid_file_name("slot_1-a.json"));
+    CHECK(cogs::storage::valid_file_name("reports/slot_1-a.json"));
     CHECK(cogs::storage::valid_game_id("cog-catcher"));
     CHECK_FALSE(cogs::storage::valid_game_id("Cog Catcher"));
     CHECK_FALSE(cogs::storage::valid_game_id(""));

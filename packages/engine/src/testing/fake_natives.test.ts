@@ -52,6 +52,16 @@ describe("installFakeNatives", () => {
         expect(cogs_native.storage_read("slot.json")).toBe(undefined);
         expect(cogs_native.storage_read_backup("slot.json")).toBe(undefined);
         expect(() => cogs_native.storage_write("Slot.json", "")).toThrow("not a storage file name");
+        expect(() => cogs_native.storage_write("a/b/slot.json", "")).toThrow("not a storage file name");
+    });
+
+    it("lists a folder's files as the engine does", () => {
+        for (const name of ["reports/b.json", "reports/a.json", "reports/a.json", "top.json"]) {
+            cogs_native.storage_write(name, "text");
+        }
+        expect(cogs_native.storage_list("reports")).toEqual(["reports/a.json", "reports/b.json"]);
+        expect(cogs_native.storage_list("")).toEqual(["top.json"]);
+        expect(cogs_native.storage_list("other")).toEqual([]);
     });
 
     it("hashes text as the engine does", () => {

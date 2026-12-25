@@ -162,6 +162,7 @@ struct RuntimeState {
     int save_ref = -2;  // the function startGame gave that saves the game as text
     int flush_ref = -2; // the function startGame gave that writes unsaved files, if any
     int recover_ref = -2; // the function startGame gave that carries out a rung, if any
+    int report_ref = -2;  // the function startGame gave that writes a report, if any
     int batch_ref = -2; // the table handed to it every frame, made on first use
     std::uint32_t batch_ticks = 0;
     double batch_alpha = 0.0;

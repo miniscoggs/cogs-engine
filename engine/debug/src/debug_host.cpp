@@ -5,6 +5,7 @@
 #include "host_commands.h"
 
 #include <SDL3/SDL_events.h>
+#include <SDL3/SDL_filesystem.h>
 #include <SDL3/SDL_keyboard.h>
 #include <SDL3/SDL_log.h>
 #include <SDL3/SDL_touch.h>
@@ -15,8 +16,29 @@
 #include <implot.h>
 #include <webgpu/webgpu.h>
 
+#ifdef __EMSCRIPTEN__
+#include <emscripten/em_js.h>
+
+// clang-format off
+EM_JS_DEPS(cogs_debug_download, "$FS,$UTF8ToString");
+EM_JS(void, cogs_debug_download, (const char *path), {
+    if (typeof document === "undefined") { // under Node
+        return;
+    }
+    var file = UTF8ToString(path);
+    var url = URL.createObjectURL(new Blob([FS.readFile(file)], { type: "application/json" }));
+    var link = document.createElement("a");
+    link.href = url;
+    link.download = file.substring(file.lastIndexOf("/") + 1);
+    link.click();
+    setTimeout(function () { URL.revokeObjectURL(url); }, 10000); // once the browser has read it
+});
+// clang-format on
+#endif
+
 #include <algorithm>
 #include <bitset>
+#include <cinttypes>
 #include <cstddef>
 #include <cstring>
 #include <optional>
@@ -67,6 +89,13 @@ PanelRect current_window_rect() {
     return {position.x * scale.x, position.y * scale.y, size.x * scale.x, size.y * scale.y};
 }
 
+// Has the browser save a copy of a file, as the page's own files are hard to reach.
+void offer_download([[maybe_unused]] const std::string &path) {
+#ifdef __EMSCRIPTEN__
+    cogs_debug_download(path.c_str());
+#endif
+}
+
 // Whatever ImGui last saw may have changed while it ran no frames.
 void forget_input() {
     ImGuiIO &io = ImGui::GetIO();
@@ -108,6 +137,8 @@ struct DebugHost::Impl {
     bool initialised = false;
     bool in_frame = false;
     std::optional<ErrorReport> error;
+    std::string error_note; // on the panel once its report is saved
+    Reporter reporter;
     bool resume_pressed = false;
     // held by pointer, as a window's draw may register another
     std::vector<std::unique_ptr<RegisteredWindow>> windows;
@@ -349,7 +380,7 @@ struct DebugHost::Impl {
     }
 
     // The buttons come first, so they stay in place however long the text is.
-    void draw_error() {
+    void draw_error(DebugHost &host) {
         if (!error) { // shown by name
             ImGui::TextUnformatted("No error.");
             return;
@@ -359,6 +390,14 @@ struct DebugHost::Impl {
         if (ImGui::Button("Copy")) {
             const std::string copied = error->what + "\n" + error->message + "\n" + error->traceback;
             ImGui::SetClipboardText(copied.c_str());
+        }
+        ImGui::SameLine();
+        if (ImGui::Button("Save report")) {
+            error_note = host.save_report("error panel", &*error);
+            host.commands().print(error_note);
+        }
+        if (!error_note.empty()) {
+            ImGui::TextWrapped("%s", error_note.c_str());
         }
         ImGui::Separator();
         ImGui::PushTextWrapPos(0.0f);
@@ -379,7 +418,8 @@ struct DebugHost::Impl {
 DebugHost::DebugHost() : impl_(std::make_unique<Impl>()) {
     Impl *impl = impl_.get();
     register_window({std::string(error_window), "Error", Tier::Display,
-                     [impl] { impl->draw_error(); }, [impl] { return impl->prepare_error(); }});
+                     [this, impl] { impl->draw_error(*this); },
+                     [impl] { return impl->prepare_error(); }});
     register_window({std::string(console_window), "Console", Tier::Display,
                      [this, impl] { impl->console_view.draw(commands_, impl->console); },
                      ConsoleWindow::prepare});
@@ -449,6 +489,8 @@ void DebugHost::shutdown() {
     cleared.stats = std::move(impl.stats);
     cleared.frame_listeners = std::move(impl.frame_listeners);
     cleared.error = std::move(impl.error);
+    cleared.error_note = std::move(impl.error_note);
+    cleared.reporter = std::move(impl.reporter);
     cleared.console = std::move(impl.console);
     cleared.console_view = std::move(impl.console_view);
     impl = std::move(cleared);
@@ -548,6 +590,23 @@ void DebugHost::use_storage(std::string_view folder) { impl_->console.use_storag
 
 ConsoleState &DebugHost::console() { return impl_->console; }
 
+void DebugHost::set_reporter(Reporter reporter) { impl_->reporter = std::move(reporter); }
+
+std::string DebugHost::save_report(std::string_view reason, const ErrorReport *error) {
+    if (!impl_->reporter) {
+        return "there is no game to report on";
+    }
+    const std::optional<SavedReport> saved = impl_->reporter(reason, error);
+    if (!saved) {
+        return "the report could not be saved; the log says why";
+    }
+    SDL_PathInfo info{};
+    SDL_GetPathInfo(saved->path.c_str(), &info);
+    SDL_Log("cogs-debug: report saved %s (%" PRIu64 " bytes)", saved->name.c_str(), info.size);
+    offer_download(saved->path);
+    return saved->path;
+}
+
 bool DebugHost::claims_input(const SDL_Event &event) {
     switch (event.type) {
     case SDL_EVENT_KEY_DOWN:
@@ -605,6 +664,7 @@ bool DebugHost::process_event(const SDL_Event &event) {
 
 void DebugHost::show_error(ErrorReport report) {
     impl_->error = std::move(report);
+    impl_->error_note.clear();
     impl_->resume_pressed = false;
     impl_->show(error_window, true);
 }

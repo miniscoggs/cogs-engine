@@ -22,6 +22,7 @@ import { finishTweens } from "../view/tween";
 import { appHooks, inputOpen } from "./hooks";
 import type { AppHooksGame } from "./hooks";
 import { checkInputLabels, endCapture, installControls } from "./input";
+import { failureError, saveReport } from "./report";
 import type { SettingsLink } from "./settings";
 import type { AppStoreLink } from "./store";
 
@@ -330,7 +331,7 @@ class AppGame<State, Action extends GameAction, Event, Observation, Player> {
     private fail(failure: GameFailure<Action>): void {
         this.latestFailure = failure;
         logFailure(failure);
-        reportError({ what: `game rules: ${failure.action.type}`, message: failure.error, traceback: failure.traceback });
+        reportError(failureError(failure));
     }
 
     /** Starts the scenes afresh from wherever the recover hook puts the app. */
@@ -515,8 +516,9 @@ function startGame<State, Action extends GameAction, Event, Observation, Player,
         config.app?.restore(carried.app);
     }
     const app = new AppGame(config, host, carried);
+    const anyApp = app as unknown as AppHooksGame;
     for (const started of appHooks.started) {
-        guarded("app hook", started, app as unknown as AppHooksGame);
+        guarded("app hook", started, anyApp);
     }
     if (app.scenes === undefined) {
         cogs_native.input_set_contexts((config.controls?.contexts ?? []).map((context) => context.id));
@@ -532,6 +534,8 @@ function startGame<State, Action extends GameAction, Event, Observation, Player,
         (rung) => {
             app.recover(rung);
         },
+        (reason, what, message = "", traceback = "") =>
+            saveReport(anyApp, reason, what === undefined ? undefined : { what, message, traceback }),
     );
     const start = config.start;
     if (start !== undefined) {

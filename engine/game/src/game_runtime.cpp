@@ -269,6 +269,33 @@ int recover_entry(lua_State *state) {
     return 0;
 }
 
+struct ReportCall {
+    RuntimeState &impl;
+    std::string_view reason;
+    const script::ScriptError *error; // may be null
+    std::string name;                 // what the function returned; empty when nothing was written
+};
+
+// Run protected: the report function with a reason and the error, keeping the name it returns.
+int report_entry(lua_State *state) {
+    auto &call = *static_cast<ReportCall *>(lua_touserdata(state, 1));
+    lua_rawgeti(state, LUA_REGISTRYINDEX, call.impl.report_ref);
+    lua_pushlstring(state, call.reason.data(), call.reason.size());
+    int argument_count = 1;
+    if (call.error != nullptr) {
+        for (const std::string *text :
+             {&call.error->label, &call.error->message, &call.error->traceback}) {
+            lua_pushlstring(state, text->data(), text->size());
+            ++argument_count;
+        }
+    }
+    lua_call(state, argument_count, 1);
+    if (const char *name = lua_tostring(state, -1)) {
+        call.name = name;
+    }
+    return 0;
+}
+
 void give_up(RuntimeState &impl) {
     impl.recovery_rungs.push_back(static_cast<int>(RecoveryRung::GiveUp));
     impl.failed = true;
@@ -540,6 +567,29 @@ std::optional<std::string> GameRuntime::save_state() {
         return std::nullopt;
     }
     return std::move(impl.saved_text);
+}
+
+std::optional<SavedReport> GameRuntime::save_report(std::string_view reason,
+                                                    const script::ScriptError *error) {
+    RuntimeState &impl = *impl_;
+    if (impl.report_ref == LUA_NOREF) {
+        SDL_Log("game: the script cannot write a report");
+        return std::nullopt;
+    }
+    ReportCall call{impl, reason, error, {}};
+    lua_State *state = script::ScriptHostAccess::state(impl.script);
+    lua_pushcfunction(state, report_entry);
+    lua_pushlightuserdata(state, &call);
+    if (script::ScriptHostAccess::call(impl.script, "report", 1)) {
+        ++impl.errors_handled; // this one only, as others may be waiting for the frame's end
+        return std::nullopt;
+    }
+    if (call.name.empty() || !impl.storage) {
+        SDL_Log("game: the report was not written");
+        return std::nullopt;
+    }
+    std::string path = impl.storage->path(call.name);
+    return SavedReport{std::move(call.name), std::move(path)};
 }
 
 void GameRuntime::carry_state(std::string text) { impl_->carried_state = std::move(text); }

@@ -7,6 +7,7 @@
 
 #include <functional>
 #include <memory>
+#include <optional>
 #include <string>
 #include <string_view>
 #include <vector>
@@ -32,6 +33,17 @@ struct ErrorReport {
     std::string message;
     std::string traceback;
 };
+
+// A report file: its name in the game's storage folder and where it is on disk.
+struct SavedReport {
+    std::string name;
+    std::string path;
+};
+
+// Writes a report of the running game, about `error` unless that is null; nothing, having logged
+// why, when it could not.
+using Reporter = std::function<std::optional<SavedReport>(std::string_view reason,
+                                                          const ErrorReport *error)>;
 
 struct DebugWindow {
     std::string name;  // unique; what it is shown and hidden by
@@ -112,6 +124,13 @@ class DebugHost {
     void use_storage(std::string_view folder);
     ConsoleState &console();
 
+    // What the `report` command and the error panel's Save report button call; without one there is
+    // no game to report on.
+    void set_reporter(Reporter reporter);
+    // Saves a report and logs its name and size, on web also offering it as a download. Returns the
+    // file's path, or a line that says why there is none.
+    std::string save_report(std::string_view reason, const ErrorReport *error = nullptr);
+
     // For App::claims_input(), once per event and before process_event(): whether the event is the
     // host's, so the game must not see it. F1 and the grave key always are; a press is when it
     // begins on a window, until released, as is the wheel over one; keys are when bound, while the
@@ -125,6 +144,7 @@ class DebugHost {
     // stays until its Resume button is pressed or hide_error().
     void show_error(ErrorReport report);
     void hide_error();
+    // Its Save report button saves one about the error it shows.
     bool take_resume(); // whether Resume was pressed since the last call
 
     // Tells the on_frame() listeners; true when an ImGui frame is open, that is when initialised
@@ -157,6 +177,7 @@ class DebugHost {
     std::vector<WindowInfo> windows() const { return {}; }
     bool run_command(std::string_view) { return false; }
     void use_storage(std::string_view) {}
+    void set_reporter(const Reporter &) {}
     bool claims_input(const SDL_Event &) { return false; }
     bool process_event(const SDL_Event &) { return false; }
     void show_error(ErrorReport) {}

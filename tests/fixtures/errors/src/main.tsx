@@ -12,7 +12,7 @@ interface FaultyState {
     /** Makes every render of the view throw. */
     poisoned: boolean;
 }
-type FaultyAction = { type: "add" | "poison" | "refuse" };
+type FaultyAction = { type: "add" | "poison" } | { type: "refuse"; parts: string[] };
 
 const faultyGame = defineGame({
     stateVersion: 1,
@@ -79,7 +79,9 @@ startGame({
             log(`faulty: state ${cogs_native.storage_checksum(serialisePlain(app.state, "state"))}`);
         } else if (event.action === "break") {
             everyFrame = true;
-        } else if (event.action === "add" || event.action === "poison" || event.action === "refuse") {
+        } else if (event.action === "refuse") {
+            app.dispatch({ type: "refuse", parts: ["bolt", "nut"] });
+        } else if (event.action === "add" || event.action === "poison") {
             app.dispatch({ type: event.action });
         }
     },

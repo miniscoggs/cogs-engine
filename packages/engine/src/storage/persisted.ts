@@ -33,7 +33,7 @@ interface PersistedLoad<Data> {
 interface PersistedDefinition<Data extends object> {
     /** What sort of file it is, eg "progress"; one of another kind is refused. "settings" has no checksum. */
     kind: string;
-    /** The file's name without .json: lower-case letters, digits, - and _. */
+    /** The file's name without .json: lower-case letters, digits, - and _, in one folder at most, eg "runs/last". */
     name: string;
     /** The version of the data's shape, an integer. A file with another one counts as damaged. */
     schema: number;
@@ -76,7 +76,7 @@ function migrateData(data: object, from: number, to: number): object | undefined
  * @param kind - The kind it must be.
  * @param schema - The schema wanted.
  */
-function decode(text: string, kind: string, schema: number): object {
+function decodePersisted(text: string, kind: string, schema: number): object {
     const file = parsePlain(text) as { header?: Partial<PersistedHeader>; data?: unknown } | undefined;
     if (typeof file !== "object" || typeof file.header !== "object" || typeof file.data !== "object" || file.data === null) {
         error("it has no header or no data", 0);
@@ -187,7 +187,7 @@ class PersistedFile<Data extends object> {
         if (text === undefined) {
             return undefined;
         }
-        const [decoded, result] = pcall(decode, text, this.definition.kind, this.definition.schema);
+        const [decoded, result] = pcall(decodePersisted, text, this.definition.kind, this.definition.schema);
         if (!decoded) {
             cogs_native.log(`storage: ${label} cannot be used: ${tostring(result)}`);
             return undefined;
@@ -220,5 +220,5 @@ function definePersisted<Data extends object>(definition: PersistedDefinition<Da
     return new PersistedFile(definition);
 }
 
-export { definePersisted, identifyGame, PersistedFile };
+export { decodePersisted, definePersisted, identifyGame, PersistedFile };
 export type { PersistedDefinition, PersistedLoad, PersistedOutcome };

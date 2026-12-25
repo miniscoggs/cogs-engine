@@ -88,6 +88,8 @@ WINDOW_SAFE_POINTS = (8, 16, 24, 32)  # left, top, right, bottom
 DEBUG_INPUT_SCRIPT = REPO_ROOT / "tests" / "fixtures" / "debug_input.sim"
 DEBUG_INPUT_FRAMES = 80  # past the script's last line
 DEBUG_COMMANDS_SCRIPT = REPO_ROOT / "tests" / "fixtures" / "debug_commands.sim"
+DEBUG_REPORT_SCRIPT = REPO_ROOT / "tests" / "fixtures" / "debug_report.sim"
+REPORT_SAVED_TEXT = "cogs-debug: report saved "  # then its storage name and size
 DEBUG_TOOLS_SCRIPT = REPO_ROOT / "tests" / "fixtures" / "debug_tools.sim"
 DEBUG_TOOLS_FRAMES = 60  # well past the script's last line
 DEBUG_DISPLAYS_SCRIPT = REPO_ROOT / "tests" / "fixtures" / "debug_displays.sim"
@@ -438,17 +440,82 @@ def run_console_smoke(preset, environment, app_dir):
                                CONSOLE_FRAMES, ("cogs-debug: > ", "fixture: "), logged, storage)
 
 
+def fnv1a64(data):
+    """The hash of the engine's storage::checksum."""
+    value = 0xcbf29ce484222325
+    for byte in data:
+        value = ((value ^ byte) * 0x100000001b3) % 2 ** 64
+    return f"{value:016x}"
+
+
+def saved_reports(label, storage, output, reasons):
+    """The data of each report in a storage folder, oldest first. There must be one for each of the
+    reasons, whole, with a matching checksum, and logged with its name and size."""
+    paths = sorted((storage / "reports").glob("*"))
+    logged = logged_lines(output, REPORT_SAVED_TEXT)
+    expected = [f"{REPORT_SAVED_TEXT}reports/{path.name} ({path.stat().st_size} bytes)"
+                for path in paths]
+    if sorted(logged) != expected:
+        raise VerifyError(f"{label}: logged {logged}, but the reports are {expected}")
+    reports = []
+    for path in paths:
+        _, separator, data = path.read_bytes().partition(b',"data":')
+        try:
+            report = json.loads(path.read_bytes())
+        except json.JSONDecodeError as error:
+            raise VerifyError(f"{label}: {path.name} is not JSON: {error}")
+        header = report["header"]
+        if not separator or header["kind"] != "report" or header["checksum"] != fnv1a64(data[:-1]):
+            raise VerifyError(f"{label}: {path.name} has a wrong header: {header}")
+        reports.append(report["data"])
+    if [report["reason"] for report in reports] != reasons:
+        raise VerifyError(f"{label}: saved {len(reports)} reports, expected {reasons}")
+    return reports
+
+
+def run_report_smoke(preset, environment, build_dir):
+    """Asks for a report in the console of the scripted fixture, then by the error panel's button in
+    the game that throws on request, whose debug build has by then saved one by itself."""
+    runs = [
+        (SCRIPTED_APP, build_dir / "tests" / "scripted_app", DEBUG_REPORT_SCRIPT, ["command"]),
+        (ERRORS_APP, build_dir / "tests" / "errors", ERRORS_SCRIPTS / "report.sim",
+         ["rules error", "error panel"]),
+    ]
+    for app, app_dir, script, reasons in runs:
+        label = f"{preset} {app} report smoke"
+        storage = REPO_ROOT / "build" / preset / "smoke" / "storage" / f"{app}_report"
+        shutil.rmtree(storage, ignore_errors=True)
+        command = [str(app_dir / (f"{app}.exe" if IS_WINDOWS else app)), "--frames", "60", "--exit",
+                   *SOFTWARE_FLAGS, "--size", "1280x720", "--display-scale", "1", "--storage",
+                   str(storage), "--simulate", str(script), "--capture",
+                   str(REPO_ROOT / "build" / preset / "smoke" / f"{app}_report.png")]
+        output = run(label, command, environment, SMOKE_TIMEOUT_SECONDS, capture_output=True)
+        reports = saved_reports(label, storage, output, reasons)
+        if app == ERRORS_APP:
+            check_rules_reports(label, reports)
+
+
+def check_rules_reports(label, reports):
+    """Each must hold what the failing game's rules threw on: the action, payload and all."""
+    for report in reports:
+        error = report.get("error", {})
+        if error.get("action") != {"type": "refuse", "parts": ["bolt", "nut"]} or \
+                "failed on purpose" not in error.get("message", "") or error.get("logLength") != 1:
+            raise VerifyError(f"{label}: a report's error is {error}")
+
+
 def run_errors_smoke(preset, environment, app_dir):
     """Runs the game that throws on request: what it throws must reach the expected rungs of the
     engine's error ladder and leave its state alone, and hold a debug build under its panel."""
     executable = app_dir / (f"{ERRORS_APP}.exe" if IS_WINDOWS else ERRORS_APP)
-    storage = REPO_ROOT / "build" / preset / "smoke" / "storage" / ERRORS_APP
     is_debug = preset.endswith("-debug")
     runs = [(name, *expected, False) for name, expected in ERRORS_RUNS.items()]
     if is_debug:
         runs += [(name, *expected, True) for name, expected in ERRORS_HOLD_RUNS.items()]
     for name, script, frames, exit_code, rungs, holds in runs:
         label = f"{preset} errors {name} smoke"
+        storage = REPO_ROOT / "build" / preset / "smoke" / "storage" / f"{ERRORS_APP}_{name}"
+        shutil.rmtree(storage, ignore_errors=True)
         flags = ["--no-error-pause"] if is_debug and not holds else []  # release never holds
         command = [str(executable), "--frames", str(frames), "--exit", *SOFTWARE_FLAGS, "--size",
                    "1280x720", "--display-scale", "1", "--storage", str(storage), "--simulate",
@@ -457,6 +524,9 @@ def run_errors_smoke(preset, environment, app_dir):
         output = run(label, command, environment, SMOKE_TIMEOUT_SECONDS, capture_output=True,
                      exit_code=exit_code)
         summary = json_summary(label, output)
+        # only the rules' errors are reported, and only by a debug build
+        saved = ["rules error"] if is_debug and name == "rules" else []
+        check_rules_reports(label, saved_reports(label, storage, output, saved))
         logged = logged_lines(output, ERRORS_LOG)
         states = [line for line in logged if line != ERRORS_MENU_LINE]
         failures = []
@@ -506,6 +576,7 @@ def run_smoke_checks(preset, environment):
         run_debug_displays_smoke(preset, environment, build_dir / "tests" / "debug_tools")
         run_debug_windows_smoke(preset, environment, build_dir / "apps" / "demo")
         run_console_smoke(preset, environment, build_dir / "tests" / "scripted_app")
+        run_report_smoke(preset, environment, build_dir)
     run_errors_smoke(preset, environment, build_dir / "tests" / "errors")
     executable = playground_dir / ("playground.exe" if IS_WINDOWS else "playground")
     command = [str(executable), "--frames", "120", "--exit"]

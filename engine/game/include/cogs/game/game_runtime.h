@@ -62,6 +62,12 @@ struct FrameReport {
     bool called = false;     // the script's frame function ran, whether or not it failed
 };
 
+// A report file, by its storage name and where it is on disk.
+struct SavedReport {
+    std::string name;
+    std::string path;
+};
+
 // A game's script with the engine services it drives: a ScriptHost whose cogs_native table holds
 // the node, tween, asset, audio, clock, input, storage, app and debug functions packages/engine
 // wraps, the view tree and tweens they change, the game clock, and any optional modules. Assets and audio belong to the caller, so
@@ -106,6 +112,12 @@ class GameRuntime {
     std::optional<std::string> save_state();
     // Hands text from save_state() to the next load(), for startGame to restore from.
     void carry_state(std::string text);
+    // Has the script write a report of the game, from which it can be played again, into its storage
+    // folder; `error` is the one the report is about, if any. Nothing, having logged why, when there
+    // is no such function, it failed or the file was not written. Its own error neither holds nor
+    // recovers the game.
+    std::optional<SavedReport> save_report(std::string_view reason,
+                                           const script::ScriptError *error = nullptr);
     // Takes over the previous runtime's clock (keeping this one's menu pause, which its scenes
     // hold, and ending an error's hold but not the tools'), its background state and the events it
     // had queued.

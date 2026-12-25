@@ -146,6 +146,11 @@ void add_host_commands(DebugHost &host) {
                   [&commands](const Values &, const CommandOutput &) {
                       commands.clear_scrollback();
                   }});
+    commands.add({"report", "saves a report from which the game can be played again", Tier::Display,
+                  {},
+                  [&host](const Values &, const CommandOutput &print) {
+                      print(host.save_report("command"));
+                  }});
     commands.add({"version", "prints the engine's version", Tier::Display, {},
                   [](const Values &, const CommandOutput &print) {
                       print(std::string("Cogs ") + version());

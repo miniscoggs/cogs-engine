@@ -11,6 +11,7 @@
 #include <algorithm>
 #include <cinttypes>
 #include <cstdio>
+#include <utility>
 
 #ifdef __EMSCRIPTEN__
 #include <emscripten/em_js.h>
@@ -61,6 +62,15 @@ std::optional<std::string> read_file(const std::string &path) {
     return text;
 }
 
+// What matches in a folder, relative to it; a * in the pattern matches no slash.
+std::vector<std::string> matching_paths(const std::string &folder, const char *pattern) {
+    int count = 0;
+    char **found = SDL_GlobDirectory(folder.c_str(), pattern, 0, &count);
+    std::vector<std::string> paths(found, found + (found != nullptr ? count : 0));
+    SDL_free(found);
+    return paths;
+}
+
 // flushed to the device, so the rename that follows cannot reach it first
 bool write_file(const std::string &path, std::string_view text) {
     SDL_IOStream *stream = SDL_IOFromFile(path.c_str(), "wb");
@@ -82,6 +92,13 @@ bool valid_game_id(std::string_view id) {
 }
 
 bool valid_file_name(std::string_view name) {
+    const std::size_t slash = name.find('/');
+    if (slash != std::string_view::npos) {
+        if (!valid_game_id(name.substr(0, slash))) {
+            return false;
+        }
+        name.remove_prefix(slash + 1);
+    }
     return name.size() > extension.size() &&
            name.substr(name.size() - extension.size()) == extension &&
            valid_game_id(name.substr(0, name.size() - extension.size()));
@@ -114,12 +131,11 @@ Storage::Storage(std::string_view folder) : folder_(folder) {
     if (!folder_.empty() && folder_.back() != '/' && folder_.back() != '\\') {
         folder_ += '/';
     }
-    int count = 0;
-    char **leftovers = SDL_GlobDirectory(folder_.c_str(), "*.json.tmp", 0, &count);
-    for (int index = 0; index < count; ++index) {
-        SDL_RemovePath((folder_ + leftovers[index]).c_str());
+    for (const char *pattern : {"*.json.tmp", "*/*.json.tmp"}) {
+        for (const std::string &leftover : matching_paths(folder_, pattern)) {
+            SDL_RemovePath((folder_ + leftover).c_str());
+        }
     }
-    SDL_free(leftovers);
 }
 
 std::string Storage::path(std::string_view name, const char *suffix) const {
@@ -142,7 +158,8 @@ bool Storage::write(std::string_view name, std::string_view text) {
     const std::string temporary = path(name, temporary_suffix);
     const std::string backup = path(name, backup_suffix);
     const bool replaced =
-        SDL_CreateDirectory(folder_.c_str()) && write_file(temporary, text) &&
+        SDL_CreateDirectory(current.substr(0, current.find_last_of("/\\")).c_str()) &&
+        write_file(temporary, text) &&
         (!exists(current) || SDL_RenamePath(current.c_str(), backup.c_str())) &&
         SDL_RenamePath(temporary.c_str(), current.c_str());
     if (!replaced) {
@@ -180,6 +197,27 @@ bool Storage::remove(std::string_view name) {
     }
     persist();
     return removed;
+}
+
+std::vector<std::string> Storage::list(std::string_view folder) const {
+    std::string prefix;
+    if (!folder.empty()) {
+        if (!valid_game_id(folder)) {
+            return {};
+        }
+        prefix = std::string(folder) + "/";
+    }
+    std::vector<std::string> names;
+    for (const std::string &file : matching_paths(folder_ + prefix, "*.json")) {
+        std::string name = prefix + file;
+        SDL_PathInfo info;
+        if (valid_file_name(name) && SDL_GetPathInfo(path(name).c_str(), &info) &&
+            info.type == SDL_PATHTYPE_FILE) {
+            names.push_back(std::move(name));
+        }
+    }
+    std::sort(names.begin(), names.end());
+    return names;
 }
 
 } // namespace cogs::storage

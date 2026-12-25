@@ -165,6 +165,8 @@ interface FakeNatives {
     save(): string;
     /** Has that game write what it has not yet saved, as the engine does before the app closes. */
     flush(): void;
+    /** Has that game write a report, as the debug host does; its storage name, or nothing when it was not written. */
+    report: cogs_native.ReportFunction;
     /** What app_carried_state answers. */
     carried: string | undefined;
     /** Whether the game asked to quit. */
@@ -179,7 +181,8 @@ interface FakeNatives {
  * @param name - The name.
  */
 function checkFileName(name: string): void {
-    if (string.match(name, "^[a-z0-9_-]+%.json$")[0] === undefined) {
+    const [bare] = string.gsub(name, "^[a-z0-9_-]+/", "");
+    if (string.match(bare, "^[a-z0-9_-]+%.json$")[0] === undefined) {
         error(`fake natives: '${name}' is not a storage file name`, 3);
     }
 }
@@ -290,6 +293,7 @@ function installFakeNatives(): FakeNatives {
     let frameFunction: ((batch: cogs_native.FrameBatch) => void) | undefined;
     let saveFunction: (() => string) | undefined;
     let flushFunction: (() => void) | undefined;
+    let reportFunction: cogs_native.ReportFunction | undefined;
     const destroy = (handle: number): void => {
         const node = live(handle);
         for (const child of [...node.children]) {
@@ -558,6 +562,11 @@ function installFakeNatives(): FakeNatives {
             fake.files.delete(`${name}.bak`);
             return true;
         },
+        storage_list: (folder: string) => {
+            const prefix = folder === "" ? "" : `${folder}/`;
+            const isInside = (name: string) => name.startsWith(prefix) && !name.slice(prefix.length).includes("/");
+            return [...fake.files.keys()].filter((name) => name.endsWith(".json") && isInside(name)).sort();
+        },
         storage_checksum: checksum,
         debug_scene_stack: (ids: readonly string[]) => {
             fake.stacks.push([...ids]);
@@ -568,10 +577,17 @@ function installFakeNatives(): FakeNatives {
         app_configure: (_id: string, _title: string, _width: number, _height: number, _tickRate: number, version?: string) => {
             gameVersion = version ?? "0.0.0";
         },
-        app_start: (frame: (batch: cogs_native.FrameBatch) => void, save: () => string, flush?: () => void) => {
+        app_start: (
+            frame: (batch: cogs_native.FrameBatch) => void,
+            save: () => string,
+            flush?: () => void,
+            _recover?: (rung: number) => void,
+            report?: cogs_native.ReportFunction,
+        ) => {
             frameFunction = frame;
             saveFunction = save;
             flushFunction = flush;
+            reportFunction = report;
         },
         app_carried_state: () => fake.carried,
         app_quit: () => {
@@ -669,6 +685,7 @@ function installFakeNatives(): FakeNatives {
         },
         save: () => saveFunction?.() ?? "",
         flush: () => flushFunction?.(),
+        report: (...args) => reportFunction?.(...args),
         carried: undefined,
         quit: false,
         restore: () => {

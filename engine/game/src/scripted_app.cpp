@@ -118,6 +118,9 @@ AppResult ScriptedApp::init() {
     adopt_setup();
     if (debug::debug_host_built) {
         debug_.use_storage(runtime_->storage_folder());
+        debug_.set_reporter([this](std::string_view reason, const debug::ErrorReport *error) {
+            return save_report(reason, error);
+        });
     }
     return AppResult::Continue;
 }
@@ -149,6 +152,20 @@ void ScriptedApp::apply_fullscreen() {
 
 void ScriptedApp::show_error(const script::ScriptError &error) {
     debug_.show_error({error.label, error.message, error.traceback});
+}
+
+std::optional<debug::SavedReport> ScriptedApp::save_report(std::string_view reason,
+                                                           const debug::ErrorReport *error) {
+    script::ScriptError about;
+    if (error != nullptr) {
+        about = {error->what, error->message, error->traceback};
+    }
+    std::optional<SavedReport> saved =
+        runtime_->save_report(reason, error != nullptr ? &about : nullptr);
+    if (!saved) {
+        return std::nullopt;
+    }
+    return debug::SavedReport{std::move(saved->name), std::move(saved->path)};
 }
 
 // A key, a button or a tap once the failure message has been up a moment.

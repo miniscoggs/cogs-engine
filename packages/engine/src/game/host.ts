@@ -34,6 +34,8 @@ interface GameFailure<Action> {
     seed: number;
     /** Ticks run before it; absent for a turn-based game. */
     tick?: number;
+    /** How many actions had been logged before it. */
+    logLength: number;
 }
 
 /** What {@link GameHost.dispatch} and {@link GameHost.tick} return. */
@@ -351,7 +353,13 @@ class GameHost<State, Action extends GameAction, Event, Observation = State, Pla
         if (message !== undefined) {
             this.currentState = (before ?? rebuildFrom(this.game, this.snapshot, this.actionLog, this.tickCount)).state;
             const text = message.startsWith(ERROR_PREFIX) ? message.substring(ERROR_PREFIX.length) : message;
-            const failure: GameFailure<Action> = { error: text, traceback: traceback ?? "", action: given, seed: this.seed };
+            const failure: GameFailure<Action> = {
+                error: text,
+                traceback: traceback ?? "",
+                action: given,
+                seed: this.seed,
+                logLength: this.actionLog.length,
+            };
             if (this.realTime) {
                 failure.tick = this.tickCount;
             }

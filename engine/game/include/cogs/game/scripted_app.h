@@ -14,6 +14,7 @@
 #include <cstdint>
 #include <functional>
 #include <memory>
+#include <optional>
 #include <string>
 #include <string_view>
 #include <vector>
@@ -54,6 +55,8 @@ class ScriptedApp : public App {
     view::Vec2 window_pixels() const;
     void update_metrics(); // hands the window's size, scale and safe area to the tree
     void show_error(const script::ScriptError &error);
+    std::optional<debug::SavedReport> save_report(std::string_view reason,
+                                                  const debug::ErrorReport *error);
     bool closes_failed_game(const SDL_Event &event) const;
     void draw_failure();
 

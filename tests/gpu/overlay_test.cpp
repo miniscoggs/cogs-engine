@@ -18,6 +18,7 @@
 #include <map>
 #include <optional>
 #include <string>
+#include <string_view>
 #include <vector>
 
 namespace {
@@ -563,6 +564,29 @@ TEST_CASE("the host's commands show and hide windows and describe the rest") {
     CHECK(output("version").front().substr(0, 5) == "Cogs ");
     CHECK(output("clear").empty());
     CHECK(commands.scrollback().empty());
+}
+
+TEST_CASE("the report command prints where the report is, or why there is none") {
+    OverlayScene scene;
+    const auto output = [&scene] {
+        scene.host.run_command("report");
+        return scene.host.commands().scrollback().back();
+    };
+    CHECK(output() == "there is no game to report on");
+    bool succeeds = false;
+    scene.host.set_reporter(
+        [&succeeds](std::string_view reason, const cogs::debug::ErrorReport *error)
+            -> std::optional<cogs::debug::SavedReport> {
+            CHECK(std::string(reason) == "command");
+            CHECK(error == nullptr);
+            if (!succeeds) {
+                return std::nullopt;
+            }
+            return cogs::debug::SavedReport{"reports/a.json", "somewhere/reports/a.json"};
+        });
+    CHECK(output() == "the report could not be saved; the log says why");
+    succeeds = true;
+    CHECK(output() == "somewhere/reports/a.json");
 }
 
 TEST_CASE("a host started again keeps its commands") {
