@@ -29,9 +29,8 @@ namespace {
 constexpr float panel_margin = 10.0f;
 constexpr float error_panel_width = 720.0f; // narrower in a window too small for it
 constexpr float error_panel_height = 360.0f;
-constexpr float window_width = 420.0f; // where a window that does not place itself first opens
-constexpr float window_height = 300.0f;
-constexpr float window_cascade = 30.0f;
+constexpr float window_cascade = 30.0f; // between windows that do not place themselves
+constexpr float window_least_length = 100.0f;
 constexpr float stat_gap = 16.0f;
 constexpr double fallback_delta_seconds = 1.0 / 60.0;
 
@@ -284,7 +283,14 @@ struct DebugHost::Impl {
         } else {
             const float offset = panel_margin + window_cascade * static_cast<float>(index);
             ImGui::SetNextWindowPos(ImVec2(offset, offset), ImGuiCond_FirstUseEver);
-            ImGui::SetNextWindowSize(ImVec2(window_width, window_height), ImGuiCond_FirstUseEver);
+            const ImVec2 display = ImGui::GetIO().DisplaySize;
+            const auto fit = [offset](float length, float available) {
+                return std::max(std::min(length, available - offset - panel_margin),
+                                window_least_length);
+            };
+            ImGui::SetNextWindowSize(ImVec2(fit(entry.window.width, display.x),
+                                            fit(entry.window.height, display.y)),
+                                     ImGuiCond_FirstUseEver);
         }
         bool open = true;
         if (ImGui::Begin(entry.label.c_str(), places_itself ? nullptr : &open, flags) &&
@@ -462,6 +468,15 @@ bool DebugHost::register_window(DebugWindow window) {
     entry->label = window.title + "###" + window.name;
     entry->window = std::move(window);
     impl_->windows.push_back(std::move(entry));
+    return true;
+}
+
+bool DebugHost::unregister_window(std::string_view name) {
+    if (!impl_->show(name, false)) {
+        return false;
+    }
+    std::erase_if(impl_->windows,
+                  [name](const auto &entry) { return entry->window.name == name; });
     return true;
 }
 

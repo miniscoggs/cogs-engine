@@ -41,6 +41,8 @@ struct DebugWindow {
     // For a window that places itself: called before Begin for any SetNextWindow calls, and returns
     // its ImGuiWindowFlags. Without one the window can be moved, resized and closed.
     std::function<int()> prepare;
+    float width = 420.0f; // when it first opens, unless it places itself
+    float height = 300.0f;
 };
 
 // A readout small enough to stay up during play, turned on by the `stat` command.
@@ -84,6 +86,8 @@ class DebugHost {
 
     // Adds a window, hidden, at any time; false, having logged, when its name is taken.
     bool register_window(DebugWindow window);
+    // Not from a window's own draw; false when there is none.
+    bool unregister_window(std::string_view name);
     bool show_window(std::string_view name, bool visible = true); // false when there is none
     bool window_visible(std::string_view name) const;
     PanelRect window_rect(std::string_view name) const;

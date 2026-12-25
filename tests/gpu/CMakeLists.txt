@@ -22,6 +22,14 @@ if(WIN32)
         target_sources(cogs_gpu_tests PRIVATE overlay_test.cpp)
         target_link_libraries(cogs_gpu_tests PRIVATE cogs_debug_perf cogs_imgui)
     endif()
+    if(COGS_DEBUG_HOST) # displays written in TypeScript
+        target_sources(cogs_gpu_tests PRIVATE script_displays_test.cpp)
+        target_link_libraries(cogs_gpu_tests PRIVATE cogs_debug_script cogs_imgui)
+        cogs_add_scripts(cogs_gpu_tests PROJECT ../fixtures/debug_tools/tsconfig.json
+            OUTPUT_NAME debug_displays ENTRY src/debug/main.ts)
+        target_compile_definitions(cogs_gpu_tests PRIVATE
+            COGS_TEST_DEBUG_DISPLAYS_DIR="${CMAKE_BINARY_DIR}/scripts/debug_displays")
+    endif()
     cogs_target_warnings(cogs_gpu_tests)
     cogs_copy_runtime_dlls(cogs_gpu_tests)
     add_test(NAME cogs_gpu_tests COMMAND cogs_gpu_tests)

@@ -90,6 +90,8 @@ DEBUG_INPUT_FRAMES = 80  # past the script's last line
 DEBUG_COMMANDS_SCRIPT = REPO_ROOT / "tests" / "fixtures" / "debug_commands.sim"
 DEBUG_TOOLS_SCRIPT = REPO_ROOT / "tests" / "fixtures" / "debug_tools.sim"
 DEBUG_TOOLS_FRAMES = 60  # well past the script's last line
+DEBUG_DISPLAYS_SCRIPT = REPO_ROOT / "tests" / "fixtures" / "debug_displays.sim"
+DEBUG_DISPLAYS_FRAMES = 80  # past the script's last line
 # played in turn on one storage folder
 CONSOLE_SCRIPTS = [REPO_ROOT / "tests" / "fixtures" / name
                    for name in ("console.sim", "console_again.sim")]
@@ -391,6 +393,21 @@ def run_debug_tools_smoke(preset, environment, app_dir):
         raise VerifyError(f"{preset} debug tools smoke: the game did not run on: {summary}")
 
 
+def run_debug_displays_smoke(preset, environment, app_dir):
+    """Presses the controls of a display written in TypeScript, which logs what they change, then
+    shows one that throws: that must be reported once and hidden, and the game must run on."""
+    expected = ["cogs-debug: > widgets shown", "widgets: pressed 1", "widgets: ticked true",
+                "widgets: pressed 2", "widgets: ticked false", "cogs-debug: > broken shown",
+                "cogs-debug: > broken failed: Error: a display broken on purpose"]
+    summary = run_scripted_app_smoke(
+        preset, environment, DEBUG_TOOLS_APP, app_dir, "debug displays smoke",
+        ["+show", "widgets", "--size", GALLERY_WINDOW, "--display-scale", "1", "--simulate",
+         str(DEBUG_DISPLAYS_SCRIPT)],
+        DEBUG_DISPLAYS_FRAMES, ("cogs-debug: > ", "widgets: "), expected, script_errors=1)
+    if summary.get("paused_frames") != 0 or summary.get("recovery_rungs") != []:
+        raise VerifyError(f"{preset} debug displays smoke: the game did not run on: {summary}")
+
+
 def run_console_smoke(preset, environment, app_dir):
     """Types into the debug console of the scripted fixture, which logs the actions that reach it:
     none may while the console is open. A second run must have the first's history and binds."""
@@ -473,6 +490,7 @@ def run_smoke_checks(preset, environment):
     if preset.endswith("-debug"):
         run_debug_libraries_smoke(preset, environment, build_dir / "tests" / "scripted_app")
         run_debug_tools_smoke(preset, environment, build_dir / "tests" / "debug_tools")
+        run_debug_displays_smoke(preset, environment, build_dir / "tests" / "debug_tools")
         run_console_smoke(preset, environment, build_dir / "tests" / "scripted_app")
     run_errors_smoke(preset, environment, build_dir / "tests" / "errors")
     executable = playground_dir / ("playground.exe" if IS_WINDOWS else "playground")

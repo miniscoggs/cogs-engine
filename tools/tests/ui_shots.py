@@ -1,9 +1,12 @@
 #!/usr/bin/env python3
 """Takes pictures of an app's screens at a phone's size and a desktop's, for a person to look at.
 
-    python tools/tests/ui_shots.py [--preset windows-msvc-debug] [--only TEXT]
+    python tools/tests/ui_shots.py [--preset windows-msvc-debug] [--debug] [--only TEXT]
 
-Each shot in SHOTS plays an input script on the software adapter and writes its last frame as
+With --debug it takes DEBUG_SHOTS instead, the debug windows, at a desktop's size only. Those are
+for a debug preset, are only ever looked at and are never compared with a baseline.
+
+Each shot plays an input script on the software adapter and writes its last frame as
 build/shots/<name>-<size>.png, with the script and the app's output beside it. Fails when a run
 exits with an error, reports a script or GPU error, or writes no picture. The preset must already
 be built. tools/verify.py does not run this, as nothing here judges the pictures.
@@ -49,10 +52,12 @@ SIZES = {
     "phone": Size(390, 844, 3, (0, 47, 0, 34)),  # a notch above, a home bar below
     "desktop": Size(1600, 900, 1, (0, 0, 0, 0)),
 }
-APP_DIRS = {"ui_gallery": "tests/ui_gallery", "demo": "apps/demo"}
+APP_DIRS = {"ui_gallery": "tests/ui_gallery", "demo": "apps/demo",
+            "debug_tools_app": "tests/debug_tools"}
 # what the scripts point at, in dp, by app and size
 POINTS = {
     "demo": {"phone": {}, "desktop": {}},  # driven by keys, which need no positions
+    "debug_tools_app": {"desktop": {}},  # by console commands
     "ui_gallery": {
         "phone": {"play": (64, 213), "open_dialog": (78, 668), "controls": (195, 668),
                   "effects": (200, 270), "thumb": (166, 467), "drag_to": (300, 467),
@@ -108,6 +113,10 @@ SHOTS = [
     Shot("ui_gallery", "10 pointer {controls}\n20 touch down {blank}\n22 touch up {blank}",
          "controls-touch"),
 ]
+DEBUG_SHOTS = [
+    Shot("debug_tools_app", "5 command show widgets", "debug-widgets"),
+]
+DEBUG_SIZES = ["desktop"]
 
 
 def in_pixels(lengths, size, separator):
@@ -146,8 +155,11 @@ def main():
     parser.add_argument("--preset", default=f"{native_prefix}-debug" if native_prefix else None,
                         required=native_prefix is None, help="a built native preset")
     parser.add_argument("--only", default="", metavar="TEXT", help="shots whose name contains TEXT")
+    parser.add_argument("--debug", action="store_true", help="the debug windows instead")
     arguments = parser.parse_args()
-    shots = [shot for shot in SHOTS if arguments.only in shot.name]
+    sizes = DEBUG_SIZES if arguments.debug else list(SIZES)
+    shots = [shot for shot in (DEBUG_SHOTS if arguments.debug else SHOTS)
+             if arguments.only in shot.name]
     if not shots:
         print(f"ui_shots: FAILED: no shot's name contains {arguments.only}", file=sys.stderr)
         return 1
@@ -155,13 +167,13 @@ def main():
     failures = []
     pictures = []
     with ThreadPoolExecutor(WORKERS) as pool:
-        runs = [pool.submit(take, arguments.preset, shot, size) for shot in shots for size in SIZES]
+        runs = [pool.submit(take, arguments.preset, shot, size) for shot in shots for size in sizes]
         for run in runs:
             try:
                 pictures.append(run.result())
             except (ToolError, OSError) as error:
                 failures.append(str(error))
-    print(f"\nui_shots: wrote {len(pictures)} of {len(shots) * len(SIZES)} pictures")
+    print(f"\nui_shots: wrote {len(pictures)} of {len(shots) * len(sizes)} pictures")
     for picture in pictures:
         print(f"  {picture.relative_to(REPO_ROOT).as_posix()}")
     for failure in failures:

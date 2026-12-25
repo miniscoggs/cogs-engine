@@ -70,10 +70,10 @@ else()
         COGS_TEST_SCRIPTED_APP_DIR="${CMAKE_BINARY_DIR}/scripts/scripted_app")
 endif()
 
-# the debug tools fixture, from its debug entry
+# the debug tools fixture with its commands but not its displays, which need a window
 if(COGS_DEBUG_HOST)
     cogs_add_scripts(cogs_tests PROJECT fixtures/debug_tools/tsconfig.json OUTPUT_NAME debug_tools
-        ENTRY src/debug/main.ts)
+        ENTRY src/debug/commands_only.ts)
     if(EMSCRIPTEN)
         target_compile_definitions(cogs_tests PRIVATE
             COGS_TEST_DEBUG_TOOLS_DIR="/scripts/debug_tools")

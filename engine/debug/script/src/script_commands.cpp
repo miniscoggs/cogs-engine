@@ -2,12 +2,11 @@
 
 #include "cogs/game/native_args.h"
 #include "cogs/input/binding_names.h"
-#include "cogs/script/script_access.h"
+#include "script_definitions.h"
 
 #include <lauxlib.h>
 #include <lua.h>
 
-#include <algorithm>
 #include <cstddef>
 #include <cstdint>
 #include <memory>
@@ -23,13 +22,7 @@ namespace cogs::debug {
 
 namespace {
 
-class ScriptModule;
-
 using Values = std::vector<CommandValue>;
-
-constexpr std::string_view declared_native_names[] = {
-#include "cogs/debug/declared_natives.inc"
-};
 
 constexpr game::OptionNames<Tier, 2> tier_names = {{
     {"display", Tier::Display},
@@ -50,9 +43,7 @@ constexpr game::OptionNames<ArgumentType, 7> argument_type_names = {{
 
 struct ScriptCommands::Shared {
     CommandRegistry &commands;
-    const std::unique_ptr<game::GameRuntime> &runtime;
-    ScriptModule *latest = nullptr; // of the runtime made last, which may still be loading
-    ScriptModule *active = nullptr; // whose commands are in the registry
+    DefinitionTarget<Command> target;
 };
 
 namespace {
@@ -132,19 +123,11 @@ int call_entry(lua_State *state) {
 class ScriptModule final : public game::RuntimeModule {
   public:
     explicit ScriptModule(std::shared_ptr<ScriptCommands::Shared> shared)
-        : shared_(std::move(shared)) {
-        shared_->latest = this;
-    }
-    ~ScriptModule() override {
-        withdraw();
-        if (shared_->latest == this) {
-            shared_->latest = nullptr;
-        }
-    }
+        : shared_(std::move(shared)), definitions_(shared_->target) {}
 
     std::span<const game::ModuleNative> natives() const override;
     std::span<const std::string_view> declared_natives() const override {
-        return declared_native_names;
+        return declared_command_natives();
     }
     void after_script(view::ViewTree &, const assets::Assets &) override {}
 
@@ -154,41 +137,11 @@ class ScriptModule final : public game::RuntimeModule {
 
     // What stops a command being defined; empty when nothing does.
     std::string refusal(const Command &command) const {
-        // the running script's are replaced by those of the one a hot reload is loading
-        const bool replaced = shared_->active != nullptr && shared_->active != this &&
-                              shared_->active->has(command.name);
-        if (has(command.name) || (!replaced && shared_->commands.find(command.name) != nullptr)) {
-            return "there is already one of that name";
-        }
-        return definition_error(command);
+        return definitions_.taken(command.name) ? "there is already one of that name"
+                                                : definition_error(command);
     }
 
-    void define(Command command) {
-        names_.push_back(command.name);
-        if (shared_->active == this) {
-            shared_->commands.add(std::move(command));
-        } else {
-            waiting_.push_back(std::move(command));
-        }
-    }
-
-    void activate() {
-        shared_->active = this;
-        for (Command &command : waiting_) {
-            shared_->commands.add(std::move(command));
-        }
-        waiting_.clear();
-    }
-
-    void withdraw() {
-        if (shared_->active != this) {
-            return;
-        }
-        for (const std::string &name : names_) {
-            shared_->commands.remove(name);
-        }
-        shared_->active = nullptr;
-    }
+    void define(Command command) { definitions_.define(std::move(command)); }
 
     void run(const std::string &command, const Values &values) {
         EntryCall call{entry_ref, command, arguments_of(command), &values, 0, {}, {}};
@@ -202,36 +155,19 @@ class ScriptModule final : public game::RuntimeModule {
     }
 
   private:
-    bool has(const std::string &name) const {
-        return std::find(names_.begin(), names_.end(), name) != names_.end();
-    }
-
     const std::vector<CommandArgument> &arguments_of(const std::string &command) const {
         return shared_->commands.find(command)->arguments;
     }
 
-    // Calls the script; false, having said so in the console, when it threw.
+    // Calls the script; false when it threw.
     bool enter(EntryCall &call) {
-        game::GameRuntime &runtime = *shared_->runtime;
-        if (runtime.failed()) {
-            print(call.command + " failed: the script has stopped");
-            return false;
-        }
-        lua_State *state = script::ScriptHostAccess::state(runtime.script());
-        lua_pushcfunction(state, call_entry);
-        lua_pushlightuserdata(state, &call);
-        const std::optional<script::ScriptError> error = script::ScriptHostAccess::call(
-            runtime.script(), "command " + call.command, 1);
-        if (error) {
-            runtime.excuse_error();
-            print(call.command + " failed: " + error->message.substr(0, error->message.find('\n')));
-        }
-        return !error;
+        return call_script(
+            *shared_->target.runtime, [this](std::string_view text) { print(text); }, call.command,
+            "command", call_entry, &call);
     }
 
     std::shared_ptr<ScriptCommands::Shared> shared_;
-    std::vector<std::string> names_; // of every command it defined
-    std::vector<Command> waiting_;   // those defined before its runtime was the running one
+    ScriptDefinitions<Command> definitions_;
 };
 
 ScriptModule &module_of(lua_State *state) {
@@ -327,20 +263,17 @@ std::span<const game::ModuleNative> ScriptModule::natives() const { return nativ
 
 ScriptCommands::ScriptCommands(CommandRegistry &commands,
                                const std::unique_ptr<game::GameRuntime> &runtime)
-    : shared_(std::make_shared<Shared>(Shared{commands, runtime})) {}
+    : shared_(std::make_shared<Shared>(Shared{
+          commands,
+          {runtime,
+           [&commands](const std::string &name) { return commands.find(name) != nullptr; },
+           [&commands](Command command) { commands.add(std::move(command)); },
+           [&commands](const std::string &name) { commands.remove(name); }}})) {}
 
 game::RuntimeModuleFactory ScriptCommands::module_factory() const {
     return [shared = shared_] { return std::make_unique<ScriptModule>(shared); };
 }
 
-void ScriptCommands::adopt() {
-    if (shared_->latest == nullptr || shared_->latest == shared_->active) {
-        return;
-    }
-    if (shared_->active != nullptr) {
-        shared_->active->withdraw();
-    }
-    shared_->latest->activate();
-}
+void ScriptCommands::adopt() { shared_->target.adopt(); }
 
 } // namespace cogs::debug

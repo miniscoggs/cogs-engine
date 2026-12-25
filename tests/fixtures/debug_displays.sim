@@ -1,0 +1,7 @@
+# Presses on the widgets display of the debug tools fixture, shown at launch at 100,100: its button is
+# the first line under the title bar and its checkbox the second.
+10 pointer 125 137
+20 pointer 115 160
+30 pointer 125 137
+40 pointer 115 160
+50 command show broken
