@@ -13,6 +13,7 @@
 #include <span>
 #include <string>
 #include <string_view>
+#include <vector>
 
 namespace cogs::assets {
 
@@ -56,6 +57,18 @@ enum class AssetState {
     Ready,
     Failed,   // logged once; the placeholder stands in for good
     Unloaded, // every scope released it, or the handle is null
+};
+
+enum class AssetKind : std::uint8_t { Texture, Font, Sound };
+
+// One asset as a scope holds it.
+struct AssetInfo {
+    AssetId id;
+    AssetKind kind = AssetKind::Texture;
+    std::string path; // its file's, relative to the mounts, or the id in hex when there is none
+    AssetState state = AssetState::Loading;
+    std::uint32_t references = 0; // the scope's own
+    std::string error;            // empty unless Failed
 };
 
 struct AssetSlotTag;
@@ -159,6 +172,11 @@ class Assets {
     // Zeros, having reported, for a stale scope.
     ScopeProgress progress(AssetScope scope) const;
 
+    // Every scope there is: Global, Scene, then the rest in the order of their handles' slots.
+    std::vector<AssetScope> scopes() const;
+    // What the scope holds, by path; empty, having reported, for a stale scope.
+    std::vector<AssetInfo> scope_assets(AssetScope scope) const;
+
     // Pumps the Vfs, then moves loads on: read files go to decoding, decoded images upload.
     void pump();
 
@@ -182,6 +200,11 @@ class Assets {
         return slot_reference_count(handle.slot_, scope);
     }
 
+    // As AssetInfo::path; empty when Unloaded.
+    template <typename T> std::string path(AssetHandle<T> handle) const {
+        return slot_path(handle.slot_);
+    }
+
     std::size_t loaded_count() const;  // assets held by any scope, in any state but Unloaded
     std::size_t loading_count() const; // of those, the ones still Loading
 
@@ -189,6 +212,7 @@ class Assets {
     struct Impl;
 
     AssetState slot_state(Handle<AssetSlotTag> slot) const;
+    std::string slot_path(Handle<AssetSlotTag> slot) const;
     std::string_view slot_error(Handle<AssetSlotTag> slot) const;
     std::uint32_t slot_reference_count(Handle<AssetSlotTag> slot, AssetScope scope) const;
 

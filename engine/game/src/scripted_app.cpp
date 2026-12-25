@@ -369,6 +369,13 @@ void ScriptedApp::quit() {
                 " frames (%" PRIu64 " drawn, %" PRIu64 " paused) in %.3f s\n",
                 name, script_errors, nodes, ticks, frames_, frames_drawn_, paused_frames_,
                 static_cast<double>(clock().elapsed_ns()) / nanoseconds_per_second);
+    std::string panels = "["; // those in the last frame
+    for (const debug::WindowInfo &window : debug_.windows()) {
+        if (debug_.window_rect(window.name).width > 0.0f) {
+            panels += (panels.size() > 1 ? "," : "") + json_string(window.name);
+        }
+    }
+    panels += "]";
     before_frame_.clear();
     after_load_.clear();
     runtime_.reset(); // closes the script before the services it used go
@@ -389,11 +396,12 @@ void ScriptedApp::quit() {
                 ",\"paused_frames\":%" PRIu64 ",\"paused_ticks\":%" PRIu64
                 ",\"draw_calls\":%u,\"sprites\":%u,\"script_errors\":%" PRIu64
                 ",\"recovery_rungs\":%s,\"error_holds\":%" PRIu64 ",\"error_panel_frames\":%" PRIu64
+                ",\"panels_drawn\":%s"
                 ",\"nodes\":%zu,\"scenes\":%s,\"screen_width\":%g,\"screen_height\":%g"
                 ",\"safe_area\":[%g,%g,%g,%g],\"gpu_errors\":%" PRIu64 ",\"memory_peak_bytes\":{",
                 json_string(name_).c_str(), frames_, frames_drawn_, ticks, paused_frames_,
                 paused_ticks_, last_frame.draw_calls, last_frame.sprites, script_errors,
-                rungs.c_str(), error_holds, error_panel_frames_, nodes,
+                rungs.c_str(), error_holds, error_panel_frames_, panels.c_str(), nodes,
                 scenes.c_str(), screen.x, screen.y, safe.left, safe.top, safe.right, safe.bottom,
                 gpu_errors);
     for (std::size_t index = 0; index < mem_category_count; ++index) {

@@ -7,6 +7,7 @@
 #include <cstdint>
 #include <memory>
 #include <span>
+#include <string>
 #include <string_view>
 #include <vector>
 
@@ -68,6 +69,10 @@ class Vfs {
     ReadHandle read_async(AssetId id, std::string_view extension = {});
     // The id's one file with any of `extensions`, eg a sound's "wav" or "ogg"; none means any.
     ReadHandle read_async(AssetId id, std::span<const std::string_view> extensions);
+
+    // The path, in lower case, of the file read_async() would read for this id and these
+    // extensions, or the id in hex when that is not one file.
+    std::string path_of(AssetId id, std::span<const std::string_view> extensions) const;
 
     // Publishes finished reads to their handles; call once per frame.
     void pump();

@@ -6,6 +6,7 @@
 
 #include <stb_image.h>
 
+#include <algorithm>
 #include <array>
 #include <cinttypes>
 #include <climits>
@@ -23,8 +24,6 @@ namespace cogs::assets {
 namespace {
 
 using SlotHandle = Handle<AssetSlotTag>;
-
-enum class AssetKind : std::uint8_t { Texture, Font, Sound };
 
 // Uploading is also a font's last phase: parsed, waiting for its atlas texture to be Ready
 enum class LoadPhase { Reading, Decoding, Uploading };
@@ -86,6 +85,18 @@ struct Scope {
 constexpr std::array<std::string_view, 1> texture_extensions = {"png"};
 constexpr std::array<std::string_view, 1> font_extensions = {"json"};
 constexpr std::array<std::string_view, 2> sound_extensions = {"wav", "ogg"};
+
+std::span<const std::string_view> extensions_of(AssetKind kind) {
+    switch (kind) {
+    case AssetKind::Font:
+        return font_extensions;
+    case AssetKind::Sound:
+        return sound_extensions;
+    case AssetKind::Texture:
+        break;
+    }
+    return texture_extensions;
+}
 
 void run_decode(const TextureLoader &loader, DecodeJob &job) {
     job.decoded = job.kind == AssetKind::Sound ? audio::decode_sound(job.file, job.sound, job.error)
@@ -168,8 +179,11 @@ struct Assets::Impl {
         return entries.contains(slot) ? entries.get(slot) : nullptr;
     }
 
-    SlotHandle load(AssetId id, AssetKind kind, AssetScope scope,
-                    std::span<const std::string_view> extensions);
+    std::string path_of(const Entry &entry) const {
+        return vfs.path_of(entry.id, extensions_of(entry.kind));
+    }
+
+    SlotHandle load(AssetId id, AssetKind kind, AssetScope scope);
     void fail(Entry &entry, std::string message);
     void parse_font(Entry &entry);
     void finish_font(Entry &entry);
@@ -191,8 +205,7 @@ void Assets::Impl::fail(Entry &entry, std::string message) {
     entry.sound = Sound();
 }
 
-SlotHandle Assets::Impl::load(AssetId id, AssetKind kind, AssetScope scope,
-                              std::span<const std::string_view> extensions) {
+SlotHandle Assets::Impl::load(AssetId id, AssetKind kind, AssetScope scope) {
     Scope *holder = scopes.get(scope.handle()); // reports a stale scope
     if (holder == nullptr) {
         SDL_Log("cogs: assets: cannot load asset %016" PRIx64 " into a released scope", id.value());
@@ -207,7 +220,7 @@ SlotHandle Assets::Impl::load(AssetId id, AssetKind kind, AssetScope scope,
         Entry &entry = *entries.get(slot);
         entry.id = id;
         entry.kind = kind;
-        entry.read = vfs.read_async(id, extensions);
+        entry.read = vfs.read_async(id, extensions_of(kind));
         by_key.emplace(AssetKey{id, kind}, slot);
     }
     ++entries.get(slot)->references;
@@ -336,12 +349,12 @@ Assets::~Assets() {
 }
 
 template <> AssetHandle<Texture> Assets::load<Texture>(AssetId id, AssetScope scope) {
-    return AssetHandle<Texture>(impl_->load(id, AssetKind::Texture, scope, texture_extensions));
+    return AssetHandle<Texture>(impl_->load(id, AssetKind::Texture, scope));
 }
 
 template <> AssetHandle<Font> Assets::load<Font>(AssetId id, AssetScope scope) {
     AssetHandle<Texture> atlas = load<Texture>(id, scope); // one more reference in `scope`
-    SlotHandle slot = impl_->load(id, AssetKind::Font, scope, font_extensions);
+    SlotHandle slot = impl_->load(id, AssetKind::Font, scope);
     if (slot.is_null()) {
         return {};
     }
@@ -352,7 +365,7 @@ template <> AssetHandle<Font> Assets::load<Font>(AssetId id, AssetScope scope) {
 }
 
 template <> AssetHandle<Sound> Assets::load<Sound>(AssetId id, AssetScope scope) {
-    return AssetHandle<Sound>(impl_->load(id, AssetKind::Sound, scope, sound_extensions));
+    return AssetHandle<Sound>(impl_->load(id, AssetKind::Sound, scope));
 }
 
 AssetScope Assets::create_scope() { return AssetScope(impl_->scopes.emplace()); }
@@ -417,6 +430,34 @@ ScopeProgress Assets::progress(AssetScope scope) const {
     return result;
 }
 
+std::vector<AssetScope> Assets::scopes() const {
+    std::vector<AssetScope> result;
+    for (std::size_t index = 0; index < impl_->scopes.size(); ++index) {
+        result.emplace_back(impl_->scopes.handle_at(index));
+    }
+    std::sort(result.begin(), result.end(), [](AssetScope left, AssetScope right) {
+        return left.handle().index() < right.handle().index();
+    });
+    return result;
+}
+
+std::vector<AssetInfo> Assets::scope_assets(AssetScope scope) const {
+    std::vector<AssetInfo> result;
+    const Scope *holder = impl_->scopes.get(scope.handle()); // reports a stale scope
+    if (holder == nullptr) {
+        return result;
+    }
+    for (const auto &[slot, count] : holder->references) {
+        const Entry &entry = *impl_->entries.get(slot);
+        result.push_back(
+            {entry.id, entry.kind, impl_->path_of(entry), entry.state, count, entry.error});
+    }
+    std::sort(result.begin(), result.end(), [](const AssetInfo &left, const AssetInfo &right) {
+        return left.path != right.path ? left.path < right.path : left.kind < right.kind;
+    });
+    return result;
+}
+
 void Assets::pump() {
     impl_->vfs.pump();
     impl_->ensure_placeholder();
@@ -478,6 +519,11 @@ const Sound &Assets::get(AssetHandle<Sound> handle) const {
     const Entry *entry = impl_->find(handle.slot_);
     return entry != nullptr && entry->state == AssetState::Ready ? entry->sound
                                                                  : impl_->empty_sound;
+}
+
+std::string Assets::slot_path(SlotHandle slot) const {
+    const Entry *entry = impl_->find(slot);
+    return entry != nullptr ? impl_->path_of(*entry) : std::string();
 }
 
 std::string_view Assets::slot_error(SlotHandle slot) const {

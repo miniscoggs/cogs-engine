@@ -100,6 +100,22 @@ struct BoxDrawable {
     Color border_color{0.0, 0.0, 0.0, 1.0};
 };
 
+// What a node is and draws, see ViewTree::describe().
+struct NodeDescription {
+    ViewRoot root = ViewRoot::World; // whose tree it is in
+    bool visible = true;             // its own, whatever its ancestors are, as are the rest
+    bool interactive = false;
+    bool focusable = false;
+    bool inert = false;
+    bool scope = false;
+    std::int32_t layer = 0;
+    // the one it draws; all null for a node that draws nothing
+    const SpriteDrawable *sprite = nullptr;
+    const TextStyle *text_style = nullptr;
+    const BoxDrawable *box = nullptr;
+    std::string_view text; // with `text_style`
+};
+
 // Where the world camera looks: `position` is the world point at the centre of the design area,
 // `zoom` how many design pixels a world unit covers.
 struct WorldCamera {
@@ -181,6 +197,8 @@ class ViewTree {
     std::optional<Vec2> node_size(NodeHandle node) const; // nullopt for a node without one too
     std::optional<float> opacity(NodeHandle node) const;  // the node's own, not multiplied down
     std::optional<Color> tint(NodeHandle node) const;     // as set_tint() sets it
+    // The pointers and text last until the tree next changes; nullopt for a stale handle.
+    std::optional<NodeDescription> describe(NodeHandle node) const;
     // Brings changed subtrees up to date first. A sized node's position is where its box's top
     // left corner lands.
     std::optional<Transform> world_transform(NodeHandle node);

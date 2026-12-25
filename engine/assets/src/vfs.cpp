@@ -48,6 +48,18 @@ std::string_view extension_of(std::string_view key) {
     return stem.size() < key.size() ? key.substr(stem.size() + 1) : std::string_view();
 }
 
+// extensions as index keys spell them: no dot, ASCII lower-case
+std::vector<std::string> normalised_extensions(std::span<const std::string_view> extensions) {
+    std::vector<std::string> normalised;
+    for (std::string_view extension : extensions) {
+        if (!extension.empty() && extension.front() == '.') {
+            extension.remove_prefix(1);
+        }
+        normalised.push_back(normalised_path(extension));
+    }
+    return normalised;
+}
+
 std::string id_text(AssetId id) {
     char text[24];
     std::snprintf(text, sizeof(text), "asset %016" PRIx64, id.value());
@@ -156,6 +168,8 @@ struct Vfs::Impl {
     std::vector<std::thread> workers;
 
     void rebuild_index();
+    // The index keys with this id and any of the extensions, which are spelt as keys spell them.
+    std::vector<const std::string *> find(AssetId id, const std::vector<std::string> &wanted) const;
     RequestPtr start(std::string path);
     void submit(RequestPtr request);
     void work();
@@ -189,6 +203,22 @@ void Vfs::Impl::rebuild_index() {
     for (auto &[id, keys] : by_id) {
         std::sort(keys.begin(), keys.end()); // a stable order for error messages
     }
+}
+
+std::vector<const std::string *>
+Vfs::Impl::find(AssetId id, const std::vector<std::string> &wanted) const {
+    std::vector<const std::string *> matches;
+    const auto found = by_id.find(id);
+    if (found == by_id.end()) {
+        return matches;
+    }
+    for (const std::string &key : found->second) {
+        if (wanted.empty() ||
+            std::find(wanted.begin(), wanted.end(), extension_of(key)) != wanted.end()) {
+            matches.push_back(&key);
+        }
+    }
+    return matches;
 }
 
 RequestPtr Vfs::Impl::start(std::string path) {
@@ -301,23 +331,8 @@ ReadHandle Vfs::read_async(AssetId id, std::string_view extension) {
 
 ReadHandle Vfs::read_async(AssetId id, std::span<const std::string_view> extensions) {
     RequestPtr request = impl_->start(id_text(id));
-    std::vector<std::string> wanted; // as index keys spell them: no dot, ASCII lower-case
-    for (std::string_view extension : extensions) {
-        if (!extension.empty() && extension.front() == '.') {
-            extension.remove_prefix(1);
-        }
-        wanted.push_back(normalised_path(extension));
-    }
-    auto found = impl_->by_id.find(id);
-    std::vector<const std::string *> matches;
-    if (found != impl_->by_id.end()) {
-        for (const std::string &key : found->second) {
-            if (wanted.empty() ||
-                std::find(wanted.begin(), wanted.end(), extension_of(key)) != wanted.end()) {
-                matches.push_back(&key);
-            }
-        }
-    }
+    const std::vector<std::string> wanted = normalised_extensions(extensions);
+    const std::vector<const std::string *> matches = impl_->find(id, wanted);
     if (matches.empty()) {
         request->error = "no file for " + request->path;
         for (std::size_t index = 0; index < wanted.size(); ++index) {
@@ -336,6 +351,12 @@ ReadHandle Vfs::read_async(AssetId id, std::span<const std::string_view> extensi
     ReadHandle handle(request);
     impl_->submit(std::move(request));
     return handle;
+}
+
+std::string Vfs::path_of(AssetId id, std::span<const std::string_view> extensions) const {
+    const std::vector<const std::string *> matches =
+        impl_->find(id, normalised_extensions(extensions));
+    return matches.size() == 1 ? *matches.front() : id_text(id);
 }
 
 void Vfs::pump() {

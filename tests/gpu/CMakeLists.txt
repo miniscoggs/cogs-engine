@@ -18,9 +18,10 @@ if(WIN32)
         target_sources(cogs_gpu_tests PRIVATE smoke_scene_test.cpp)
         target_link_libraries(cogs_gpu_tests PRIVATE playground_scenes)
     endif()
-    if(COGS_DEBUG_DISPLAYS) # the host's tests, which show the performance display
-        target_sources(cogs_gpu_tests PRIVATE overlay_test.cpp)
-        target_link_libraries(cogs_gpu_tests PRIVATE cogs_debug_perf cogs_imgui)
+    if(COGS_DEBUG_DISPLAYS) # the C++ displays, and the host's tests, which show one
+        target_sources(cogs_gpu_tests PRIVATE displays_test.cpp overlay_test.cpp)
+        target_link_libraries(cogs_gpu_tests PRIVATE cogs_debug_assets cogs_debug_perf
+            cogs_debug_view cogs_imgui)
     endif()
     if(COGS_DEBUG_HOST) # displays written in TypeScript
         target_sources(cogs_gpu_tests PRIVATE script_displays_test.cpp)

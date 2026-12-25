@@ -7,6 +7,7 @@
 
 #include <cmath>
 #include <cstdint>
+#include <ostream> // for doctest to print a string_view
 #include <string>
 #include <vector>
 
@@ -413,4 +414,64 @@ TEST_CASE("text is placed inside a sized node, its baseline on a whole screen pi
     const Vec2 snapped = origin(ViewRoot::Screen);
     check_vec(snapped,
               {std::round(placed.x * scale) / scale, std::round(placed.y * scale) / scale});
+}
+
+TEST_CASE("a node's description has its flags and what it draws") {
+    ViewFixture fixture;
+    ViewTree &tree = fixture.tree;
+    const NodeHandle group = tree.create(fixture.screen());
+    const NodeHandle node = tree.create(group);
+    CHECK(tree.describe(fixture.world())->root == ViewRoot::World);
+
+    const cogs::view::NodeDescription plain = *tree.describe(node);
+    CHECK(plain.root == ViewRoot::Screen);
+    CHECK(plain.visible);
+    CHECK_FALSE((plain.interactive || plain.focusable || plain.inert || plain.scope));
+    CHECK(plain.layer == 0);
+    CHECK(plain.sprite == nullptr);
+    CHECK(plain.text_style == nullptr);
+    CHECK(plain.box == nullptr);
+
+    tree.set_visible(node, false);
+    tree.set_interactive(node, true);
+    tree.set_focusable(node, true);
+    tree.set_inert(node, true);
+    tree.set_scope(node, true);
+    tree.set_layer(node, 7);
+    const auto texture = fixture.assets.load<cogs::assets::Texture>(
+        "sprites/cog"_asset, cogs::assets::AssetScope::Scene);
+    SpriteDrawable sprite;
+    sprite.texture = texture;
+    tree.set_sprite(node, sprite);
+    const cogs::view::NodeDescription drawn = *tree.describe(node);
+    CHECK_FALSE(drawn.visible);
+    CHECK((drawn.interactive && drawn.focusable && drawn.inert && drawn.scope));
+    CHECK(drawn.layer == 7);
+    REQUIRE(drawn.sprite != nullptr);
+    CHECK(drawn.sprite->texture == texture);
+    CHECK(tree.describe(group)->visible); // each node's own
+
+    cogs::view::TextStyle style;
+    style.size = 20.0f;
+    tree.set_text(node, style, "Score 10");
+    const cogs::view::NodeDescription text = *tree.describe(node);
+    CHECK(text.sprite == nullptr);
+    REQUIRE(text.text_style != nullptr);
+    CHECK(text.text_style->size == 20.0f);
+    CHECK(text.text == "Score 10");
+
+    BoxDrawable box;
+    box.fill = {0.5, 0.0, 0.0, 1.0};
+    box.border_color = {0.0, 0.5, 0.0, 1.0};
+    tree.set_box(node, box);
+    const cogs::view::NodeDescription boxed = *tree.describe(node);
+    CHECK(boxed.text_style == nullptr);
+    CHECK(boxed.text.empty());
+    REQUIRE(boxed.box != nullptr);
+    CHECK(boxed.box->fill.r == 0.5);
+    CHECK(boxed.box->border_color.g == 0.5);
+
+    tree.destroy(node);
+    const ReportCapture capture;
+    CHECK_FALSE(tree.describe(node).has_value());
 }

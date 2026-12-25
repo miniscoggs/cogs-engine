@@ -211,6 +211,8 @@ Debug code is left out of a release build, not switched off in one. It comes in 
 | --- | --- | --- | --- |
 | (always) | `cogs_debug` ([engine/debug](./engine/debug)) | `COGS_DEBUG_HOST` | the host: windows, stats, commands, the console and the error panel |
 | `perf` | `cogs_debug_perf` | `COGS_DEBUG_DISPLAYS` | the performance display and its stats: frame times, the game clock, draw calls, memory and calls from script by group |
+| `view` | `cogs_debug_view` | `COGS_DEBUG_DISPLAYS` | the view tree display: both roots as trees, and the selected node's properties with its box outlined on screen; with its checkbox ticked, a click on the game selects the node drawn there and does not reach the game |
+| `assets` | `cogs_debug_assets` | `COGS_DEBUG_DISPLAYS` | the assets display: what each scope holds, with each asset's path, state and reference count |
 | `script` | `cogs_debug_script` | `COGS_DEBUG_HOST` | the script bridge: console [commands and displays written in TypeScript](#debug-code-in-typescript) |
 | `tools` | `cogs_debug_tools` | `COGS_DEBUG_WRITE_TOOLS` | tools that change a running game; so far it only registers |
 | `dev` | `cogs_dev` ([engine/dev](./engine/dev)) | `COGS_DEV_TOOLS` | [hot reload](#hot-reload), except on web |

@@ -368,7 +368,8 @@ def run_debug_libraries_smoke(preset, environment, app_dir):
     """Turns two stats on in the scripted fixture, which must log each debug library it has; one
     built with DEBUG none must log only the host."""
     prefixes = ("cogs-debug: ", "cogs-dev: tools")
-    libraries = ["cogs-debug: perf", "cogs-debug: script", "cogs-debug: tools", "cogs-dev: tools"]
+    libraries = ["cogs-debug: perf", "cogs-debug: view", "cogs-debug: assets",
+                 "cogs-debug: script", "cogs-debug: tools", "cogs-dev: tools"]
     run_scripted_app_smoke(preset, environment, SCRIPTED_APP, app_dir, "debug stats smoke",
                            ["+stat", "fps", "+stat", "calls"], log_prefix=prefixes,
                            expected_log=[*libraries, "cogs-debug: > fps on",
@@ -406,6 +407,15 @@ def run_debug_displays_smoke(preset, environment, app_dir):
         DEBUG_DISPLAYS_FRAMES, ("cogs-debug: > ", "widgets: "), expected, script_errors=1)
     if summary.get("paused_frames") != 0 or summary.get("recovery_rungs") != []:
         raise VerifyError(f"{preset} debug displays smoke: the game did not run on: {summary}")
+
+
+def run_debug_windows_smoke(preset, environment, app_dir):
+    """Opens the view tree and assets displays over the demo, whose last frame must have both."""
+    summary = run_scripted_app_smoke(preset, environment, DEMO_APP, app_dir, "debug windows smoke",
+                                     ["+show", "view", "+show", "assets"])
+    if summary.get("panels_drawn") != ["view", "assets"]:
+        raise VerifyError(f"{preset} debug windows smoke: the last frame drew the windows "
+                          f"{summary.get('panels_drawn')}")
 
 
 def run_console_smoke(preset, environment, app_dir):
@@ -491,6 +501,7 @@ def run_smoke_checks(preset, environment):
         run_debug_libraries_smoke(preset, environment, build_dir / "tests" / "scripted_app")
         run_debug_tools_smoke(preset, environment, build_dir / "tests" / "debug_tools")
         run_debug_displays_smoke(preset, environment, build_dir / "tests" / "debug_tools")
+        run_debug_windows_smoke(preset, environment, build_dir / "apps" / "demo")
         run_console_smoke(preset, environment, build_dir / "tests" / "scripted_app")
     run_errors_smoke(preset, environment, build_dir / "tests" / "errors")
     executable = playground_dir / ("playground.exe" if IS_WINDOWS else "playground")

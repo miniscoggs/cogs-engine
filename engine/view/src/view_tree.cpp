@@ -442,6 +442,36 @@ std::optional<Color> ViewTree::tint(NodeHandle node) const {
     return drawable_tint(*found);
 }
 
+std::optional<NodeDescription> ViewTree::describe(NodeHandle node) const {
+    const Node *found = nodes_.get(node);
+    if (found == nullptr) {
+        return std::nullopt;
+    }
+    NodeDescription description;
+    description.root = root_of(node);
+    description.visible = found->visible;
+    description.interactive = found->interactive;
+    description.focusable = found->focusable;
+    description.inert = found->inert;
+    description.scope = found->scope;
+    description.layer = found->layer;
+    switch (found->drawable) {
+    case DrawableKind::None:
+        break;
+    case DrawableKind::Sprite:
+        description.sprite = &found->sprite;
+        break;
+    case DrawableKind::Text:
+        description.text_style = &found->text_style;
+        description.text = found->text;
+        break;
+    case DrawableKind::Box:
+        description.box = &found->box;
+        break;
+    }
+    return description;
+}
+
 std::optional<Transform> ViewTree::world_transform(NodeHandle node) {
     if (!nodes_.contains(node)) {
         nodes_.get(node); // reports the stale handle

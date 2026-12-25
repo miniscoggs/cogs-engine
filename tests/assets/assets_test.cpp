@@ -7,6 +7,7 @@
 #include <doctest/doctest.h>
 
 #include <cstdint>
+#include <ostream> // for doctest to print a string_view
 #include <string>
 #include <string_view>
 #include <vector>
@@ -501,4 +502,46 @@ TEST_CASE("the fixed scopes stay usable after release, and do not count as creat
         fixture.assets.load<Texture>("sprites/cog"_asset, AssetScope::Scene);
     CHECK_FALSE(again.is_null());
     CHECK(fixture.assets.progress(AssetScope::Scene).total == 1);
+}
+
+TEST_CASE("scopes list what they hold, by path, with each asset's state and references") {
+    using cogs::assets::AssetInfo;
+    using cogs::assets::AssetKind;
+    Fixture fixture;
+    Assets &assets = fixture.assets;
+    const AssetScope extra = assets.create_scope();
+    CHECK(assets.scopes() == std::vector<AssetScope>{AssetScope::Global, AssetScope::Scene, extra});
+    CHECK(assets.scope_assets(extra).empty());
+
+    const AssetHandle<Texture> cog = assets.load<Texture>("Sprites/Cog"_asset, extra);
+    assets.load<Texture>("sprites/cog"_asset, extra);
+    assets.load<Texture>("sprites/cog"_asset, AssetScope::Global);
+    const AssetHandle<Texture> missing = assets.load<Texture>("sprites/absent"_asset, extra);
+    const AssetHandle<Font> font = assets.load<Font>("fonts/inter"_asset, extra);
+    CHECK(assets.scope_assets(AssetScope::Global).at(0).state == AssetState::Loading);
+    REQUIRE(fixture.pump_until_loaded());
+
+    const std::vector<AssetInfo> held = assets.scope_assets(extra);
+    REQUIRE(held.size() == 4);
+    CHECK(held[0].path.starts_with("asset ")); // names no file, so its id in hex
+    CHECK(held[0].state == AssetState::Failed);
+    CHECK(held[0].error == assets.error(missing));
+    CHECK(held[1].path == "fonts/inter.json");
+    CHECK(held[1].kind == AssetKind::Font);
+    CHECK(held[2].path == "fonts/inter.png"); // its atlas
+    CHECK(held[2].kind == AssetKind::Texture);
+    CHECK(held[3].path == "sprites/cog.png");
+    CHECK(held[3].id == "sprites/cog"_asset);
+    CHECK(held[3].state == AssetState::Ready);
+    CHECK(held[3].error.empty());
+    CHECK(held[3].references == 2);
+    CHECK(assets.scope_assets(AssetScope::Global).at(0).references == 1);
+    CHECK(assets.scope_assets(AssetScope::Scene).empty());
+
+    CHECK(assets.path(cog) == "sprites/cog.png");
+    CHECK(assets.path(font) == "fonts/inter.json");
+    CHECK(assets.path(AssetHandle<Texture>()).empty());
+    assets.release_scope(extra);
+    CHECK(assets.scopes().size() == 2);
+    CHECK(assets.path(missing).empty());
 }

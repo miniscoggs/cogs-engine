@@ -13,7 +13,8 @@ option(COGS_BUILD_PLAYGROUND "Build the playground app" ON)
 option(COGS_BUILD_DEMO "Build the Cog Catcher demo game" ON)
 option(COGS_DEBUG_HOST "Build the debug host (cogs_debug) and script bridge (cogs_debug_script)" ON)
 include(CMakeDependentOption) # the rest are off without the host
-cmake_dependent_option(COGS_DEBUG_DISPLAYS "Build the read-only displays (cogs_debug_perf)" ON
+cmake_dependent_option(COGS_DEBUG_DISPLAYS
+    "Build the read-only displays (cogs_debug_perf, cogs_debug_view, cogs_debug_assets)" ON
     COGS_DEBUG_HOST OFF)
 cmake_dependent_option(COGS_DEBUG_WRITE_TOOLS
     "Build the debug tools that change a game (cogs_debug_tools)" OFF COGS_DEBUG_HOST OFF)

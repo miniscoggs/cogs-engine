@@ -14,6 +14,12 @@
 #ifdef COGS_APP_DEBUG_PERF
 #include "cogs/debug/perf.h"
 #endif
+#ifdef COGS_APP_DEBUG_VIEW
+#include "cogs/debug/view.h"
+#endif
+#ifdef COGS_APP_DEBUG_ASSETS
+#include "cogs/debug/assets.h"
+#endif
 #ifdef COGS_APP_DEBUG_SCRIPT
 #include "cogs/debug/script_bridge.h"
 #endif
@@ -52,11 +58,32 @@ inline void register_perf(const DebugTarget &target) {
 }
 #endif
 
+#ifdef COGS_APP_DEBUG_VIEW
+inline void register_view(const DebugTarget &target) {
+    debug::register_view(
+        target.host,
+        [target] { return target.runtime != nullptr ? &target.runtime->tree() : nullptr; },
+        target.assets);
+}
+#endif
+
+#ifdef COGS_APP_DEBUG_ASSETS
+inline void register_assets(const DebugTarget &target) {
+    debug::register_assets(target.host, target.assets);
+}
+#endif
+
 // The debug libraries the executable was linked with.
 inline std::vector<DebugRegistration> linked_debug_libraries() {
     std::vector<DebugRegistration> libraries;
 #ifdef COGS_APP_DEBUG_PERF
     libraries.push_back(&register_perf);
+#endif
+#ifdef COGS_APP_DEBUG_VIEW
+    libraries.push_back(&register_view);
+#endif
+#ifdef COGS_APP_DEBUG_ASSETS
+    libraries.push_back(&register_assets);
 #endif
 #ifdef COGS_APP_DEBUG_SCRIPT
     libraries.push_back(&debug::register_script_bridge);
