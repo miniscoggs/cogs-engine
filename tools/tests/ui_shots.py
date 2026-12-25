@@ -113,8 +113,13 @@ SHOTS = [
     Shot("ui_gallery", "10 pointer {controls}\n20 touch down {blank}\n22 touch up {blank}",
          "controls-touch"),
 ]
+# the console, after a command has printed, with the displays Tab offers for the next one
+DEMO_TYPE = ("\n100 keydown `\n100 text `\n100 keyup `\n105 text help\n108 key Return"
+             "\n112 text sh\n116 key Tab\n120 key Tab")
 DEBUG_SHOTS = [
     Shot("debug_tools_app", "5 command show widgets", "debug-widgets"),
+    Shot("demo", DEMO_PLAY + DEMO_TYPE, "debug-console", 160),
+    Shot("demo", DEMO_PLAY + "\n100 command show perf", "debug-perf", 200),
     # a few moves and long enough for cogs to be caught or missed, so both have something to show
     Shot("demo", DEMO_PLAY + "\n60 key Left\n80 key Right\n100 key Right\n280 command show state",
          "debug-state", 300),

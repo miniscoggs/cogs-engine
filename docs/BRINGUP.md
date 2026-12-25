@@ -61,6 +61,9 @@ Code and configuration that was written on Windows but only runs on macOS or in 
 - `tools/tests/web_smoke.py` persistence: the second visit reads what IndexedDB kept, after Edge is stopped with `taskkill` and started again on the same profile. A plain reload of an open tab, and closing a tab by hand, have not been tried.
 - `ci.yml` UI pictures: `ui_shots.py` has only run on a desktop with a WARP adapter. Check the Windows runner can open its largest window (1600x900 pixels, 1170x2532 for the phone) and writes every picture; a runner's screen may be smaller.
 - `shaders/box.wgsl` on Metal and in a browser: it draws on Metal with no WebGPU error (see Resolved), but its pixels are tested only through D3D12 on WARP. Look at a rounded, bordered box on a Mac and in Chrome.
+- The debug visit of `tools/tests/web_smoke.py` (console commands, a saved report, then `--resume` in a second profile): it has run only in headless Edge on Windows.
+- The debug runs of `tools/tests/smoke.py` (`smoke_debug_tools`) on macOS: they have run only on Windows. `demo_console.sim` types by simulated keys and `demo_time.sim` counts stepped ticks.
+- `python tools/tests/ui_shots.py --debug`: pictured only at one pixel per point on Windows.
 
 ## Resolved
 

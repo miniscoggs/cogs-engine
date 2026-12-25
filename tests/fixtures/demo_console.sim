@@ -1,0 +1,17 @@
+# Starts Cog Catcher and types into its debug console during play, for tools/tests/smoke.py. None of
+# the keys pressed while the console is open may reach the game: P would open the pause menu and the
+# arrows would move the catcher.
+20 confirm
+40 key Return
+60 keydown `
+60 text `
+60 keyup `
+64 key P
+66 key Left
+68 key Right
+70 text help
+72 key Return
+76 keydown `
+76 text `
+76 keyup `
+80 command report

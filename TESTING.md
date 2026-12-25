@@ -138,6 +138,72 @@ The `f1_smoke` scene opens a 1280x720 window titled "Cogs playground".
 8. **Debug console (debug builds only).** The grave key (left of 1) drops a console over the top 40% of the window, and no `` ` `` appears in its line. Type `sh`, press **Tab** and the line becomes `show `; **Tab** again goes through the displays, listed under it. **Enter** runs the line, **Up** brings it back. **Space** and **P** do nothing to the scene while it is open. Type `bind F5 version`, close it with the grave key and press **F5**: the next time it is open it shows the version. The demo remembers lines and binds between runs, the playground does not.
 9. **Escape quits.** The window closes and, from a shell, the playground prints its report: the confirm count, `texture sprites/cog ready 128x128`, `font fonts/inter ready`, both sounds ready, `audio wasapi, N sounds played`, `last frame 3 draw calls`, memory by category and, last, one JSON line. No `WebGPU errors` line should appear. Closing the window does the same. In Chrome, Escape stops the loop and the report goes to the DevTools console.
 
+## Debug tools
+
+A debug build has a console and debug windows; a release build has none of them. Try them in `build\windows-msvc-debug\apps\demo\demo.exe --storage build\demo-by-hand`, during a game. [README.md](./README.md#debug-console) says what each command and window does in full.
+
+### The console
+
+The grave key (left of 1) opens it across the top of the window and closes it again; no `` ` `` appears in its line, and while it is open no key reaches the game (**P** does not pause). **Tab** completes the command and then each argument, **Enter** runs the line, **Up** and **Down** walk the history, which is still there after a restart.
+
+| Type | What to expect |
+| --- | --- |
+| `list`, `help spawn` | every command; how to use one |
+| `version` | the engine's version |
+| `stat fps`, `stat memory` | a small readout along the bottom; the same again turns it off |
+| `bind F5 toggle log`, then `bind`, `unbind F5` | with the console closed, F5 shows and hides the log |
+| `clear` | empties the console |
+| `pause`, `step`, `step 10` | the cogs freeze, then move by one tick and by ten |
+| `timescale 0.25`, `timescale 1`, `resume` | slow motion, normal speed, play |
+| `spawn 1`, `remove <Tab>` | a cog appears in the middle lane; Tab offers the cogs in play |
+| `score 50`, `lives 1` | the labels at the top change |
+| `set cogs.0.lane 2` | that cog jumps lane (Tab completes the path) |
+| `goto settings`, `goto game` | the screen changes, the game carried over |
+| `rewind 3` | the game goes back three seconds and stays paused |
+| `report` | prints the path of the file saved |
+
+A line that does not parse prints the command's usage and does nothing. Commands can be given at launch too, eg `demo.exe +show perf +stat fps`.
+
+### The windows
+
+`show <name>` opens one, `hide <name>` or its close box shuts it, `toggle <name>` does either.
+
+| Name | What to check |
+| --- | --- |
+| `perf` (also **F1**) | frame times moving, the tick count, draw calls, memory, who holds the clock |
+| `view` | two trees of nodes; with its checkbox ticked, a click on a cog selects and outlines it and does not move the catcher |
+| `assets` | the textures, fonts and sounds of each scope, all ready |
+| `state` | the game's state as a tree; drag `score` or type in `phase` and the game follows |
+| `log` | actions and events as they happen; type in the filter to narrow them |
+| `timeline` | drag the slider and the cogs move back and forth, the keys ignored; **Back to live** returns, **Resume from here** plays on from there |
+| `cogs` | Cog Catcher's own: the cogs in play |
+
+### Reports and replays
+
+1. Play a little, then type `report`. The file is under `build\demo-by-hand\reports\`.
+2. `demo.exe --replay <file> --storage build\demo-replay`: the game plays itself with your input shut out, pauses, and logs `replay finished: state matches`.
+3. `build\windows-msvc-debug\apps\headless\cogs_headless.exe replay build\windows-msvc-debug\scripts\demo_debug_report\demo_debug_report.lua <file>` does the same without a window.
+4. In the errors game (see [The error fixture](#the-error-fixture)), press **F**: a report is saved by itself, and the panel's **Save report** button saves another.
+
+### Carrying on after a rebuild
+
+Play into a game, close the window, rebuild (`python tools/verify.py --quick`) and start the demo with `--resume`: the same screen, score, lives and cogs. Without the flag it starts at the splash.
+
+### On the web
+
+Serve `web-debug` as in [Running Cog Catcher](#running-cog-catcher-the-demo) and check:
+
+1. The console opens, takes typing and completes with Tab without the page's focus moving.
+2. `report` saves a file through the browser's download, and so does the panel's button.
+3. Play, switch to another tab and back, then reload with `?args=--resume`: the game carries on.
+4. `?args=%2Bshow%20perf` opens with the performance window shown.
+
+### What still needs a person
+
+Typing on a real keyboard (the grave key on your layout, dead keys included), dragging the `state` controls and the `timeline` slider, the web download, and all of it on the Mac. `docs/BRINGUP.md` has the details.
+
+`python tools/tests/ui_shots.py --debug` writes a picture of each window to `build/shots/`.
+
 ## The scripted runs and pictures
 
 `python tools/verify.py --full` ends by running `python tools/tests/smoke.py` and `python tools/tests/web_smoke.py`. You can run them on their own once `windows-msvc-debug` (and `web-debug`) are built. All play an input script with no one at the keyboard.
@@ -145,7 +211,8 @@ The `f1_smoke` scene opens a 1280x720 window titled "Cogs playground".
 - **f1_smoke:** `tests/fixtures/f1_smoke.sim` for 180 frames on WARP with silent audio. It fails unless exactly one sound played, one cog moved and nothing reported a GPU error. `build/f1_smoke.png` is its last frame and `build/f1_smoke.log` the full output.
 - **demo:** each run writes `build/demo_<run>.png` and `.log` and must end on its expected scene stack with no script or GPU errors and no tick run while paused. `demo.sim` plays by keys through to a game over and a restart, `demo_pointer.sim` the same by pointer, `demo_unplug.sim` unplugs the controller during play, and `demo_rebind.sim` changes the UI scale and the pause bindings, which `demo_relaunch.sim` must find still in force. A last short run starts on the files the keys run left and must show the best score of its rounds.
 - **demo, one input at a time:** `demo_flow_mouse.sim`, `demo_flow_keyboard.sim`, `demo_flow_controller.sim` and `demo_flow_touch.sim` each walk the whole flow, and are stopped on the Controls page, on the pause menu and at the end.
-- **web demo:** `web_smoke.py` opens the `web-debug` demo in headless Edge, plays the keyboard flow, raises the UI scale and plays games for 3,000 frames, then loads the page again in the same browser profile, where the scale and the best score must have come back from IndexedDB. It takes about a minute. A run in which no game scores fails, which by chance should happen about once in a thousand; run it again.
+- **debug tools:** on a debug preset the smoke script also shows every debug window, types into the console, saves and replays a report, steps a paused game, sets state, rewinds and resumes. When the release preset is built, its demo plays the same commands and must refuse each as `not in this build`.
+- **web demo:** `web_smoke.py` opens the `web-debug` demo in headless Edge, plays the keyboard flow, raises the UI scale and plays games for 3,000 frames, then loads the page again in the same browser profile, where the scale and the best score must have come back from IndexedDB. In a second profile it runs console commands, saves a report and carries that game on with `--resume`. It takes a minute or two. A run in which no game scores fails, which by chance should happen about once in a thousand; run it again.
 - **UI pictures:** `python tools/tests/ui_shots.py` (`--only TEXT` for some of them) takes every screen and dialog of the demo and the gallery at a phone's and a desktop's size and writes them to `build/shots/`, each with its script and log. Nothing should be clipped, overlapping, off-centre or unreadable. Nothing compares them: look at them.
 - Each preset's plain capture smoke also leaves `build/<preset>/smoke/frame.png`, and the errors game one `errors_<run>.png` each.
 

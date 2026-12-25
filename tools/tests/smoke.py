@@ -26,6 +26,12 @@ and then a new game.
 
 demo_flow_<input>.sim walks every screen by mouse, keys, a controller and touch alone, stopping on
 the Controls page, on the pause menu and at the end; the last two must have played.
+
+debug tools, on a debug preset: the demo with every display shown; typing into its console
+(demo_console.sim), which must keep the keys from the game; a report and its --replay; pause, step
+and timescale (demo_time.sim); set and the demo's commands; rewind; and --resume. Most of these are
+tools/verify.py's own checks. Then, when the matching release preset is built, its demo plays
+demo_commands.sim, and must log every command as not in this build and play on.
 """
 
 import argparse
@@ -41,6 +47,9 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 from toolchain_env import IS_WINDOWS, ToolError  # noqa: E402
 from verify import (  # noqa: E402
+    DEMO_APP,
+    DEMO_COMMANDS_FRAMES,
+    DEMO_COMMANDS_SCRIPT,
     MAX_PLAYGROUND_DRAW_CALLS,
     NATIVE_PRESET_PREFIXES,
     REPO_ROOT,
@@ -48,6 +57,15 @@ from verify import (  # noqa: E402
     SOFTWARE_FLAGS,
     app_binary,
     check_png,
+    logged_lines,
+    run_debug_windows_smoke,
+    run_demo_commands_smoke,
+    run_replay_smoke,
+    run_resume_smoke,
+    run_rewind_smoke,
+    run_scripted_app_smoke,
+    run_set_smoke,
+    saved_reports,
 )
 
 FRAMES = 180
@@ -106,6 +124,12 @@ DEMO_GAME_OVER_TEXT = "cog catcher: game over"
 DEMO_NEW_GAME_TEXT = "cog catcher: new game"
 DEMO_ROUND_SCORE = re.compile(DEMO_GAME_OVER_TEXT + r", score (\d+)")
 DEMO_BEST_SCORE = re.compile(r"cog catcher: best score (\d+)")  # logged as the demo starts
+DEMO_CONSOLE = FIXTURES / "demo_console.sim"
+DEMO_CONSOLE_FRAMES = 100  # past the script's last line
+DEMO_TIME = FIXTURES / "demo_time.sim"
+DEMO_TIME_FRAMES = 110  # leaves some to play on in after resume
+DEMO_STEPPED_TICKS = 3
+HELP_LINE = "cogs-debug: > list shows every command, help <command> says how to use one"
 
 
 def run_app(label, command, capture, log):
@@ -236,6 +260,83 @@ def smoke_demo(preset):
         print(f"== {label}: ok, {json.dumps(summary)}", flush=True)
 
 
+def run_demo_with_reports(preset, environment, label, script, frames, report_count):
+    """Runs the demo by a script on an empty storage folder; returns its summary, the lines its
+    console printed, but for the reports', and the reports it saved."""
+    storage = REPO_ROOT / "build" / preset / "smoke" / "storage" / script.stem
+    shutil.rmtree(storage, ignore_errors=True)
+    log = REPO_ROOT / "build" / f"{script.stem}.log"
+    command = [str(demo_binary(preset)), "--frames", str(frames), "--exit", *SOFTWARE_FLAGS,
+               "--storage", str(storage), "--simulate", str(script)]
+    output = run_app(label, command, REPO_ROOT / "build" / f"{script.stem}.png", log)
+    summary = run_summary(label, output)
+    for key in ("script_errors", "gpu_errors"):
+        if summary.get(key) != 0:
+            raise ToolError(f"{label}: {key} is {summary.get(key)}, expected 0")
+    printed = logged_lines(output, "cogs-debug: > ")
+    return summary, printed, saved_reports(label, storage, output, ["command"] * report_count)
+
+
+def smoke_demo_console(preset, environment):
+    label = "demo console"
+    summary, printed, (report,) = run_demo_with_reports(
+        preset, environment, label, DEMO_CONSOLE, DEMO_CONSOLE_FRAMES, 1)
+    played = report["replay"]["actions"]  # ticks are not among them
+    if HELP_LINE not in printed or summary.get("scenes") != ["gameplay"] or played:
+        raise ToolError(f"{label}: typed keys must print help and stay from the game, but printed "
+                        f"{printed}, played {played} and ended on {summary.get('scenes')}")
+
+
+def smoke_demo_time(preset, environment):
+    label = "demo time tools"
+    summary, printed, (before, after) = run_demo_with_reports(
+        preset, environment, label, DEMO_TIME, DEMO_TIME_FRAMES, 2)
+    expected = [f"cogs-debug: > {line}" for line in
+                ("paused", f"stepping {DEMO_STEPPED_TICKS} ticks", "time scale 2", "resumed")]
+    printed = [line for line in printed if not line.endswith(".json")]  # the reports' paths
+    if printed != expected:
+        raise ToolError(f"{label}: printed {printed}, expected {expected}")
+    if after["tick"] - before["tick"] != DEMO_STEPPED_TICKS or summary.get("ticks") <= after["tick"]:
+        raise ToolError(f"{label}: went from tick {before['tick']} to {after['tick']} by stepping "
+                        f"{DEMO_STEPPED_TICKS} and ran {summary.get('ticks')} in all")
+
+
+def smoke_release_demo(preset, environment):
+    """The release demo plays the debug demo's script of commands, none of which it may have."""
+    release = preset.removesuffix("-debug") + "-release"
+    if not demo_binary(release).is_file():
+        print(f"== release demo commands: skipped, {release} is not built", flush=True)
+        return
+    lines = DEMO_COMMANDS_SCRIPT.read_text(encoding="utf-8").splitlines()
+    refused = [f"cogs: '{line.split(' command ', 1)[1]}': not in this build"
+               for line in lines if " command " in line and not line.startswith("#")]
+    storage = REPO_ROOT / "build" / release / "smoke" / "storage" / "demo_commands"
+    shutil.rmtree(storage, ignore_errors=True)
+    summary = run_scripted_app_smoke(
+        release, environment, DEMO_APP, demo_binary(release).parent, "demo commands smoke",
+        ["--simulate", str(DEMO_COMMANDS_SCRIPT)], DEMO_COMMANDS_FRAMES,
+        ("cogs: '", "cogs-debug: ", "cogs-dev: "), refused, storage)
+    # the script's commands would have held the clock and left for the menu
+    if summary.get("scenes") != ["gameplay"] or not summary.get("ticks") or \
+            (storage / "reports").exists():
+        raise ToolError(f"release demo commands: the game was not left alone: {summary}")
+
+
+def smoke_debug_tools(preset):
+    environment = dict(os.environ, SDL_AUDIO_DRIVER="dummy")
+    build_dir = REPO_ROOT / "build" / preset
+    demo_dir = demo_binary(preset).parent
+    run_debug_windows_smoke(preset, environment, demo_dir)
+    smoke_demo_console(preset, environment)
+    run_replay_smoke(preset, environment, demo_dir)
+    smoke_demo_time(preset, environment)
+    run_set_smoke(preset, environment, build_dir)
+    run_demo_commands_smoke(preset, environment, build_dir)
+    run_rewind_smoke(preset, environment, build_dir)
+    run_resume_smoke(preset, environment, build_dir)
+    smoke_release_demo(preset, environment)
+
+
 def main():
     native_prefix = NATIVE_PRESET_PREFIXES.get(platform.system())
     parser = argparse.ArgumentParser(description="Run the scripted f1_smoke scene and demo.")
@@ -245,6 +346,8 @@ def main():
     try:
         smoke_f1(arguments.preset)
         smoke_demo(arguments.preset)
+        if arguments.preset.endswith("-debug"):  # a release build has no debug tools
+            smoke_debug_tools(arguments.preset)
     except ToolError as error:
         print(f"\nsmoke: FAILED: {error}", file=sys.stderr)
         return 1

@@ -1,0 +1,10 @@
+# Starts Cog Catcher, pauses it, steps three ticks between two reports, then plays on at twice the
+# speed, for tools/tests/smoke.py.
+20 confirm
+40 key Return
+60 command pause
+62 command report
+64 command step 3
+74 command report
+76 command timescale 2
+78 command resume

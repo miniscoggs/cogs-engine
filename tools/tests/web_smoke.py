@@ -5,10 +5,14 @@
 
 Serves build/<preset>/apps/demo/ and the input script on a local port and opens the demo's page
 with launch arguments in its query (see apps/demo/shell.html and
-apps/demo/debug/page_pre.js, which only a debug build has), four times in one browser profile. The
+apps/demo/debug/page_pre.js, which only a debug build has), four times in one browser profile and
+then twice in another. The
 first visit plays tests/fixtures/demo_flow_keyboard.sim, raises the UI scale and then plays games;
 the second carries on from there with --resume; the third reloads the page and must find that scale
-and the best score again, from IndexedDB; the fourth plays tests/fixtures/reports/cog_catcher.json, which must end in the state it holds.
+and the best score again, from IndexedDB; the fourth plays tests/fixtures/reports/cog_catcher.json,
+which must end in the state it holds. The fifth, the debug visit, pauses a game and runs console
+commands, one of which sets the score and one saves a report; the sixth carries it on with --resume,
+which must be at the same tick and, once the game is lost, end on at least that score.
 Each run's output is what the page posts back. The server and the browser are
 always stopped, on failure too. Exit 0 means it passed; exit 2 means no Edge, which
 tools/verify.py --full reports and skips.
@@ -46,6 +50,14 @@ SCALE = 1.25
 SAVED_PATTERN = re.compile(r"cog catcher: best score (\d+), ui scale ([\d.]+)")
 SCORE_PATTERN = re.compile(r"cog catcher: game over, score (\d+)")
 RESUMED_PATTERN = re.compile(r"cogs-dev: resumed at tick (\d+)")
+DEBUG_FRAMES = 120  # past the debug script's last line
+DEBUG_SCORE = 500  # far more than a game scores, so ending on it shows it was carried over
+DEBUG_PLAY = ["20 confirm", "40 key Return", "60 command pause", "62 command show perf",
+              "64 command spawn 1", f"66 command score {DEBUG_SCORE}", "68 command report"]
+DEBUG_LOSE = ["30 command lives 1"]  # the next cog missed ends the game
+LOSE_FRAMES = 1500  # long enough for one to get past, also on a fast display
+DEBUG_LINES = [r"cogs-debug: > perf shown", r"cogs-debug: > spawned a cog in lane 1, \d+ in play",
+               rf"cogs-debug: > score is now {DEBUG_SCORE}", r"cogs-debug: report saved reports/"]
 STORE_SECONDS = 1  # for the browser to store what the program wrote as it quit
 TIMEOUT_SECONDS = 300
 SKIPPED = 2
@@ -178,6 +190,26 @@ def check(first, resumed, reload, replay):
         raise ToolError("web demo: " + "; ".join(failures))
 
 
+def check_debug(played, resumed):
+    """Each is (output, summary)."""
+    failures = []
+    for label, (_, summary) in (("debug", played), ("debug resume", resumed)):
+        failures += [f"{label}: {key} is {summary.get(key)}, expected 0"
+                     for key in ("script_errors", "gpu_errors") if summary.get(key) != 0]
+    failures += [f"the page log has no line like {line!r}"
+                 for line in DEBUG_LINES if not re.search(line, played[0])]
+    if "perf" not in played[1].get("panels_drawn", []):
+        failures.append(f"drew the windows {played[1].get('panels_drawn')}, expected perf")
+    ticks = played[1].get("ticks")
+    if not ticks or RESUMED_PATTERN.findall(resumed[0]) != [str(ticks)]:
+        failures.append(f"resumed at tick {RESUMED_PATTERN.findall(resumed[0])}, expected {ticks}")
+    scores = [int(score) for score in SCORE_PATTERN.findall(resumed[0])]
+    if not scores or scores[0] < DEBUG_SCORE:
+        failures.append(f"the resumed game ended on {scores}, expected {DEBUG_SCORE} or more")
+    if failures:
+        raise ToolError("web demo: " + "; ".join(failures))
+
+
 def smoke(preset):
     edge = find_edge()
     if edge is None:
@@ -190,6 +222,8 @@ def smoke(preset):
     build = REPO_ROOT / "build"
     root = Path(tempfile.mkdtemp(prefix="web_smoke_", dir=build))
     profile = Path(tempfile.mkdtemp(prefix="web_profile_", dir=build))
+    # its own, as the score it sets would become the other's best
+    debug_profile = Path(tempfile.mkdtemp(prefix="web_profile_", dir=build))
     server = None
     try:
         for source in demo_dir.glob("demo.*"):
@@ -198,6 +232,8 @@ def smoke(preset):
         (root / "web.sim").write_text(FLOW.read_text(encoding="utf-8") + "\n".join(lines) + "\n",
                                       encoding="utf-8")
         shutil.copy(REPORT, root / "report.json")
+        for name, script in (("debug.sim", DEBUG_PLAY), ("lose.sim", DEBUG_LOSE)):
+            (root / name).write_text("\n".join(script) + "\n", encoding="utf-8")
         server, port = serve(root)
         base = f"http://localhost:{port}/demo.html"  # one port, as storage is kept per origin
         first = visit(edge, base, profile, server,
@@ -208,13 +244,21 @@ def smoke(preset):
         replay = visit(edge, base, profile, server,
                        {"args": f"--frames {REPLAY_FRAMES} --exit --replay /replay.json",
                         "replay": "report.json"})
+        played = visit(edge, base, debug_profile, server,
+                       {"args": f"--frames {DEBUG_FRAMES} --exit --simulate /input.sim",
+                        "sim": "debug.sim"})
+        lost = visit(edge, base, debug_profile, server,
+                     {"args": f"--frames {LOSE_FRAMES} --exit --resume --simulate /input.sim",
+                      "sim": "lose.sim"})
     finally:
         if server is not None:
             server.shutdown()
             server.server_close()
         shutil.rmtree(root, ignore_errors=True)
         shutil.rmtree(profile, ignore_errors=True)
+        shutil.rmtree(debug_profile, ignore_errors=True)
     check(first, resumed, reload, replay)
+    check_debug(played, lost)
     print("== web demo: ok", flush=True)
     return 0
 
