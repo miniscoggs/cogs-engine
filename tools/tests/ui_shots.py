@@ -126,6 +126,8 @@ DEBUG_SHOTS = [
     Shot("demo", DEMO_PLAY + "\n100 command show view\n110 pointer 118 137\n130 pointer 800 760",
          "debug-view", 200),
     Shot("demo", DEMO_PLAY + "\n100 command show assets", "debug-assets", 200),
+    Shot("demo", DEMO_PLAY + "\n60 command spawn 1\n80 command spawn 3\n100 command show cogs",
+         "debug-cogs", 160),
     Shot("demo", DEMO_PLAY + "\n60 key Left\n80 key Right\n240 command rewind 2"
          "\n245 command show timeline", "debug-timeline", 280),
 ]

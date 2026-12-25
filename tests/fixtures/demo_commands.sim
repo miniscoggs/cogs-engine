@@ -1,0 +1,10 @@
+# Starts Cog Catcher and runs its own console commands, for tools/verify.py to check what they print
+# and the screen they leave, and to replay the report without a window.
+20 confirm
+40 key Return
+42 command pause
+60 command spawn 1
+70 command score 12
+80 command resume
+82 command goto menu
+90 command report

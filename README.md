@@ -233,6 +233,8 @@ With the host off the others are off too. An app is linked with those it asks fo
 
 A game's debug code lives in its `src/debug/`, and the engine's in `packages/engine/src/debug/`. An app that names a debug entry, `DEBUG_ENTRY src/debug/main.ts` as the [demo](./apps/demo/src/debug/main.ts) does, is bundled from that file when the debug host is built and from its normal entry otherwise. The debug entry imports the debug modules first and the normal entry last, so that they are ready when the game starts. Lint fails an import of `@cogs/engine/debug/*`, or of a path through a `debug/` folder, from a file outside one. `verify.py` checks that no app's bundle holds a test file or the testing library, that the debug demo's holds its debug entry, and that no release bundle holds a module from a `debug/` folder or the text `imgui` or `cogs-debug`.
 
+Cog Catcher's debug code (`apps/demo/src/debug/`) is a worked example. It adds the commands `spawn <lane>`, `remove <cog>`, `score <n>`, `lives <n>` and `goto <menu|settings|controls|game>`, the debug actions `debug.spawn` and `debug.remove`, and the window `cogs` (`show cogs`).
+
 `defineCommand` from `@cogs/engine/debug/commands` adds a console command:
 
 ```ts

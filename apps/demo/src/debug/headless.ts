@@ -4,6 +4,7 @@ import { installDebugActions } from "@cogs/engine/debug/actions";
 import "@cogs/engine/debug/tools/set_value";
 
 import { cogCatcherGame } from "../rules/cog_catcher";
+import "./actions";
 
 installDebugActions(cogCatcherGame);
 

@@ -104,6 +104,8 @@ DEMO_REWIND_FRAMES = 330  # past the script's last line
 DEMO_REWIND_TICKS = 60  # two seconds of them
 DEMO_RESUME_SCRIPT = REPO_ROOT / "tests" / "fixtures" / "demo_resume.sim"
 DEMO_RESUME_FRAMES = 225  # past the script's last line
+DEMO_COMMANDS_SCRIPT = REPO_ROOT / "tests" / "fixtures" / "demo_commands.sim"
+DEMO_COMMANDS_FRAMES = 200  # past the script's last line, and the move to the menu
 DEMO_DEBUG_REPLAY = "demo_debug_report"  # the CTest test whose bundle replays a devOnly report
 DEBUG_DISPLAYS_SCRIPT = REPO_ROOT / "tests" / "fixtures" / "debug_displays.sim"
 DEBUG_DISPLAYS_FRAMES = 80  # past the script's last line
@@ -443,7 +445,7 @@ def run_debug_windows_smoke(preset, environment, app_dir):
     """Opens every display over the demo, those written in TypeScript too, whose last frame must
     have them all."""
     # as registered, the demo's own last
-    displays = ["perf", "view", "assets", "log", "state", "timeline"]
+    displays = ["perf", "view", "assets", "state", "log", "timeline", "cogs"]
     flags = [flag for display in displays for flag in ("+show", display)]
     summary = run_scripted_app_smoke(preset, environment, DEMO_APP, app_dir, "debug windows smoke",
                                      flags)
@@ -561,6 +563,29 @@ def run_set_smoke(preset, environment, build_dir):
         raise VerifyError(f"{label}: the report has devOnly {report['devOnly']}, actions {actions}")
     bundle = build_dir / "scripts" / DEMO_DEBUG_REPLAY / f"{DEMO_DEBUG_REPLAY}.lua"
     run(f"{preset} demo set replay",
+        [str(app_binary(preset, "cogs_headless")), "replay", str(bundle), str(paths[0])],
+        environment, SMOKE_TIMEOUT_SECONDS)
+
+
+def run_demo_commands_smoke(preset, environment, build_dir):
+    """Runs the demo's own console commands, which must leave the cogs, score and screen they say;
+    the report saved after them must replay in the bundle with the demo's debug actions."""
+    storage = REPO_ROOT / "build" / preset / "smoke" / "storage" / "demo_commands"
+    shutil.rmtree(storage, ignore_errors=True)
+    # held by the tools while the cogs are counted, so none has spawned by itself
+    expected = ["paused", "spawned a cog in lane 1, 1 in play", "score is now 12", "resumed",
+                "on menu"]
+    summary = run_scripted_app_smoke(
+        preset, environment, DEMO_APP, build_dir / "apps" / "demo", "demo commands smoke",
+        ["--simulate", str(DEMO_COMMANDS_SCRIPT)], DEMO_COMMANDS_FRAMES,
+        tuple(f"cogs-debug: > {line}" for line in expected),  # not the path the report prints
+       
+        [f"cogs-debug: > {line}" for line in expected], storage)
+    paths = list((storage / "reports").glob("*.json"))
+    if len(paths) != 1 or summary.get("scenes") != ["menu"]:
+        raise VerifyError(f"{preset} demo commands smoke: saved {len(paths)} reports: {summary}")
+    bundle = build_dir / "scripts" / DEMO_DEBUG_REPLAY / f"{DEMO_DEBUG_REPLAY}.lua"
+    run(f"{preset} demo commands replay",
         [str(app_binary(preset, "cogs_headless")), "replay", str(bundle), str(paths[0])],
         environment, SMOKE_TIMEOUT_SECONDS)
 
@@ -705,6 +730,7 @@ def run_smoke_checks(preset, environment):
         run_report_smoke(preset, environment, build_dir)
         run_replay_smoke(preset, environment, build_dir / "apps" / "demo")
         run_set_smoke(preset, environment, build_dir)
+        run_demo_commands_smoke(preset, environment, build_dir)
         run_rewind_smoke(preset, environment, build_dir)
         run_resume_smoke(preset, environment, build_dir)
     run_errors_smoke(preset, environment, build_dir / "tests" / "errors")
