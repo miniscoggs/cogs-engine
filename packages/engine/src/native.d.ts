@@ -367,8 +367,8 @@ declare namespace cogs_native {
 
     // app
 
-    /** Only while startGame runs. The id names the player's folder. A tick rate of 0 is a turn-based game. The version is the game's, "0.0.0" by default. */
-    function app_configure(id: string, title: string, designWidth: number, designHeight: number, tickRate: number, version?: string): void;
+    /** Only while startGame runs. The id names the player's folder. A tick rate of 0 is a turn-based game. The version is the game's, "0.0.0" by default. The state version is that of the rules' state. */
+    function app_configure(id: string, title: string, designWidth: number, designHeight: number, tickRate: number, version?: string, stateVersion?: number): void;
     /**
      * Registers the function the engine calls once a frame, and the one that saves the game as
      * plain-data text for a hot reload to carry over. Flush writes files not yet saved: it is called
@@ -384,7 +384,7 @@ declare namespace cogs_native {
         recover?: (rung: number) => void,
         report?: ReportFunction,
     ): void;
-    /** While startGame runs after a hot reload, what the previous script saved; else undefined. */
+    /** While startGame runs after a hot reload, or carries on from an earlier run, what the script saved then; else undefined. Ask after app_configure. */
     function app_carried_state(): string | undefined;
     /** Where the world camera looks: the world point at the design area's centre, and design pixels per world unit. */
     function app_set_camera(x: number, y: number, zoom: number): void;

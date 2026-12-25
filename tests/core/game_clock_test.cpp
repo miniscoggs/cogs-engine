@@ -112,6 +112,19 @@ TEST_CASE("time scale multiplies real time before it becomes ticks, without drif
     CHECK(stopped.play_time_ns() == second);
 }
 
+TEST_CASE("a clock goes on from saved values and keeps its own pauses") {
+    GameClock clock(100, uncapped);
+    clock.pause(PauseReason::Menu);
+    clock.continue_at(40, 7 * milliseconds, 0.5);
+    CHECK(clock.tick_count() == 40);
+    CHECK(clock.play_time_ns() == 7 * milliseconds);
+    CHECK(clock.time_scale() == 0.5);
+    CHECK(clock.paused_for(PauseReason::Menu));
+    clock.resume(PauseReason::Menu);
+    clock.advance(20 * milliseconds);
+    CHECK(clock.tick_count() == 41);
+}
+
 TEST_CASE("a step request runs exactly one tick while paused and is dropped while running") {
     GameClock clock(100, uncapped);
     clock.advance(15 * milliseconds);

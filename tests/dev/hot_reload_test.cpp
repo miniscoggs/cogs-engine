@@ -1,11 +1,13 @@
 // Hot reload with no window: versions of the fixture game in tests/fixtures/reload are copied over
-// one bundle path in turn, and HotReload swaps the running GameRuntime for each.
+// one bundle path in turn, and HotReload swaps the running GameRuntime for each. Then the same game
+// saved and resumed by a runtime of its own, as in a later run of the app.
 
 #include "cogs/assets/assets.h"
 #include "cogs/assets/vfs.h"
 #include "cogs/audio/audio.h"
 #include "cogs/core/memory.h"
 #include "cogs/dev/hot_reload.h"
+#include "cogs/dev/resume.h"
 #include "cogs/game/game_runtime.h"
 
 #include <SDL3/SDL_log.h>
@@ -15,6 +17,7 @@
 #include <cstdint>
 #include <filesystem>
 #include <fstream>
+#include <iterator>
 #include <memory>
 #include <string>
 #include <vector>
@@ -333,4 +336,160 @@ TEST_CASE("fifty reloads leave script memory, nodes and assets flat") {
     CHECK(fixture.assets.loaded_count() == assets_early);
     // one Lua state's worth, give or take what the collector has not yet returned
     CHECK(script_bytes() <= bytes_early + 64 * 1024);
+}
+
+namespace {
+
+// The reload fixture with a storage folder, empty at first, and runs that end and begin again.
+struct ResumeFixture : ReloadFixture {
+    std::filesystem::path file = storage_dir() / "resume.json";
+
+    ResumeFixture() : ReloadFixture(clean_options()) {}
+
+    static std::filesystem::path storage_dir() {
+        return std::filesystem::path(COGS_TEST_BUILD_DIR) / "resume_test";
+    }
+    static cogs::game::GameRuntimeOptions clean_options() {
+        std::filesystem::remove_all(storage_dir());
+        cogs::game::GameRuntimeOptions options;
+        options.storage_dir = storage_dir().string();
+        return options;
+    }
+
+    // Plays to a known state and ends the run, saving it.
+    void play_and_save() {
+        add(5);
+        runtime->clock().set_time_scale(0.5);
+        runtime->hold_for_tools(true);
+        REQUIRE(cogs::dev::save_resume(*runtime));
+    }
+
+    // Begins another run with a version of the game.
+    void run_again(std::string_view version, bool resume = true) {
+        const cogs::game::GameRuntimeOptions options = runtime->options();
+        reload.reset();
+        runtime.reset();
+        install(version);
+        runtime = std::make_unique<GameRuntime>(assets, audio, options);
+        if (resume) {
+            cogs::dev::resume_game(*runtime);
+        }
+        REQUIRE(runtime->load_file(bundle_path));
+    }
+
+    void check_fresh() {
+        CHECK(integer("count") == 0);
+        CHECK(integer("ticks") == 0);
+        CHECK(integer("visits") <= 1); // 0 while its scene waits for its assets
+        CHECK(runtime->clock().tick_count() == 0);
+        CHECK(runtime->clock().time_scale() == 1.0);
+        CHECK(runtime->error_count() == 0);
+    }
+
+    std::string read_file() const {
+        std::ifstream stream(file, std::ios::binary);
+        return {std::istreambuf_iterator<char>(stream), {}};
+    }
+    void replace_in_file(std::string_view from, std::string_view to) {
+        std::string text = read_file();
+        const std::size_t found = text.find(from);
+        REQUIRE(found != std::string::npos);
+        text.replace(found, from.size(), to);
+        std::ofstream(file, std::ios::binary | std::ios::trunc) << text;
+    }
+};
+
+} // namespace
+
+TEST_CASE("a resumed run carries on with the last one's game and clock, but not its pauses") {
+    ResumeFixture fixture;
+    fixture.play_and_save();
+    const std::int64_t ticks = fixture.integer("ticks");
+    const std::uint64_t clock_ticks = fixture.runtime->clock().tick_count();
+    const std::uint64_t play_time = fixture.runtime->clock().play_time_ns();
+    REQUIRE(ticks > 0);
+
+    LogCapture log;
+    SUBCASE("by the same script") {
+        fixture.run_again("v1");
+        CHECK(log.count("with a changed script") == 0);
+    }
+    SUBCASE("by a changed one") {
+        fixture.run_again("v2");
+        CHECK(fixture.integer("version") == 2);
+        CHECK(log.count("with a changed script") == 1);
+    }
+    CHECK(log.count("cogs-dev: resumed at tick " + std::to_string(clock_ticks)) == 1);
+    CHECK(fixture.integer("count") == 5);
+    CHECK(fixture.integer("ticks") == ticks);
+    CHECK(fixture.runtime->clock().tick_count() == clock_ticks);
+    CHECK(fixture.runtime->clock().play_time_ns() == play_time);
+    CHECK(fixture.runtime->clock().time_scale() == 0.5);
+    CHECK_FALSE(fixture.runtime->held_by_tools());
+
+    for (int frame = 0; frame < 30; ++frame) {
+        fixture.run_frame();
+    }
+    CHECK(fixture.text("scenes") == "play");
+    CHECK(fixture.integer("visits") == 2);
+    CHECK_FALSE(fixture.runtime->clock().paused()); // its scene held it while loading
+    CHECK(fixture.integer("ticks") > ticks);
+}
+
+TEST_CASE("a run that is not asked to resume starts afresh and leaves the saved one alone") {
+    ResumeFixture fixture;
+    fixture.play_and_save();
+    const std::string saved = fixture.read_file();
+    LogCapture log;
+    fixture.run_again("v1", false);
+    fixture.check_fresh();
+    CHECK(log.count("resume") == 0);
+    CHECK(fixture.read_file() == saved);
+}
+
+TEST_CASE("a resume.json that cannot be used means a fresh start, and why is logged") {
+    ResumeFixture fixture;
+    fixture.play_and_save();
+    LogCapture log;
+    std::string reason;
+    std::string version = "v1";
+    SUBCASE("missing") {
+        std::filesystem::remove(fixture.file);
+        reason = "there is no resume.json";
+    }
+    SUBCASE("cut short") {
+        std::filesystem::resize_file(fixture.file, fixture.read_file().size() / 2);
+        reason = "resume.json is not readable";
+    }
+    SUBCASE("empty") {
+        std::filesystem::resize_file(fixture.file, 0);
+        reason = "resume.json is not readable";
+    }
+    SUBCASE("changed") {
+        fixture.replace_in_file("\"timeScale\":0.5", "\"timeScale\":0.7");
+        reason = "the checksum of resume.json does not match";
+    }
+    SUBCASE("another game's") {
+        fixture.replace_in_file("reload-fixture", "another-game");
+        reason = "resume.json is of the game another-game";
+    }
+    SUBCASE("another stateVersion, though the game would replay it in a hot reload") {
+        version = "v3_replay";
+        reason = "its stateVersion is 1, the game's 2";
+    }
+    fixture.run_again(version);
+    fixture.check_fresh();
+    CHECK(log.count("cogs-dev: resume skipped: " + reason) == 1);
+    CHECK(log.count("cogs-dev: resume") == 1);
+}
+
+TEST_CASE("a game that has failed does not replace the saved one") {
+    ResumeFixture fixture;
+    fixture.play_and_save();
+    const std::string saved = fixture.read_file();
+    fixture.write_bundle("this is not Lua (");
+    GameRuntime broken(fixture.assets, fixture.audio, fixture.runtime->options());
+    CHECK_FALSE(broken.load_file(fixture.bundle_path));
+    CHECK_FALSE(cogs::dev::save_resume(broken));
+    CHECK(fixture.read_file() == saved);
 }

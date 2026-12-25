@@ -102,6 +102,8 @@ DEMO_SET_FRAMES = 185  # past the script's last line
 DEMO_REWIND_SCRIPT = REPO_ROOT / "tests" / "fixtures" / "demo_rewind.sim"
 DEMO_REWIND_FRAMES = 330  # past the script's last line
 DEMO_REWIND_TICKS = 60  # two seconds of them
+DEMO_RESUME_SCRIPT = REPO_ROOT / "tests" / "fixtures" / "demo_resume.sim"
+DEMO_RESUME_FRAMES = 225  # past the script's last line
 DEMO_DEBUG_REPLAY = "demo_debug_report"  # the CTest test whose bundle replays a devOnly report
 DEBUG_DISPLAYS_SCRIPT = REPO_ROOT / "tests" / "fixtures" / "debug_displays.sim"
 DEBUG_DISPLAYS_FRAMES = 80  # past the script's last line
@@ -143,7 +145,7 @@ DEMO_BUNDLE_TARGET = "demo_scripts_demo"  # the CMake target of the demo's bundl
 SCRIPTED_SMOKE = REPO_ROOT / "tools" / "tests" / "smoke.py"
 WEB_SMOKE = REPO_ROOT / "tools" / "tests" / "web_smoke.py"
 WEB_SMOKE_SKIPPED = 2  # web_smoke.py's exit code when Edge is not installed
-WEB_SMOKE_TIMEOUT_SECONDS = 960  # more than its three visits may take
+WEB_SMOKE_TIMEOUT_SECONDS = 1260  # more than its four visits may take
 WORKFLOW_LINT = REPO_ROOT / "tools" / "lint_workflows.py"
 PACKAGE_LOCK = REPO_ROOT / "package-lock.json"
 INSTALLED_LOCK = REPO_ROOT / "node_modules" / ".package-lock.json"  # npm's record of the install
@@ -586,6 +588,38 @@ def run_rewind_smoke(preset, environment, build_dir):
         environment, SMOKE_TIMEOUT_SECONDS)
 
 
+def run_resume_smoke(preset, environment, build_dir):
+    """Plays the demo by a script, then runs it twice more on the same storage folder, each saving a
+    report before its first tick: with --resume that must hold the first run's game, on the same
+    screen at the same tick, and without it a new game."""
+    storage = REPO_ROOT / "build" / preset / "smoke" / "storage" / "demo_resume"
+    shutil.rmtree(storage, ignore_errors=True)
+    runs = {
+        "demo play smoke": (["--simulate", str(DEMO_RESUME_SCRIPT)], DEMO_RESUME_FRAMES),
+        "demo resume smoke": (["--resume", "+report"], 20),
+        "demo fresh smoke": (["+report"], 20),
+    }
+    ends = []
+    known = set()
+    for name, (flags, frames) in runs.items():
+        summary = run_scripted_app_smoke(preset, environment, DEMO_APP, build_dir / "apps" / "demo",
+                                         name, flags, frames, storage=storage)
+        saved = set((storage / "reports").glob("*.json")) - known
+        if len(saved) != 1:
+            raise VerifyError(f"{preset} {name}: saved {len(saved)} reports, expected one")
+        known |= saved
+        report = json.loads(saved.pop().read_bytes())["data"]
+        ends.append(({key: report.get(key) for key in ("tick", "stateHash", "app")}, summary))
+    (played, played_run), (resumed, resumed_run), (fresh, fresh_run) = ends
+    if not played["tick"] or resumed != played or \
+            resumed_run["scenes"] != played_run["scenes"] or \
+            resumed_run["ticks"] < played_run["ticks"]:
+        raise VerifyError(f"{preset} demo resume smoke: played to {played}, {played_run}, but "
+                          f"resumed at {resumed}, {resumed_run}")
+    if fresh["tick"] != 0 or fresh["app"] == played["app"] or fresh_run["scenes"] != ["splash"]:
+        raise VerifyError(f"{preset} demo fresh smoke: started at {fresh}, {fresh_run}")
+
+
 def check_rules_reports(label, reports):
     """Each must hold what the failing game's rules threw on: the action, payload and all."""
     for report in reports:
@@ -672,6 +706,7 @@ def run_smoke_checks(preset, environment):
         run_replay_smoke(preset, environment, build_dir / "apps" / "demo")
         run_set_smoke(preset, environment, build_dir)
         run_rewind_smoke(preset, environment, build_dir)
+        run_resume_smoke(preset, environment, build_dir)
     run_errors_smoke(preset, environment, build_dir / "tests" / "errors")
     executable = playground_dir / ("playground.exe" if IS_WINDOWS else "playground")
     command = [str(executable), "--frames", "120", "--exit"]

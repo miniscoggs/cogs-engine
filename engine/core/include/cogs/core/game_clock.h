@@ -45,6 +45,13 @@ class GameClock {
         play_time_ns_ = previous.play_time_ns_;
     }
 
+    // Goes on from saved values, eg in a later run; the pause reasons stay as they are.
+    void continue_at(std::uint64_t tick_count, std::uint64_t play_time_ns, double time_scale) {
+        tick_count_ = tick_count;
+        play_time_ns_ = play_time_ns;
+        set_time_scale(time_scale);
+    }
+
     std::uint64_t tick_count() const { return tick_count_; }     // ticks run so far
     std::uint64_t play_time_ns() const { return play_time_ns_; } // unscaled, unpaused real time
     double tick_seconds() const { return stepper_.tick_seconds(); }

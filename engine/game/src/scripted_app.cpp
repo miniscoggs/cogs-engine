@@ -93,13 +93,17 @@ AppResult ScriptedApp::init() {
     }
     audio_.init(); // a machine with no playback device runs silent
     replay_path_ = command_line.replay_path;
+    resume_ = command_line.resume;
     for (const DebugRegistration register_library : app_config_.debug_libraries) {
         register_library({debug_, runtime_, assets_, audio_, app_config_.bundle_path,
-                          before_frame_, [this] { adopt_setup(); }, after_load_,
-                          app_config_.modules, replay_path_, summary_});
+                          before_load_, before_frame_, [this] { adopt_setup(); }, after_load_,
+                          before_close_, app_config_.modules, replay_path_, resume_, summary_});
     }
     if (!replay_path_.empty()) { // no library took it
         SDL_Log("%s: '--replay': not in this build", name_.c_str());
+    }
+    if (resume_) {
+        SDL_Log("%s: '--resume': not in this build", name_.c_str());
     }
     GameRuntimeOptions runtime_options;
     runtime_options.storage_dir = command_line.storage_dir;
@@ -111,6 +115,9 @@ AppResult ScriptedApp::init() {
     runtime_ = std::make_unique<GameRuntime>(assets_, audio_, runtime_options);
     runtime_->connect_input(input_source());
     update_metrics(); // start() may place things by them
+    for (const std::function<void()> &step : before_load_) {
+        step();
+    }
     if (!runtime_->load_file(app_config_.bundle_path)) {
         SDL_Log("%s: the game did not start", name_.c_str());
         if (runtime_options.pause_on_error && runtime_->last_error()) {
@@ -344,6 +351,9 @@ void ScriptedApp::quit() {
     if (runtime_ != nullptr) {
         runtime_->flush_files(); // first, however the app came to close
     }
+    for (const std::function<void()> &step : before_close_) {
+        step();
+    }
     const char *name = name_.c_str();
     const std::string &capture_path = config().command_line.capture_path;
     if (!capture_path.empty() && render::write_png(renderer_.capture(), capture_path.c_str())) {
@@ -397,8 +407,10 @@ void ScriptedApp::quit() {
         }
     }
     panels += "]";
+    before_load_.clear();
     before_frame_.clear();
     after_load_.clear();
+    before_close_.clear();
     runtime_.reset(); // closes the script before the services it used go
     audio_.shutdown();
     assets_.release_scope(assets::AssetScope::Scene);

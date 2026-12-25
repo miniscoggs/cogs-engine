@@ -79,6 +79,11 @@ TEST_CASE("--replay takes the file to play") {
     CHECK_FALSE(parse({"--replay", "--exit"}).error.empty());
 }
 
+TEST_CASE("--resume is off unless given") {
+    CHECK(parse({"--resume", "--exit"}).resume);
+    CHECK_FALSE(parse({}).resume);
+}
+
 TEST_CASE("--overlay is the startup command that shows the stats") {
     CHECK(parse({"--overlay", "--frames", "5", "--exit"}).startup_commands ==
           std::vector<std::string>{"show perf"});

@@ -11,6 +11,7 @@
 
 #include <cstddef>
 #include <cstdint>
+#include <functional>
 #include <map>
 #include <memory>
 #include <optional>
@@ -52,6 +53,7 @@ struct GameSetup {
     std::string title;
     view::Vec2 design_size{1280.0f, 720.0f};
     std::uint32_t tick_rate = 0; // 0 for a turn-based game, which has no clock
+    std::int64_t state_version = 0; // of the shape of the rules' state
 };
 
 struct RuntimeState; // private to engine/game
@@ -103,6 +105,7 @@ class GameRuntime {
     const GameRuntimeOptions &options() const;
     // Where the game's files are, once startGame has named it; empty when it keeps none.
     std::string storage_folder() const;
+    const std::string &script_hash() const; // storage::checksum of the bundle's text
 
     // Hot reload, as engine/dev drives it: the old runtime saves the game, a new one takes the text
     // through carry_state() before load(), then continue_from() the old one.
@@ -112,6 +115,10 @@ class GameRuntime {
     std::optional<std::string> save_state();
     // Hands text from save_state() to the next load(), for startGame to restore from.
     void carry_state(std::string text);
+    // The same for text that can only be found once the script has named the game: the next load()
+    // calls `source` when startGame asks, with setup() and storage_folder() known. Nothing from it
+    // starts the game afresh. carry_state() goes before it.
+    void carry_state_from(std::function<std::optional<std::string>()> source);
     // Has the script write a report of the game, from which it can be played again, into its storage
     // folder; `error` is the one the report is about, if any. Nothing, having logged why, when there
     // is no such function, it failed or the file was not written. Its own error neither holds nor

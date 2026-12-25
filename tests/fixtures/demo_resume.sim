@@ -1,0 +1,9 @@
+# Plays Cog Catcher by keys for a few seconds, stops it and saves a report, for tools/verify.py to
+# compare with one saved as the next run resumes.
+20 confirm
+40 key Return
+100 right
+120 left
+150 right
+210 command pause
+215 command report

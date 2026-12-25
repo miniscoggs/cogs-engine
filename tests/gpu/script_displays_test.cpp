@@ -42,9 +42,12 @@ struct DisplaysFixture {
     cogs::audio::Audio audio;
     cogs::debug::DebugHost host;
     std::vector<cogs::game::RuntimeModuleFactory> modules;
+    std::vector<std::function<void()>> before_load;
     std::vector<std::function<void()>> before_frame;
     std::vector<std::function<void()>> after_load;
+    std::vector<std::function<void()>> before_close;
     std::string replay_path;
+    bool resume = false;
     std::map<std::string, std::string> summary;
     std::unique_ptr<GameRuntime> runtime;
 
@@ -55,8 +58,9 @@ struct DisplaysFixture {
         assets = std::make_unique<cogs::assets::Assets>(vfs, *loader);
         REQUIRE(host.init(nullptr, renderer));
         cogs::debug::register_script_bridge({host, runtime, *assets, audio, bundle_path,
-                                             before_frame, [this] { adopt(); }, after_load,
-                                             modules, replay_path, summary});
+                                             before_load, before_frame, [this] { adopt(); },
+                                             after_load, before_close, modules, replay_path, resume,
+                                             summary});
         runtime = make_runtime();
         adopt();
     }

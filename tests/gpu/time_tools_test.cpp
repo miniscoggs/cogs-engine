@@ -30,15 +30,19 @@ struct ToolsFixture : cogs::test::ViewFixture {
     cogs::audio::Audio audio;
     cogs::debug::DebugHost host;
     std::unique_ptr<GameRuntime> runtime;
+    std::vector<std::function<void()>> before_load;
     std::vector<std::function<void()>> before_frame;
     std::vector<std::function<void()>> after_load;
+    std::vector<std::function<void()>> before_close;
     std::vector<cogs::game::RuntimeModuleFactory> modules;
     std::string replay_path;
+    bool resume = false;
     std::map<std::string, std::string> summary;
 
     ToolsFixture() {
-        cogs::debug::register_tools({host, runtime, assets, audio, bundle_path, before_frame, [] {},
-                                     after_load, modules, replay_path, summary});
+        cogs::debug::register_tools({host, runtime, assets, audio, bundle_path, before_load,
+                                     before_frame, [] {}, after_load, before_close, modules,
+                                     replay_path, resume, summary});
         CHECK(run("pause") == "there is no game running");
         cogs::game::GameRuntimeOptions options;
         options.modules = modules;

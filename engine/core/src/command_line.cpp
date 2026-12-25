@@ -112,6 +112,8 @@ CommandLine parse_command_line(int argc, const char *const *argv) {
             command_line.startup_commands.emplace_back("show perf");
         } else if (argument == "--no-error-pause") {
             command_line.no_error_pause = true;
+        } else if (argument == "--resume") {
+            command_line.resume = true;
         } else if (argument == "--capture") {
             if (!take_value(argc, argv, index, command_line.capture_path, command_line)) {
                 break;

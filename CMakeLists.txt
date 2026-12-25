@@ -18,7 +18,7 @@ cmake_dependent_option(COGS_DEBUG_DISPLAYS
     COGS_DEBUG_HOST OFF)
 cmake_dependent_option(COGS_DEBUG_WRITE_TOOLS
     "Build the debug tools that change a game (cogs_debug_tools)" OFF COGS_DEBUG_HOST OFF)
-cmake_dependent_option(COGS_DEV_TOOLS "Build the development tools (cogs_dev: hot reload, replay)" OFF
+cmake_dependent_option(COGS_DEV_TOOLS "Build the development tools (cogs_dev: hot reload, replay, resume)" OFF
     COGS_DEBUG_HOST OFF)
 
 list(APPEND CMAKE_MODULE_PATH "${CMAKE_CURRENT_SOURCE_DIR}/cmake")

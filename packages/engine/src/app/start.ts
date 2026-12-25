@@ -419,7 +419,7 @@ function logFailure<Action extends GameAction>(failure: GameFailure<Action>): vo
 }
 
 /**
- * Reads what a hot reload carried over, if this load is one; logs and returns nothing when the
+ * Reads what a hot reload, or an earlier run, carried over, if this load is given any; logs and returns nothing when the
  * text does not parse.
  */
 function readCarried<State, Action>(): AppCarried<State, Action> | undefined {
@@ -517,6 +517,7 @@ function startGame<State, Action extends GameAction, Event, Observation, Player,
         config.designSize.height,
         config.game.tickRate ?? 0,
         version,
+        config.game.stateVersion,
     );
     identifyGame(config.id, version);
     if (config.controls !== undefined) {

@@ -1014,7 +1014,7 @@ int storage_checksum(lua_State *state) {
 
 // ---- app
 
-// app_configure(id, title, design_width, design_height, tick_rate, version): only while the bundle loads;
+// app_configure(id, title, design_width, design_height, tick_rate, version, state_version): only while the bundle loads;
 // tick_rate 0 is a turn-based game, which gets no ticks
 int app_configure(lua_State *state) {
     RuntimeState &impl = runtime(state);
@@ -1023,6 +1023,7 @@ int app_configure(lua_State *state) {
     view::Vec2 design_size = {number_arg(state, 3), number_arg(state, 4)};
     lua_Integer tick_rate = luaL_checkinteger(state, 5);
     const char *game_version = luaL_optstring(state, 6, "0.0.0");
+    const lua_Integer state_version = luaL_optinteger(state, 7, 0);
     if (!impl.loading) {
         return luaL_error(state, "cogs_native.app_configure: only startGame configures the app");
     }
@@ -1036,6 +1037,7 @@ int app_configure(lua_State *state) {
     }
     impl.setup.id = id;
     impl.setup.version = game_version;
+    impl.setup.state_version = state_version;
     impl.setup.title = title;
     impl.setup.design_size = design_size;
     impl.setup.tick_rate = static_cast<std::uint32_t>(tick_rate);
@@ -1088,10 +1090,13 @@ int app_start(lua_State *state) {
     return 0;
 }
 
-// app_carried_state(): the text a reload carried over from the previous script, while startGame
-// runs; nil otherwise
+// app_carried_state(): the text a reload carried over from the previous script, or that
+// carry_state_from()'s source finds, while startGame runs; nil otherwise
 int app_carried_state(lua_State *state) {
     RuntimeState &impl = runtime(state);
+    if (impl.loading && !impl.carried_state && impl.carried_source) {
+        impl.carried_state = std::exchange(impl.carried_source, nullptr)(); // asked only once
+    }
     if (!impl.loading || !impl.carried_state) {
         lua_pushnil(state);
     } else {

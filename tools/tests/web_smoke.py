@@ -5,10 +5,10 @@
 
 Serves build/<preset>/apps/demo/ and the input script on a local port and opens the demo's page
 with launch arguments in its query (see apps/demo/shell.html and
-apps/demo/debug/page_pre.js, which only a debug build has), three times in one browser profile. The
+apps/demo/debug/page_pre.js, which only a debug build has), four times in one browser profile. The
 first visit plays tests/fixtures/demo_flow_keyboard.sim, raises the UI scale and then plays games;
-the second reloads the page and must find that scale and the best score again, from IndexedDB;
-the third plays tests/fixtures/reports/cog_catcher.json, which must end in the state it holds.
+the second carries on from there with --resume; the third reloads the page and must find that scale
+and the best score again, from IndexedDB; the fourth plays tests/fixtures/reports/cog_catcher.json, which must end in the state it holds.
 Each run's output is what the page posts back. The server and the browser are
 always stopped, on failure too. Exit 0 means it passed; exit 2 means no Edge, which
 tools/verify.py --full reports and skips.
@@ -24,6 +24,7 @@ import subprocess
 import sys
 import tempfile
 import threading
+import time
 import urllib.parse
 from pathlib import Path
 
@@ -44,6 +45,8 @@ CONFIRM_FRAMES = [*range(480, FRAMES - 60, 60), FRAMES - 4]  # starts a new game
 SCALE = 1.25
 SAVED_PATTERN = re.compile(r"cog catcher: best score (\d+), ui scale ([\d.]+)")
 SCORE_PATTERN = re.compile(r"cog catcher: game over, score (\d+)")
+RESUMED_PATTERN = re.compile(r"cogs-dev: resumed at tick (\d+)")
+STORE_SECONDS = 1  # for the browser to store what the program wrote as it quit
 TIMEOUT_SECONDS = 300
 SKIPPED = 2
 EDGE_PATHS = [
@@ -101,6 +104,7 @@ def run_edge(edge, url, profile, server):
         if not server.handler.posted.wait(TIMEOUT_SECONDS):
             raise ToolError(f"the demo had not quit after {TIMEOUT_SECONDS} s and Edge was "
                             f"stopped; its output so far:\n{server.handler.result}")
+        time.sleep(STORE_SECONDS)
         return server.handler.result
     finally:
         # taskkill /T takes Edge's child processes with it
@@ -144,10 +148,14 @@ def check_run(summary, frames):
     return failures
 
 
-def check(first, reload, replay):
+def check(first, resumed, reload, replay):
     """Each is (output, summary)."""
-    failures = (check_run(first[1], FRAMES) + check_run(reload[1], RELOAD_FRAMES) +
-                check_run(replay[1], REPLAY_FRAMES))
+    failures = (check_run(first[1], FRAMES) + check_run(resumed[1], RELOAD_FRAMES) +
+                check_run(reload[1], RELOAD_FRAMES) + check_run(replay[1], REPLAY_FRAMES))
+    if RESUMED_PATTERN.findall(resumed[0]) != [str(first[1].get("ticks"))] or \
+            "gameplay" not in resumed[1].get("scenes", []):
+        failures.append(f"resumed at tick {RESUMED_PATTERN.findall(resumed[0])} on scenes "
+                        f"{resumed[1].get('scenes')}, expected {first[1].get('ticks')} and gameplay")
     if replay[1].get("replay") != "match":
         failures.append(f"the replayed report ended with {replay[1].get('replay')}, expected match")
     if first[1].get("scenes") not in (["gameplay"], ["gameplay", "gameover"]):
@@ -156,7 +164,8 @@ def check(first, reload, replay):
         failures.append("ran no ticks")
     if saved_values(first[0]) != (0, 1.0):
         failures.append(f"a new profile started with {saved_values(first[0])}, expected (0, 1.0)")
-    best = max((int(score) for score in SCORE_PATTERN.findall(first[0])), default=0)
+    best = max((int(score) for score in SCORE_PATTERN.findall(first[0] + resumed[0])),
+               default=0)
     if best == 0:
         failures.append("no game scored, so there was no best score to keep")
     if saved_values(reload[0]) != (best, SCALE):
@@ -193,6 +202,8 @@ def smoke(preset):
         base = f"http://localhost:{port}/demo.html"  # one port, as storage is kept per origin
         first = visit(edge, base, profile, server,
                       {"args": f"--frames {FRAMES} --exit --simulate /input.sim", "sim": "web.sim"})
+        resumed = visit(edge, base, profile, server,
+                        {"args": f"--frames {RELOAD_FRAMES} --exit --resume"})
         reload = visit(edge, base, profile, server, {"args": f"--frames {RELOAD_FRAMES} --exit"})
         replay = visit(edge, base, profile, server,
                        {"args": f"--frames {REPLAY_FRAMES} --exit --replay /replay.json",
@@ -203,7 +214,7 @@ def smoke(preset):
             server.server_close()
         shutil.rmtree(root, ignore_errors=True)
         shutil.rmtree(profile, ignore_errors=True)
-    check(first, reload, replay)
+    check(first, resumed, reload, replay)
     print("== web demo: ok", flush=True)
     return 0
 

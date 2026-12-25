@@ -33,7 +33,7 @@ struct ScriptedAppConfig {
 // view tree, tweens, game clock and script), so a game's executable is COGS_SCRIPTED_APP_MAIN with
 // a bundle and an assets folder. It takes the launch flags every Cogs app does (--frames, --exit,
 // --software, --capture, --overlay, --simulate, --size, --display-scale,
-// --safe-area, --storage, --replay, --no-error-pause, +command) and ends with an exit report whose last line is
+// --safe-area, --storage, --replay, --resume, --no-error-pause, +command) and ends with an exit report whose last line is
 // one JSON summary. A script error holds the game under the debug host's error panel where that is
 // built, and is recovered from as GameRuntime does; once it cannot be, a message drawn without the
 // script stays until the player closes the app, which then reports failure.
@@ -72,9 +72,12 @@ class ScriptedApp : public App {
     render::SpriteBatch sprites_{frame_arena()};
     std::unique_ptr<GameRuntime> runtime_; // after the services it uses, so it goes first
     // the debug libraries', which use the above
+    std::vector<std::function<void()>> before_load_;
     std::vector<std::function<void()>> before_frame_;
     std::vector<std::function<void()>> after_load_;
+    std::vector<std::function<void()>> before_close_;
     std::string replay_path_;                    // --replay's file, until one of them takes it
+    bool resume_ = false;                        // --resume, the same
     std::map<std::string, std::string> summary_; // what they add to the exit report
     bool gpu_created_ = false;
     bool event_claimed_ = false; // claims_input()'s answer, for the event() that follows it

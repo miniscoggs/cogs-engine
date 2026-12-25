@@ -509,6 +509,7 @@ bool GameRuntime::load(std::string_view source, std::string_view chunk_name,
     bool loaded = impl_->script.load(source, chunk_name).ok();
     impl_->loading = false;
     impl_->carried_state.reset();
+    impl_->carried_source = nullptr;
     if (loaded && !impl_->setup.started) {
         impl_->script.report_error(
             {"load " + std::string(chunk_name), "the bundle did not call startGame", ""});
@@ -552,6 +553,8 @@ const GameRuntimeOptions &GameRuntime::options() const { return impl_->options; 
 
 std::string GameRuntime::storage_folder() const { return impl_->storage_folder(); }
 
+const std::string &GameRuntime::script_hash() const { return impl_->script_hash; }
+
 std::optional<std::string> GameRuntime::save_state() {
     RuntimeState &impl = *impl_;
     if (impl.save_ref == LUA_NOREF) {
@@ -593,6 +596,10 @@ std::optional<SavedReport> GameRuntime::save_report(std::string_view reason,
 }
 
 void GameRuntime::carry_state(std::string text) { impl_->carried_state = std::move(text); }
+
+void GameRuntime::carry_state_from(std::function<std::optional<std::string>()> source) {
+    impl_->carried_source = std::move(source);
+}
 
 void GameRuntime::continue_from(GameRuntime &previous) {
     RuntimeState &impl = *impl_;

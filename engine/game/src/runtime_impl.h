@@ -10,6 +10,7 @@
 #include <array>
 #include <cstdint>
 #include <deque>
+#include <functional>
 #include <map>
 #include <memory>
 #include <optional>
@@ -176,6 +177,7 @@ struct RuntimeState {
     std::unordered_set<std::string> reported_functions; // lenient handles log once per function
     std::vector<assets::AssetScope> created_scopes;      // released when the runtime goes
     std::optional<std::string> carried_state; // from carry_state(), for app_carried_state()
+    std::function<std::optional<std::string>()> carried_source; // from carry_state_from()
     std::string saved_text;                   // what the save function last returned
 
     ErrorLadder ladder;
