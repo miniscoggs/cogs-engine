@@ -256,6 +256,8 @@ defineDisplay({
 });
 ```
 
+Two displays come with the engine, each added by importing it from the game's debug entry: `@cogs/engine/debug/displays/state` (`show state`, the game's and the app's state as trees) and `@cogs/engine/debug/displays/log` (`show log`, the latest actions, rejections and events, filtered by type).
+
 A control is given its value each frame and returns what it is now: `button` and `smallButton` (whether pressed), `checkbox`, `sliderNumber`, `dragNumber`, `inputNumber` (these three take `whole: true` for whole numbers), `inputText` and `combo`. There are `text`, `textColored`, `textWrapped`, `plotLines` and `tooltip` to show things, `separator`, `sameLine`, `spacing`, `indent`, `pushId`, `beginDisabled` and `beginChild` to lay them out, and `treeNode`, `collapsingHeader` and `beginTable` (with `tableHeaders`, `tableNextRow` and `tableNextColumn`) for structure. What is opened must be closed, innermost first: `unindent`, `popId`, `endDisabled` and `endChild` always, `treePop` and `endTable` only when the opening call returned true. Getting that wrong, or calling any of them outside a display's `draw`, is a script error. A display that throws is logged and counted as a script error, prints one line in the console and is hidden; the game is not held or recovered. After a hot reload a display that was shown still is, drawn by the new script. In tests `fakeDisplays` from `@cogs/engine/testing` stands in for ImGui: `fakeDisplays.draw(name)` returns what a display draws, `press(name, label)` draws it with a button pressed and `set(name, label, value)` with a control changed.
 
 ### Hot reload

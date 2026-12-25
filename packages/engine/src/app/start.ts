@@ -175,6 +175,11 @@ class AppGame<State, Action extends GameAction, Event, Observation, Player> {
         return this.host.state;
     }
 
+    /** The app store's state, if the game has one; read it, never change it. */
+    get appState(): unknown {
+        return this.config.app?.state;
+    }
+
     /** The last action or tick the rules threw on, whole, if any has. */
     get lastFailure(): GameFailure<Action> | undefined {
         return this.latestFailure;

@@ -115,6 +115,11 @@ SHOTS = [
 ]
 DEBUG_SHOTS = [
     Shot("debug_tools_app", "5 command show widgets", "debug-widgets"),
+    # a few moves and long enough for cogs to be caught or missed, so both have something to show
+    Shot("demo", DEMO_PLAY + "\n60 key Left\n80 key Right\n100 key Right\n280 command show state",
+         "debug-state", 300),
+    Shot("demo", DEMO_PLAY + "\n60 key Left\n80 key Right\n100 key Right\n280 command show log",
+         "debug-log", 300),
 ]
 DEBUG_SIZES = ["desktop"]
 

@@ -1,4 +1,7 @@
 // Cog Catcher's entry in a build with the debug host: its debug code, then the game, which must come
 // last so that what the debug code registers is there before the game starts.
 
+import "@cogs/engine/debug/displays/log";
+import "@cogs/engine/debug/displays/state";
+
 import "../main";
