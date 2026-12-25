@@ -410,10 +410,13 @@ def run_debug_displays_smoke(preset, environment, app_dir):
 
 
 def run_debug_windows_smoke(preset, environment, app_dir):
-    """Opens the view tree and assets displays over the demo, whose last frame must have both."""
+    """Opens every display over the demo, those written in TypeScript too, whose last frame must
+    have them all."""
+    displays = ["perf", "view", "assets", "log", "state"]  # as registered, the demo's own last
+    flags = [flag for display in displays for flag in ("+show", display)]
     summary = run_scripted_app_smoke(preset, environment, DEMO_APP, app_dir, "debug windows smoke",
-                                     ["+show", "view", "+show", "assets"])
-    if summary.get("panels_drawn") != ["view", "assets"]:
+                                     flags)
+    if summary.get("panels_drawn") != displays:
         raise VerifyError(f"{preset} debug windows smoke: the last frame drew the windows "
                           f"{summary.get('panels_drawn')}")
 

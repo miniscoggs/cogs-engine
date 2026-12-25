@@ -63,6 +63,11 @@ class CommandRegistry {
     const Command *find(std::string_view name) const;
     std::vector<const Command *> commands() const; // by name
 
+    // Called by each library that may change the game, so that commands others define can be held
+    // to their tier.
+    void allow_dev_tier() { dev_tier_allowed_ = true; }
+    bool dev_tier_allowed() const { return dev_tier_allowed_; }
+
     // Runs one line. One that does not parse prints what is wrong and the usage, runs nothing and
     // returns false; a blank one does nothing.
     bool run(std::string_view line);
@@ -80,6 +85,7 @@ class CommandRegistry {
     // held by pointer, as a command may add another
     std::vector<std::unique_ptr<const Command>> commands_;
     std::deque<std::string> scrollback_;
+    bool dev_tier_allowed_ = false;
 };
 
 std::string usage(const Command &command); // eg `help [command]`

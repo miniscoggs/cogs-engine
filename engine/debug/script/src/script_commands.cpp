@@ -4,6 +4,7 @@
 #include "cogs/input/binding_names.h"
 #include "script_definitions.h"
 
+#include <SDL3/SDL_log.h>
 #include <lauxlib.h>
 #include <lua.h>
 
@@ -141,6 +142,8 @@ class ScriptModule final : public game::RuntimeModule {
                                                 : definition_error(command);
     }
 
+    bool dev_tier_allowed() const { return shared_->commands.dev_tier_allowed(); }
+
     void define(Command command) { definitions_.define(std::move(command)); }
 
     void run(const std::string &command, const Values &values) {
@@ -238,6 +241,12 @@ int debug_define_command(lua_State *state) {
     if (const std::string refusal = module.refusal(command); !refusal.empty()) {
         return luaL_error(state, "cannot define the command '%s': %s", command.name.c_str(),
                           refusal.c_str());
+    }
+    if (command.tier == Tier::Dev && !module.dev_tier_allowed()) {
+        SDL_Log("cogs-debug: left out the command '%s': a dev command needs the tools or dev "
+                "library",
+                command.name.c_str());
+        return 0;
     }
     module.define(std::move(command));
     return 0;

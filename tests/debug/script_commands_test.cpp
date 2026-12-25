@@ -33,7 +33,11 @@ struct CommandsFixture : cogs::test::ViewFixture {
     std::unique_ptr<GameRuntime> runtime;
     ScriptCommands commands{registry, runtime};
 
-    CommandsFixture() {
+    // `dev_tier` stands for a library that may change the game being linked
+    explicit CommandsFixture(bool dev_tier = true) {
+        if (dev_tier) {
+            registry.allow_dev_tier();
+        }
         runtime = make_runtime();
         REQUIRE(runtime->load_file(bundle_path));
         CHECK(registry.find("echo") == nullptr); // not before its runtime is the running one
@@ -97,6 +101,14 @@ TEST_CASE("script commands: a choice is completed and checked from the game's st
     CHECK(fixture.run("pick bolt") == Lines{"picked bolt"});
     CHECK(fixture.complete("pick b") == Lines{"bracket"});
     CHECK(fixture.run("pick bolt").back() == "usage: pick <part>");
+    CHECK(fixture.runtime->error_count() == 0);
+}
+
+TEST_CASE("script commands: a dev command is left out of a build that may only show the game") {
+    CommandsFixture fixture(false);
+    CHECK(fixture.registry.find("pick") == nullptr);
+    CHECK(fixture.run("pick bolt") == Lines{"there is no command 'pick'; try list"});
+    CHECK(fixture.run("echo still here") == Lines{"still here"});
     CHECK(fixture.runtime->error_count() == 0);
 }
 

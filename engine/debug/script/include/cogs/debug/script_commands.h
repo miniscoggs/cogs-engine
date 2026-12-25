@@ -11,7 +11,8 @@ namespace cogs::debug {
 // Puts the commands a script defines (packages/engine/src/debug/commands.ts) in a CommandRegistry
 // while the runtime that defined them is the one running. Running one, checking a choice and
 // completing one each make a protected call into the script; one that throws is logged and counted
-// as every script error is and prints a line, and the game carries on.
+// as every script error is and prints a line, and the game carries on. A Dev command is left out,
+// with a line in the log, unless the registry allows them.
 class ScriptCommands {
   public:
     // Both must outlive this and every module made. `runtime` is the app's own pointer, which a hot
