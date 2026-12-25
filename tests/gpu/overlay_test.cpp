@@ -3,6 +3,7 @@
 #include "cogs/core/arena.h"
 #include "cogs/core/memory.h"
 #include "cogs/debug/debug_host.h"
+#include "cogs/debug/perf.h"
 #include "cogs/input/input.h"
 #include "cogs/render/sprite_batch.h"
 
@@ -14,6 +15,8 @@
 #include <algorithm>
 #include <cstdint>
 #include <cstring>
+#include <map>
+#include <optional>
 #include <string>
 #include <vector>
 
@@ -37,6 +40,7 @@ struct OverlayScene {
         cogs::test::init_software_renderer(renderer, clear_color, frame_width, frame_height);
         REQUIRE(batch.create(renderer));
         camera.viewport = {static_cast<float>(frame_width), static_cast<float>(frame_height)};
+        cogs::debug::register_perf(host);
         REQUIRE(host.init(nullptr, renderer));
     }
 
@@ -144,14 +148,14 @@ int place_probe() {
 TEST_CASE("the overlay changes the frame inside its panel and nothing outside it") {
     OverlayScene scene;
     const cogs::render::Image without = scene.draw();
-    CHECK(scene.host.panel_rect().width == 0.0f);
+    CHECK(scene.host.window_rect("perf").width == 0.0f);
 
-    scene.host.set_visible(true);
+    scene.host.show_window("perf");
     cogs::render::Image with;
     for (int frame = 0; frame < settle_frames; ++frame) {
         with = scene.draw();
     }
-    const cogs::debug::PanelRect panel = scene.host.panel_rect();
+    const cogs::debug::PanelRect panel = scene.host.window_rect("perf");
     CAPTURE(panel.x);
     CAPTURE(panel.y);
     CAPTURE(panel.width);
@@ -181,10 +185,10 @@ TEST_CASE("the overlay changes the frame inside its panel and nothing outside it
     // the panel's translucent background darkens every pixel under it
     CHECK(inside_changed * 10 >= inside_pixels * 9);
 
-    scene.host.set_visible(false);
+    scene.host.show_window("perf", false);
     const cogs::render::Image hidden_again = scene.draw();
     CHECK(hidden_again.pixels == without.pixels);
-    CHECK(scene.host.panel_rect().width == 0.0f);
+    CHECK(scene.host.window_rect("perf").width == 0.0f);
     cogs::test::check_no_device_errors(scene.renderer);
 }
 
@@ -192,10 +196,10 @@ TEST_CASE("the error panel shows with the overlay hidden, until it is hidden") {
     OverlayScene scene;
     const cogs::render::Image without = scene.draw();
     scene.host.show_error({"scene play update", "it broke", "stack traceback:\n\tplay.ts:3"});
-    CHECK_FALSE(scene.host.visible());
+    CHECK_FALSE(scene.host.window_visible("perf"));
     const cogs::render::Image with = scene.draw();
     CHECK(scene.host.error_panel_rect().width > 100.0f);
-    CHECK(scene.host.panel_rect().width == 0.0f);
+    CHECK(scene.host.window_rect("perf").width == 0.0f);
     CHECK(with.pixels != without.pixels);
     CHECK_FALSE(scene.host.take_resume());
 
@@ -209,7 +213,7 @@ TEST_CASE("ImGui's memory counts as ui and is returned at shutdown") {
     const std::uint64_t baseline = cogs::memory::stats()[cogs::MemCategory::ui].current_bytes;
     {
         OverlayScene scene;
-        scene.host.set_visible(true);
+        scene.host.show_window("perf");
         scene.draw();
         CHECK(cogs::memory::stats()[cogs::MemCategory::ui].current_bytes > baseline);
         scene.host.shutdown();
@@ -220,14 +224,15 @@ TEST_CASE("ImGui's memory counts as ui and is returned at shutdown") {
 
 TEST_CASE("F1 toggles the overlay; a held key's repeats do not") {
     cogs::debug::DebugHost host;
-    CHECK_FALSE(host.visible());
+    cogs::debug::register_perf(host);
+    CHECK_FALSE(host.window_visible("perf"));
     CHECK(host.process_event(key_down(SDLK_F1, false)));
-    CHECK(host.visible());
+    CHECK(host.window_visible("perf"));
     CHECK(host.process_event(key_down(SDLK_F1, true)) == false);
-    CHECK(host.visible());
+    CHECK(host.window_visible("perf"));
     CHECK_FALSE(host.process_event(key_down(SDLK_F2, false)));
     CHECK(host.process_event(key_down(SDLK_F1, false)));
-    CHECK_FALSE(host.visible());
+    CHECK_FALSE(host.window_visible("perf"));
 }
 
 TEST_CASE("the overlay needs a ready renderer") {
@@ -235,7 +240,7 @@ TEST_CASE("the overlay needs a ready renderer") {
     cogs::debug::DebugHost host;
     CHECK_FALSE(host.init(nullptr, renderer));
     CHECK_FALSE(host.initialised());
-    host.set_visible(true);
+    host.show_window("error");
     CHECK_FALSE(host.begin_frame(cogs::StepResult{}));
 }
 
@@ -252,9 +257,9 @@ TEST_CASE("a registered window is listed, and draws and reports its rectangle wh
     CHECK_FALSE(scene.host.register_window({"probe", "Another", {}, {}, {}}));
     const std::vector<cogs::debug::WindowInfo> windows = scene.host.windows();
     REQUIRE(windows.size() == 4);
-    CHECK(windows[0].name == "perf");
-    CHECK(windows[1].name == "error");
-    CHECK(windows[2].name == "console");
+    CHECK(windows[0].name == "error");
+    CHECK(windows[1].name == "console");
+    CHECK(windows[2].name == "perf");
     CHECK(windows[3].name == "probe");
     CHECK(windows[3].title == "Probe");
     CHECK(windows[3].tier == cogs::debug::Tier::Dev);
@@ -278,6 +283,74 @@ TEST_CASE("a registered window is listed, and draws and reports its rectangle wh
     CHECK(scene.host.show_window("probe", false));
     CHECK(scene.host.window_rect("probe").width == 0.0f);
     CHECK(scene.draw().pixels == without.pixels);
+    cogs::test::check_no_device_errors(scene.renderer);
+}
+
+TEST_CASE("a stat that is on is drawn along the bottom and takes no presses") {
+    OverlayScene scene;
+    const cogs::render::Image without = scene.draw();
+    int asked = 0;
+    const auto read_probe = [&asked] {
+        ++asked;
+        return std::string("probe 12345");
+    };
+    CHECK(scene.host.register_stat({"probe", read_probe}));
+    CHECK_FALSE(scene.host.register_stat({"probe", {}}));
+    CHECK(scene.host.stats() ==
+          std::vector<std::string>{"fps", "frame", "draws", "memory", "ticks", "probe"});
+    CHECK_FALSE(scene.host.show_stat("nothing"));
+    CHECK(scene.draw().pixels == without.pixels);
+    CHECK(asked == 0);
+
+    const auto output = [&scene](const std::string &line) {
+        scene.host.run_command(line);
+        return scene.host.commands().scrollback().back();
+    };
+    CHECK(output("stat probe") == "probe on");
+    CHECK(output("stat probe on") == "probe on");
+    CHECK(scene.host.stat_visible("probe"));
+    cogs::render::Image with;
+    for (int frame = 0; frame < settle_frames; ++frame) {
+        with = scene.draw();
+    }
+    CHECK(asked == settle_frames);
+    CHECK_FALSE(same_pixel(without, with, 14, frame_height - 14));
+    CHECK(same_pixel(without, with, 14, frame_height / 2));
+    CHECK_FALSE(scene.host.claims_input(button_event(true, 14, frame_height - 14)));
+
+    CHECK(output("stat probe") == "probe off");
+    CHECK(output("stat nothing") == "usage: stat <name> [on|off]");
+    CHECK(scene.draw().pixels == without.pixels);
+    for (const std::string &name : scene.host.stats()) {
+        scene.host.show_stat(name);
+    }
+    scene.draw(); // every one of the performance display's reads without a game
+    cogs::test::check_no_device_errors(scene.renderer);
+}
+
+TEST_CASE("with a game the performance display reads its clock and calls") {
+    OverlayScene scene;
+    cogs::GameClock clock(30, 8);
+    const std::map<std::string, std::uint32_t> calls = {{"node", 5}, {"tween", 2}};
+    cogs::debug::DebugHost host;
+    cogs::debug::register_perf(host, [&]() -> std::optional<cogs::debug::GameFigures> {
+        return cogs::debug::GameFigures{clock, true, 2048, calls};
+    });
+    CHECK(host.stats().back() == "calls");
+    scene.host.shutdown(); // one host at a time
+    REQUIRE(host.init(nullptr, scene.renderer));
+    host.show_window("perf");
+    host.show_stat("ticks");
+    host.show_stat("calls");
+    clock.pause(cogs::PauseReason::Menu);
+    clock.set_time_scale(0.5);
+    for (int frame = 0; frame < settle_frames; ++frame) {
+        cogs::test::draw_frame(scene.renderer, [&host](cogs::render::RenderPass &pass) {
+            host.begin_frame(cogs::StepResult{});
+            host.end_frame(pass);
+        });
+    }
+    CHECK(host.window_rect("perf").height > 100.0f);
     cogs::test::check_no_device_errors(scene.renderer);
 }
 
@@ -411,9 +484,9 @@ TEST_CASE("the grave key opens the console across the top, which runs what is ty
     press(ImGuiKey_Enter);
     CHECK(scrollback.back() == scrollback[1]);
 
-    scene.host.set_visible(true); // the stats keep clear of it
+    scene.host.show_window("perf"); // the stats keep clear of it
     draw_frames();
-    CHECK(scene.host.panel_rect().y >= rect.height);
+    CHECK(scene.host.window_rect("perf").y >= rect.height);
     CHECK(send(scancode_event(SDL_SCANCODE_GRAVE, true)));
     CHECK_FALSE(scene.host.window_visible("console"));
     CHECK_FALSE(send(scancode_event(SDL_SCANCODE_B, true))); // the game's again at once
@@ -462,6 +535,7 @@ TEST_CASE("a bound key runs its line while the console is closed, and the game n
 TEST_CASE("the host's commands show and hide windows and describe the rest") {
     using Lines = std::vector<std::string>;
     cogs::debug::DebugHost host; // needs no renderer until it draws
+    cogs::debug::register_perf(host);
     cogs::debug::CommandRegistry &commands = host.commands();
     const auto output = [&commands](const std::string &line) {
         commands.clear_scrollback();

@@ -16,7 +16,6 @@
 #include <webgpu/webgpu.h>
 
 #include <algorithm>
-#include <array>
 #include <bitset>
 #include <cstddef>
 #include <cstring>
@@ -27,19 +26,14 @@ namespace cogs::debug {
 
 namespace {
 
-constexpr std::size_t frame_history_length = 240; // four seconds at 60 frames per second
 constexpr float panel_margin = 10.0f;
 constexpr float error_panel_width = 720.0f; // narrower in a window too small for it
 constexpr float error_panel_height = 360.0f;
 constexpr float window_width = 420.0f; // where a window that does not place itself first opens
 constexpr float window_height = 300.0f;
 constexpr float window_cascade = 30.0f;
-constexpr float graph_width = 260.0f;
-constexpr float graph_height = 70.0f;
-constexpr double graph_floor_ms = 33.4; // the graph's y axis shows at least two 60 Hz frames
+constexpr float stat_gap = 16.0f;
 constexpr double fallback_delta_seconds = 1.0 / 60.0;
-constexpr double bytes_per_kib = 1024.0;
-constexpr double ns_per_ms = 1'000'000.0;
 
 // ImGui's free gets no size, which Allocator::deallocate needs, so each block starts with it;
 // the header keeps the malloc-like alignment ImGui expects
@@ -95,6 +89,11 @@ bool is_host_key(const SDL_KeyboardEvent &key) {
     return key_position(key) == SDL_SCANCODE_F1 || key.scancode == SDL_SCANCODE_GRAVE;
 }
 
+struct RegisteredStat {
+    DebugStat stat;
+    bool visible = false;
+};
+
 struct RegisteredWindow {
     DebugWindow window;
     std::string label; // the title, with the name as its ImGui id
@@ -109,15 +108,12 @@ struct DebugHost::Impl {
     SDL_Window *window = nullptr;
     bool initialised = false;
     bool in_frame = false;
-    StepResult step;
-    std::uint64_t total_dropped_ns = 0;
-    std::array<float, frame_history_length> frame_ms_history{}; // a ring, oldest at history_next
-    std::size_t history_next = 0;
-    std::size_t history_count = 0;
     std::optional<ErrorReport> error;
     bool resume_pressed = false;
     // held by pointer, as a window's draw may register another
     std::vector<std::unique_ptr<RegisteredWindow>> windows;
+    std::vector<RegisteredStat> stats;
+    std::vector<std::function<void(const StepResult &)>> frame_listeners;
     // mouse buttons (bit n-1 for button n) whose press began on a window or on the game, and
     // fingers and keys whose press the host took: each keeps its owner until released
     std::uint32_t claimed_buttons = 0;
@@ -137,10 +133,23 @@ struct DebugHost::Impl {
         return nullptr;
     }
 
-    // whether ImGui has windows up, and so runs frames and takes input
+    RegisteredStat *find_stat(std::string_view name) {
+        const auto found = std::find_if(stats.begin(), stats.end(), [name](const auto &entry) {
+            return entry.stat.name == name;
+        });
+        return found != stats.end() ? &*found : nullptr;
+    }
+
+    bool any_stat_visible() const {
+        return std::any_of(stats.begin(), stats.end(),
+                           [](const RegisteredStat &entry) { return entry.visible; });
+    }
+
+    // whether ImGui has anything up, and so runs frames and takes input
     bool active() const {
-        return initialised && std::any_of(windows.begin(), windows.end(),
-                                          [](const auto &entry) { return entry->visible; });
+        const auto visible = [](const auto &entry) { return entry->visible; };
+        return initialised &&
+               (any_stat_visible() || std::any_of(windows.begin(), windows.end(), visible));
     }
 
     bool show(std::string_view name, bool visible) {
@@ -158,6 +167,18 @@ struct DebugHost::Impl {
                 release_keyboard(name == console_window);
             }
         }
+        return true;
+    }
+
+    bool show_stat(std::string_view name, bool visible) {
+        RegisteredStat *entry = find_stat(name);
+        if (entry == nullptr) {
+            return false;
+        }
+        if (visible && initialised && !active()) {
+            forget_input();
+        }
+        entry->visible = visible;
         return true;
     }
 
@@ -277,35 +298,39 @@ struct DebugHost::Impl {
         }
     }
 
-    void record(const StepResult &frame_step) {
-        step = frame_step;
-        total_dropped_ns += frame_step.dropped_ns;
-        frame_ms_history[history_next] = static_cast<float>(frame_step.frame_ns / ns_per_ms);
-        history_next = (history_next + 1) % frame_history_length;
-        history_count = std::min(history_count + 1, frame_history_length);
-    }
-
     // where the panels start, below an open console
     float panel_top() const {
         return panel_margin + (console_open() ? ConsoleWindow::height() : 0.0f);
     }
 
-    int prepare_stats() const {
-        const float right = ImGui::GetIO().DisplaySize.x - panel_margin;
-        ImGui::SetNextWindowPos(ImVec2(right, panel_top()), ImGuiCond_Always, ImVec2(1.0f, 0.0f));
+    // The readouts that are on, along the bottom, where presses go through them to the game.
+    void draw_stats() const {
+        if (!any_stat_visible()) {
+            return;
+        }
+        const ImVec2 display = ImGui::GetIO().DisplaySize;
+        ImGui::SetNextWindowPos(ImVec2(panel_margin, display.y - panel_margin), ImGuiCond_Always,
+                                ImVec2(0.0f, 1.0f));
         ImGui::SetNextWindowBgAlpha(0.85f);
-        return ImGuiWindowFlags_NoDecoration | ImGuiWindowFlags_AlwaysAutoResize |
-               ImGuiWindowFlags_NoFocusOnAppearing | ImGuiWindowFlags_NoNav |
-               ImGuiWindowFlags_NoMove;
-    }
-
-    void draw_stats() {
-        ImGui::TextUnformatted("Cogs debug (F1)");
-        ImGui::TextUnformatted(renderer->adapter_name().c_str());
-        ImGui::Separator();
-        draw_timing();
-        ImGui::Separator();
-        draw_memory();
+        ImGui::Begin("##stats", nullptr,
+                     ImGuiWindowFlags_NoDecoration | ImGuiWindowFlags_AlwaysAutoResize |
+                         ImGuiWindowFlags_NoSavedSettings | ImGuiWindowFlags_NoFocusOnAppearing |
+                         ImGuiWindowFlags_NoNav | ImGuiWindowFlags_NoInputs);
+        bool first = true;
+        for (const RegisteredStat &entry : stats) {
+            if (!entry.visible) {
+                continue;
+            }
+            const std::string text = entry.stat.text();
+            const float end =
+                ImGui::GetItemRectMax().x + stat_gap + ImGui::CalcTextSize(text.c_str()).x;
+            if (!first && end < display.x - 2.0f * panel_margin) {
+                ImGui::SameLine(0.0f, stat_gap);
+            }
+            ImGui::TextUnformatted(text.c_str());
+            first = false;
+        }
+        ImGui::End();
     }
 
     int prepare_error() const {
@@ -343,57 +368,10 @@ struct DebugHost::Impl {
         }
     }
 
-    void draw_timing() {
-        const double frame_ms = step.frame_ns / ns_per_ms;
-        ImGui::Text("frame %.2f ms (%.0f fps)", frame_ms, frame_ms > 0.0 ? 1000.0 / frame_ms : 0.0);
-        if (ImPlot::BeginPlot("##frame times", ImVec2(graph_width, graph_height),
-                              ImPlotFlags_CanvasOnly | ImPlotFlags_NoInputs)) {
-            const float slowest =
-                *std::max_element(frame_ms_history.begin(), frame_ms_history.end());
-            ImPlot::SetupAxes(nullptr, nullptr, ImPlotAxisFlags_NoDecorations, 0);
-            ImPlot::SetupAxesLimits(0, frame_history_length, 0,
-                                    std::max(graph_floor_ms, static_cast<double>(slowest)),
-                                    ImPlotCond_Always);
-            ImPlotSpec spec;
-            spec.Offset = history_count < frame_history_length ? 0 : static_cast<int>(history_next);
-            ImPlot::PlotLine("ms", frame_ms_history.data(), static_cast<int>(history_count), 1.0,
-                             0.0, spec);
-            ImPlot::EndPlot();
-        }
-        ImGui::Text("ticks this frame %u, dropped %.2f ms (%.1f ms in all)", step.ticks,
-                    step.dropped_ns / ns_per_ms, total_dropped_ns / ns_per_ms);
-        const render::FrameStats &stats = renderer->frame_stats(); // the scene's, not ImGui's
-        ImGui::Text("last frame %u draw calls, %u sprites", stats.draw_calls, stats.sprites);
-    }
-
-    static void draw_memory() {
-        const ImGuiTableFlags flags = ImGuiTableFlags_SizingFixedFit | ImGuiTableFlags_RowBg;
-        if (!ImGui::BeginTable("memory", 3, flags)) {
-            return;
-        }
-        ImGui::TableSetupColumn("memory");
-        ImGui::TableSetupColumn("now KiB");
-        ImGui::TableSetupColumn("peak KiB");
-        ImGui::TableHeadersRow();
-        const MemoryStats stats = memory::stats();
-        for (std::size_t index = 0; index < mem_category_count; ++index) {
-            const CategoryStats &category = stats.categories[index];
-            ImGui::TableNextRow();
-            ImGui::TableNextColumn();
-            ImGui::TextUnformatted(mem_category_name(static_cast<MemCategory>(index)));
-            ImGui::TableNextColumn();
-            ImGui::Text("%.1f", category.current_bytes / bytes_per_kib);
-            ImGui::TableNextColumn();
-            ImGui::Text("%.1f", category.peak_bytes / bytes_per_kib);
-        }
-        ImGui::EndTable();
-    }
 };
 
 DebugHost::DebugHost() : impl_(std::make_unique<Impl>()) {
     Impl *impl = impl_.get();
-    register_window({std::string(stats_window), "Performance", Tier::Display,
-                     [impl] { impl->draw_stats(); }, [impl] { return impl->prepare_stats(); }});
     register_window({std::string(error_window), "Error", Tier::Display,
                      [impl] { impl->draw_error(); }, [impl] { return impl->prepare_error(); }});
     register_window({std::string(console_window), "Console", Tier::Display,
@@ -460,8 +438,10 @@ void DebugHost::shutdown() {
     }
     ImPlot::DestroyContext();
     ImGui::DestroyContext();
-    Impl cleared; // a re-init keeps the windows, which are shown, the error and the console
+    Impl cleared; // a re-init keeps what is registered and shown, the error and the console
     cleared.windows = std::move(impl.windows);
+    cleared.stats = std::move(impl.stats);
+    cleared.frame_listeners = std::move(impl.frame_listeners);
     cleared.error = std::move(impl.error);
     cleared.console = std::move(impl.console);
     cleared.console_view = std::move(impl.console_view);
@@ -508,6 +488,41 @@ std::vector<WindowInfo> DebugHost::windows() const {
     }
     return infos;
 }
+
+float DebugHost::panel_top() const { return impl_->panel_top(); }
+
+bool DebugHost::register_stat(DebugStat stat) {
+    if (impl_->find_stat(stat.name) != nullptr) {
+        SDL_Log("cogs-debug: there is already a stat named '%s'", stat.name.c_str());
+        return false;
+    }
+    impl_->stats.push_back({std::move(stat)});
+    return true;
+}
+
+bool DebugHost::show_stat(std::string_view name, bool visible) {
+    return impl_->show_stat(name, visible);
+}
+
+bool DebugHost::stat_visible(std::string_view name) const {
+    const RegisteredStat *entry = impl_->find_stat(name);
+    return entry != nullptr && entry->visible;
+}
+
+std::vector<std::string> DebugHost::stats() const {
+    std::vector<std::string> names;
+    names.reserve(impl_->stats.size());
+    for (const RegisteredStat &entry : impl_->stats) {
+        names.push_back(entry.stat.name);
+    }
+    return names;
+}
+
+void DebugHost::on_frame(std::function<void(const StepResult &)> listener) {
+    impl_->frame_listeners.push_back(std::move(listener));
+}
+
+const render::Renderer *DebugHost::renderer() const { return impl_->renderer; }
 
 bool DebugHost::run_command(std::string_view line) {
     commands_.run(line);
@@ -573,10 +588,6 @@ bool DebugHost::process_event(const SDL_Event &event) {
     return false;
 }
 
-void DebugHost::set_visible(bool visible) { impl_->show(stats_window, visible); }
-
-bool DebugHost::visible() const { return window_visible(stats_window); }
-
 void DebugHost::show_error(ErrorReport report) {
     impl_->error = std::move(report);
     impl_->resume_pressed = false;
@@ -592,7 +603,9 @@ bool DebugHost::take_resume() { return std::exchange(impl_->resume_pressed, fals
 
 bool DebugHost::begin_frame(const StepResult &step) {
     Impl &impl = *impl_;
-    impl.record(step);
+    for (const auto &listener : impl.frame_listeners) {
+        listener(step);
+    }
     if (!impl.active()) {
         return false;
     }
@@ -620,6 +633,7 @@ void DebugHost::end_frame(render::RenderPass &pass) {
         return;
     }
     impl.in_frame = false;
+    impl.draw_stats();
     for (std::size_t index = 0; index < impl.windows.size(); ++index) { // a draw may add to them
         RegisteredWindow &entry = *impl.windows[index];
         if (entry.visible) {

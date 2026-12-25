@@ -9,6 +9,8 @@
 
 #include <array>
 #include <cstdint>
+#include <deque>
+#include <map>
 #include <memory>
 #include <optional>
 #include <string>
@@ -107,6 +109,14 @@ inline constexpr std::array<const char *, 10> metric_names = {
 // The values metric_names name: the screen and safe insets are in dp.
 std::array<double, metric_names.size()> metric_values(const view::ViewTree &tree);
 
+#if COGS_DEBUG_HOST
+// What a counted native's closure points to: the function, and its group's count.
+struct CountedNative {
+    int (*function)(lua_State *) = nullptr;
+    std::uint32_t *calls = nullptr;
+};
+#endif
+
 struct RuntimeState {
     RuntimeState(assets::Assets &assets_in, audio::Audio &audio_in, const GameRuntimeOptions &options_in)
         : assets(assets_in), audio(audio_in), options(options_in),
@@ -173,6 +183,11 @@ struct RuntimeState {
     bool held_by_error = false; // this and held_by_tools are what holds the clock's Debug reason
     bool held_by_tools = false;
     bool failed = false;
+
+#if COGS_DEBUG_HOST
+    std::map<std::string, std::uint32_t> native_calls; // by group, zeroed as each frame begins
+    std::deque<CountedNative> counted_natives;         // closures hold pointers into it
+#endif
 };
 
 // Sets the clock's Debug reason by its two holders; call it when either changes.

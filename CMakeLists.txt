@@ -11,12 +11,14 @@ set(CMAKE_EXPORT_COMPILE_COMMANDS ON)
 option(COGS_BUILD_TESTS "Build the Cogs test executables" ON)
 option(COGS_BUILD_PLAYGROUND "Build the playground app" ON)
 option(COGS_BUILD_DEMO "Build the Cog Catcher demo game" ON)
-option(COGS_DEBUG_HOST "Build the debug overlay module (cogs_debug)" ON)
-option(COGS_DEV_TOOLS "Build the development tools module (cogs_dev: hot reload)" OFF)
-if(EMSCRIPTEN AND COGS_DEV_TOOLS)
-    message(STATUS "COGS_DEV_TOOLS is desktop only; turning it off for web")
-    set(COGS_DEV_TOOLS OFF CACHE BOOL "Build the development tools module (cogs_dev: hot reload)" FORCE)
-endif()
+option(COGS_DEBUG_HOST "Build the debug host (cogs_debug) and script bridge (cogs_debug_script)" ON)
+include(CMakeDependentOption) # the rest are off without the host
+cmake_dependent_option(COGS_DEBUG_DISPLAYS "Build the read-only displays (cogs_debug_perf)" ON
+    COGS_DEBUG_HOST OFF)
+cmake_dependent_option(COGS_DEBUG_WRITE_TOOLS
+    "Build the debug tools that change a game (cogs_debug_tools)" OFF COGS_DEBUG_HOST OFF)
+cmake_dependent_option(COGS_DEV_TOOLS "Build the development tools (cogs_dev: hot reload)" OFF
+    COGS_DEBUG_HOST OFF)
 
 list(APPEND CMAKE_MODULE_PATH "${CMAKE_CURRENT_SOURCE_DIR}/cmake")
 
@@ -28,6 +30,7 @@ include(cogs_dawn)
 include(cogs_sdl)
 include(cogs_shaders)
 include(cogs_preload)
+include(cogs_debug)
 include(cogs_scripts)
 include(cogs_lua)
 include(cogs_clay)

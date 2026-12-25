@@ -227,16 +227,18 @@ function(cogs_add_declared_natives target typings module)
 endfunction()
 
 # cogs_add_scripted_app(<target> PROJECT <tsconfig> ASSETS <dir> SOURCES <main.cpp>...
-# [SHELL <shell.html>] [MODULES <module>...]) adds a game executable: the sources (usually one file
+# [SHELL <shell.html>] [MODULES <module>...] [DEBUG <library>...|none]) adds a game executable: the sources (usually one file
 # with COGS_SCRIPTED_APP_MAIN), linked with ScriptedApp, and the project's bundle as
 # ${CMAKE_BINARY_DIR}/scripts/<target>/<target>.lua. It defines COGS_APP_BUNDLE and
 # COGS_APP_ASSETS_DIR for the sources: the build and source trees natively, the preloaded
 # /scripts/<target> and /assets on web, where the executable is an .html (from SHELL when given).
 # Natively it also writes ${CMAKE_BINARY_DIR}/dev/<target>.json, which tools/dev.py reads to find
 # the project, the bundle and the executable. MODULES names the optional engine parts to link, of
-# which there is one: ui, the layout of nodes with a layout style.
+# which there is one: ui, the layout of nodes with a layout style. DEBUG names the debug libraries
+# to link beside the debug host (see cogs_link_debug), all of them by default and with none no other;
+# those the build leaves out, as a release build does every one, are passed over.
 function(cogs_add_scripted_app target)
-    cmake_parse_arguments(PARSE_ARGV 1 arg "" "PROJECT;ASSETS;SHELL" "SOURCES;MODULES")
+    cmake_parse_arguments(PARSE_ARGV 1 arg "" "PROJECT;ASSETS;SHELL" "SOURCES;MODULES;DEBUG")
     if(NOT arg_PROJECT OR NOT arg_ASSETS OR NOT arg_SOURCES)
         message(FATAL_ERROR "cogs_add_scripted_app(${target}) needs PROJECT, ASSETS and SOURCES")
     endif()
@@ -252,6 +254,12 @@ function(cogs_add_scripted_app target)
         string(TOUPPER "${module}" module_name)
         target_compile_definitions(${target} PRIVATE COGS_APP_MODULE_${module_name})
     endforeach()
+    if(NOT arg_DEBUG)
+        set(arg_DEBUG ${COGS_DEBUG_LIBRARIES})
+    elseif(arg_DEBUG STREQUAL "none")
+        set(arg_DEBUG "")
+    endif()
+    cogs_link_debug(${target} ${arg_DEBUG})
     cogs_target_warnings(${target})
     cogs_copy_runtime_dlls(${target})
     cogs_add_scripts(${target} PROJECT "${arg_PROJECT}" OUTPUT_NAME ${target})

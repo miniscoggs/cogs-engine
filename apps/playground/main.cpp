@@ -8,6 +8,9 @@
 #include "cogs/core/memory.h"
 #include "cogs/core/version.h"
 #include "cogs/debug/debug_host.h"
+#ifdef COGS_APP_DEBUG_PERF
+#include "cogs/debug/perf.h"
+#endif
 #include "cogs/render/render.h"
 #include "cogs/render/renderer.h"
 #include "cogs/render/sprite_batch.h"
@@ -23,6 +26,8 @@
 #include <string_view>
 
 namespace {
+
+constexpr std::string_view overlay_window = "perf"; // what --overlay shows
 
 cogs::AppConfig playground_config() {
     cogs::AppConfig config;
@@ -79,6 +84,9 @@ class PlaygroundApp : public cogs::App {
     PlaygroundApp() : App(playground_config()) {}
 
     cogs::AppResult init() override {
+#ifdef COGS_APP_DEBUG_PERF
+        cogs::debug::register_perf(debug_);
+#endif
         std::printf("Cogs playground %s (%s)\n", cogs::version(), cogs::render::backend_name());
         const cogs::CommandLine &command_line = config().command_line;
         summary_.scene = command_line.scene.empty() ? std::string(playground::default_scene_name)
@@ -148,7 +156,7 @@ class PlaygroundApp : public cogs::App {
             scene_->encode(renderer_.pass());
             debug_.begin_frame(last_step());
             debug_.end_frame(renderer_.pass()); // last, over the scene
-            if (debug_.panel_rect().width > 0.0f) {
+            if (debug_.window_rect(overlay_window).width > 0.0f) {
                 ++overlay_frames_;
             }
             renderer_.end_frame();
@@ -168,7 +176,7 @@ class PlaygroundApp : public cogs::App {
                     summary_.last_frame.draw_calls, summary_.last_frame.sprites);
         // tools/verify.py expects "overlay drawn" with a panel on its --overlay run;
         // screenshot tooling crops to the panel
-        const cogs::debug::PanelRect panel = debug_.panel_rect();
+        const cogs::debug::PanelRect panel = debug_.window_rect(overlay_window);
         std::printf("playground: overlay drawn %" PRIu64 " frames, panel %.0fx%.0f at %.0f,%.0f\n",
                     overlay_frames_, static_cast<double>(panel.width),
                     static_cast<double>(panel.height), static_cast<double>(panel.x),

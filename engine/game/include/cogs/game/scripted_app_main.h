@@ -3,7 +3,7 @@
 // Include in exactly one source file of a game's executable, then write
 // COGS_SCRIPTED_APP_MAIN("path/to/game.lua", "path/to/assets") there. cogs_add_scripted_app (in
 // cmake/cogs_scripts.cmake) defines COGS_APP_BUNDLE and COGS_APP_ASSETS_DIR for it, and
-// COGS_APP_MODULE_<NAME> for each of its MODULES.
+// COGS_APP_MODULE_<NAME> for each of its MODULES and COGS_APP_DEBUG_<NAME> for each debug library.
 
 #include "cogs/core/app_main.h"
 #include "cogs/game/scripted_app.h"
@@ -11,7 +11,20 @@
 #ifdef COGS_APP_MODULE_UI
 #include "cogs/ui/ui_module.h"
 #endif
+#ifdef COGS_APP_DEBUG_PERF
+#include "cogs/debug/perf.h"
+#endif
+#ifdef COGS_APP_DEBUG_SCRIPT
+#include "cogs/debug/script_bridge.h"
+#endif
+#ifdef COGS_APP_DEBUG_TOOLS
+#include "cogs/debug/tools.h"
+#endif
+#ifdef COGS_APP_DEBUG_DEV
+#include "cogs/dev/dev_tools.h"
+#endif
 
+#include <optional>
 #include <vector>
 
 namespace cogs::game {
@@ -25,6 +38,38 @@ inline std::vector<RuntimeModuleFactory> linked_modules() {
     return modules;
 }
 
+#ifdef COGS_APP_DEBUG_PERF
+// The display knows clocks and counts, not runtimes, so that an app without a script can have it.
+inline void register_perf(const DebugTarget &target) {
+    debug::register_perf(target.host, [target]() -> std::optional<debug::GameFigures> {
+        if (target.runtime == nullptr) {
+            return std::nullopt;
+        }
+        GameRuntime &runtime = *target.runtime;
+        return debug::GameFigures{runtime.clock(), runtime.setup().tick_rate > 0,
+                                  runtime.script().memory_bytes(), runtime.native_calls()};
+    });
+}
+#endif
+
+// The debug libraries the executable was linked with.
+inline std::vector<DebugRegistration> linked_debug_libraries() {
+    std::vector<DebugRegistration> libraries;
+#ifdef COGS_APP_DEBUG_PERF
+    libraries.push_back(&register_perf);
+#endif
+#ifdef COGS_APP_DEBUG_SCRIPT
+    libraries.push_back(&debug::register_script_bridge);
+#endif
+#ifdef COGS_APP_DEBUG_TOOLS
+    libraries.push_back(&debug::register_tools);
+#endif
+#ifdef COGS_APP_DEBUG_DEV
+    libraries.push_back(&dev::register_dev_tools);
+#endif
+    return libraries;
+}
+
 } // namespace cogs::game
 
 #define COGS_SCRIPTED_APP_MAIN(bundle_path, assets_dir)                                            \
@@ -32,7 +77,8 @@ inline std::vector<RuntimeModuleFactory> linked_modules() {
     class CogsScriptedMain final : public cogs::game::ScriptedApp {                                \
       public:                                                                                      \
         CogsScriptedMain()                                                                         \
-            : ScriptedApp({bundle_path, assets_dir, cogs::game::linked_modules()}) {}              \
+            : ScriptedApp({bundle_path, assets_dir, cogs::game::linked_modules(),                  \
+                           cogs::game::linked_debug_libraries()}) {}                               \
     };                                                                                             \
     }                                                                                              \
     COGS_APP_MAIN(CogsScriptedMain)

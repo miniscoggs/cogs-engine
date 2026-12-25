@@ -18,7 +18,7 @@ namespace cogs::debug {
 // the keys bound to lines. Every change is written at once.
 class ConsoleState {
   public:
-    ConsoleState(); // with F1 bound to the frame stats
+    ConsoleState(); // with F1 bound to the performance display
 
     // Reads what the folder holds, in place of what is here, and keeps later changes there. A
     // damaged file is set aside. An empty name keeps everything in memory.

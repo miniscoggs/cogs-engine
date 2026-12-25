@@ -72,6 +72,21 @@ void add_visibility(DebugHost &host, std::string name, std::string help,
                          }});
 }
 
+void add_stat(DebugHost &host) {
+    host.commands().add({"stat",
+                         "turns a small readout on or off, or with neither the other way",
+                         Tier::Display,
+                         {{"name", ArgumentType::Choice, false, [&host] { return host.stats(); }},
+                          {"on|off", ArgumentType::Bool, true}},
+                         [&host](const Values &values, const CommandOutput &print) {
+                             const auto &name = std::get<std::string>(values[0]);
+                             const bool visible = values.size() > 1 ? std::get<bool>(values[1])
+                                                                    : !host.stat_visible(name);
+                             host.show_stat(name, visible);
+                             print(name + (visible ? " on" : " off"));
+                         }});
+}
+
 std::string key_name(SDL_Scancode key) {
     return input::binding_text({input::InputSource::Key, static_cast<std::uint32_t>(key)});
 }
@@ -123,6 +138,7 @@ void add_host_commands(DebugHost &host) {
     add_visibility(host, "show", "shows a display", true);
     add_visibility(host, "hide", "hides a display", false);
     add_visibility(host, "toggle", "shows or hides a display", std::nullopt);
+    add_stat(host);
     add_binds(host);
     commands.add({"clear", "empties the console", Tier::Display, {},
                   [&commands](const Values &, const CommandOutput &) {

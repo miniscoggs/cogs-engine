@@ -1,0 +1,37 @@
+#pragma once
+
+#include <functional>
+#include <memory>
+#include <string>
+#include <vector>
+
+namespace cogs::assets {
+class Assets;
+}
+namespace cogs::audio {
+class Audio;
+}
+namespace cogs::debug {
+class DebugHost;
+}
+
+namespace cogs::game {
+
+class GameRuntime;
+
+// The parts of a ScriptedApp that the debug libraries linked into it work on. All outlive them, so
+// a copy may be kept.
+struct DebugTarget {
+    debug::DebugHost &host;
+    std::unique_ptr<GameRuntime> &runtime; // null until the game loads; a hot reload replaces it
+    assets::Assets &assets;
+    audio::Audio &audio;
+    const std::string &bundle_path;
+    std::vector<std::function<void()>> &before_frame; // run each frame until the game has failed
+    std::function<void()> adopt_runtime;              // to be called once `runtime` is another
+};
+
+// Each library's one entry point, called before the game loads.
+using DebugRegistration = void (*)(const DebugTarget &target);
+
+} // namespace cogs::game

@@ -5,7 +5,7 @@
     python tools/verify.py --quick         host native debug preset only
     python tools/verify.py --full          also the release presets, the shader rebuild check,
                                            the generated assets check, that no ImGui is in a
-                                           release playground or scripted app and no hot reload in a release
+                                           release playground or scripted app and no dev tools in a release
                                            scripted app nor Clay in one without the ui
                                            module, the scripted f1_smoke scene and
                                            demo runs, the demo played in headless Edge
@@ -57,13 +57,14 @@ OVERLAY_PATTERN = re.compile(r"playground: overlay drawn (\d+) frames, panel (\d
 LOG_HEADER_PATTERN = re.compile(r"^\d{4}-\d\d-\d\d \d\d:\d\d:\d\d\.\d+ \S+\[\d+:\d+\] ")
 # any Dear ImGui code leaves this in a binary (eg "imgui_impl_sdl3"); release builds must have none
 IMGUI_MARKER = b"imgui"
-# every cogs_dev log line starts with this, so a binary holding hot reload code holds it
-DEV_TOOLS_MARKER = b"cogs-dev: hot reload"
+# every cogs_dev log line starts with this, so a binary holding any of its code holds it
+DEV_TOOLS_MARKER = b"cogs-dev: "
 # an error message of the layout solver's, in any binary with the ui module
 CLAY_MARKER = b"Clay attempted to allocate memory in its arena"
 SHADER_REBUILD_CHECK = REPO_ROOT / "tools" / "tests" / "check_shader_rebuild.py"
 GENERATED_ASSETS_CHECK = REPO_ROOT / "tools" / "assets" / "gen_test_assets.py"
 SCRIPTED_APP = "scripted_fixture_app"  # tests/scripted_app, a game executable from a bundle
+HOST_ONLY_APP = "host_only_app"  # the same with no debug library but the host
 DEMO_APP = "demo"  # apps/demo, Cog Catcher
 GALLERY_APP = "ui_gallery"  # tests/ui_gallery, every widget on one screen
 GALLERY_SCRIPT = REPO_ROOT / "tests" / "fixtures" / "ui_gallery.sim"
@@ -336,6 +337,20 @@ def run_debug_commands_smoke(preset, environment, app_dir):
                            log_prefix=prefix, expected_log=[prefix + line for line in expected])
 
 
+def run_debug_libraries_smoke(preset, environment, app_dir):
+    """Turns two stats on in the scripted fixture, which must log each debug library it has; one
+    built with DEBUG none must log only the host."""
+    prefixes = ("cogs-debug: ", "cogs-dev: tools")
+    libraries = ["cogs-debug: perf", "cogs-debug: script", "cogs-debug: tools", "cogs-dev: tools"]
+    run_scripted_app_smoke(preset, environment, SCRIPTED_APP, app_dir, "debug stats smoke",
+                           ["+stat", "fps", "+stat", "calls"], log_prefix=prefixes,
+                           expected_log=[*libraries, "cogs-debug: > fps on",
+                                         "cogs-debug: > calls on", "cogs-debug: host"])
+    run_scripted_app_smoke(preset, environment, HOST_ONLY_APP, app_dir, "debug host only smoke",
+                           log_prefix=("cogs-debug: ", "cogs-dev: "),
+                           expected_log=["cogs-debug: host"])
+
+
 def run_console_smoke(preset, environment, app_dir):
     """Types into the debug console of the scripted fixture, which logs the actions that reach it:
     none may while the console is open. A second run must have the first's history and binds."""
@@ -414,6 +429,7 @@ def run_smoke_checks(preset, environment):
     run_debug_input_smoke(preset, environment, build_dir / "tests" / "scripted_app")
     run_debug_commands_smoke(preset, environment, build_dir / "tests" / "scripted_app")
     if preset.endswith("-debug"):
+        run_debug_libraries_smoke(preset, environment, build_dir / "tests" / "scripted_app")
         run_console_smoke(preset, environment, build_dir / "tests" / "scripted_app")
     run_errors_smoke(preset, environment, build_dir / "tests" / "errors")
     executable = playground_dir / ("playground.exe" if IS_WINDOWS else "playground")
@@ -489,17 +505,16 @@ def scripted_app_binary(preset):
 
 
 def check_no_dev_tools_in_release(presets):
-    """A release scripted app (COGS_DEV_TOOLS=OFF) must carry no hot reload code; its native debug
-    twin, which must, proves the search finds it. Web builds never have it."""
+    """A release scripted app (COGS_DEV_TOOLS=OFF) must carry no development tools; its debug twin,
+    which must, proves the search finds them."""
     for preset in [name for name in presets if name.endswith("-release")]:
         debug_preset = preset.removesuffix("-release") + "-debug"
         debug_binary = scripted_app_binary(debug_preset)
-        if not is_web(preset) and debug_binary.is_file() and \
-                DEV_TOOLS_MARKER not in debug_binary.read_bytes():
-            raise VerifyError(f"release dev tools check: {debug_binary} has no hot reload to find")
+        if debug_binary.is_file() and DEV_TOOLS_MARKER not in debug_binary.read_bytes():
+            raise VerifyError(f"release dev tools check: {debug_binary} has none to find")
         if DEV_TOOLS_MARKER in scripted_app_binary(preset).read_bytes():
-            raise VerifyError(f"release dev tools check: {preset}'s scripted app contains hot reload")
-        print(f"\n== {preset} release dev tools check: no hot reload in the scripted app", flush=True)
+            raise VerifyError(f"release dev tools check: {preset}'s scripted app contains them")
+        print(f"\n== {preset} release dev tools check: none in the scripted app", flush=True)
 
 
 def check_no_clay_without_ui_module(presets):

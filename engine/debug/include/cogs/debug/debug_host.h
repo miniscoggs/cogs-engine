@@ -43,6 +43,12 @@ struct DebugWindow {
     std::function<int()> prepare;
 };
 
+// A readout small enough to stay up during play, turned on by the `stat` command.
+struct DebugStat {
+    std::string name;                  // unique, one word
+    std::function<std::string()> text; // what it reads now, one short line; asked each frame
+};
+
 struct WindowInfo {
     std::string name;
     std::string title;
@@ -50,7 +56,6 @@ struct WindowInfo {
     bool visible = false;
 };
 
-inline constexpr std::string_view stats_window = "perf"; // F1 toggles it until bound anew
 inline constexpr std::string_view error_window = "error";
 inline constexpr std::string_view console_window = "console"; // the grave key toggles it
 
@@ -58,11 +63,12 @@ inline constexpr std::string_view console_window = "console"; // the grave key t
 
 inline constexpr bool debug_host_built = true;
 
-// Dear ImGui over the engine's renderer, drawing the registered windows that are shown; its own are
-// the frame stats, the error panel and the console, opened by the grave key. Per frame, inside Renderer::begin_frame() / end_frame():
-// begin_frame(app.last_step()), any ImGui calls of
-// the app's own while it returns true, then end_frame(renderer.pass()) last, so the windows
-// draw over the scene. One host at a time; its ImGui memory counts as MemCategory::ui.
+// Dear ImGui over the engine's renderer, drawing the registered windows and stats that are shown;
+// its own are the error panel and the console, opened by the grave key. Other debug libraries add
+// theirs, each through its one registration function. Per frame, inside Renderer::begin_frame() /
+// end_frame(): begin_frame(app.last_step()), any ImGui calls of the app's own while it returns
+// true, then end_frame(renderer.pass()) last, so the windows draw over the scene. One host at a
+// time; its ImGui memory counts as MemCategory::ui.
 class DebugHost {
   public:
     DebugHost();
@@ -82,6 +88,17 @@ class DebugHost {
     bool window_visible(std::string_view name) const;
     PanelRect window_rect(std::string_view name) const;
     std::vector<WindowInfo> windows() const; // in the order registered
+    float panel_top() const; // where a window that places itself may begin, below an open console
+
+    // The same for a stat, which starts turned off.
+    bool register_stat(DebugStat stat);
+    bool show_stat(std::string_view name, bool visible = true);
+    bool stat_visible(std::string_view name) const;
+    std::vector<std::string> stats() const; // names, in the order registered
+
+    // Calls `listener` in every begin_frame() with its step, whatever is shown.
+    void on_frame(std::function<void(const StepResult &)> listener);
+    const render::Renderer *renderer() const; // null until init()
 
     CommandRegistry &commands() { return commands_; }
     // For App::command(): runs the line; false only in a build without the host.
@@ -99,8 +116,6 @@ class DebugHost {
     // Every SDL event; true when it opened or closed the console or ran a bound key's line, and the
     // app should then ignore it.
     bool process_event(const SDL_Event &event);
-    void set_visible(bool visible); // the stats window
-    bool visible() const;
 
     // Opens the error panel, or replaces what it shows, whatever else is shown; it
     // stays until its Resume button is pressed or hide_error().
@@ -108,12 +123,11 @@ class DebugHost {
     void hide_error();
     bool take_resume(); // whether Resume was pressed since the last call
 
-    // Records the frame's timing for the stats; true when an ImGui frame is open, that is when
-    // initialised with any window shown.
+    // Tells the on_frame() listeners; true when an ImGui frame is open, that is when initialised
+    // with any window or stat shown.
     bool begin_frame(const StepResult &step);
     void end_frame(render::RenderPass &pass);
 
-    PanelRect panel_rect() const { return window_rect(stats_window); }
     PanelRect error_panel_rect() const { return window_rect(error_window); }
 
   private:
@@ -141,14 +155,11 @@ class DebugHost {
     void use_storage(std::string_view) {}
     bool claims_input(const SDL_Event &) { return false; }
     bool process_event(const SDL_Event &) { return false; }
-    void set_visible(bool) {}
-    bool visible() const { return false; }
     void show_error(ErrorReport) {}
     void hide_error() {}
     bool take_resume() { return false; }
     bool begin_frame(const StepResult &) { return false; }
     void end_frame(render::RenderPass &) {}
-    PanelRect panel_rect() const { return {}; }
     PanelRect error_panel_rect() const { return {}; }
 };
 

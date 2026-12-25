@@ -6,19 +6,17 @@
 #include "cogs/audio/audio.h"
 #include "cogs/core/app.h"
 #include "cogs/debug/debug_host.h"
+#include "cogs/game/debug_library.h"
 #include "cogs/game/game_runtime.h"
 #include "cogs/render/renderer.h"
 #include "cogs/render/sprite_batch.h"
 
 #include <cstdint>
+#include <functional>
 #include <memory>
 #include <string>
 #include <string_view>
 #include <vector>
-
-namespace cogs::dev {
-class HotReload; // in debug desktop builds only (COGS_DEV_TOOLS)
-}
 
 namespace cogs::game {
 
@@ -26,6 +24,7 @@ struct ScriptedAppConfig {
     std::string bundle_path; // the game's Lua bundle; its .map beside it names TypeScript lines
     std::string assets_dir;  // mounted as the game's assets
     std::vector<RuntimeModuleFactory> modules; // the optional parts its runtime has
+    std::vector<DebugRegistration> debug_libraries; // none in a release build
 };
 
 // An App that runs a TypeScript game: it owns the renderer, assets, audio and a GameRuntime (the
@@ -35,7 +34,7 @@ struct ScriptedAppConfig {
 // --safe-area, --storage, --no-error-pause, +command) and ends with an exit report whose last line is
 // one JSON summary. A script error holds the game under the debug host's error panel where that is
 // built, and is recovered from as GameRuntime does; once it cannot be, a message drawn without the
-// script stays until the player closes the app, which then reports failure. Built with COGS_DEV_TOOLS, it reloads the game when its bundle changes.
+// script stays until the player closes the app, which then reports failure.
 class ScriptedApp : public App {
   public:
     explicit ScriptedApp(ScriptedAppConfig config);
@@ -68,7 +67,7 @@ class ScriptedApp : public App {
     audio::Audio audio_;
     render::SpriteBatch sprites_{frame_arena()};
     std::unique_ptr<GameRuntime> runtime_; // after the services it uses, so it goes first
-    std::unique_ptr<dev::HotReload> hot_reload_; // null unless built with COGS_DEV_TOOLS
+    std::vector<std::function<void()>> before_frame_; // the debug libraries', which use the above
     bool gpu_created_ = false;
     bool event_claimed_ = false; // claims_input()'s answer, for the event() that follows it
     std::uint64_t frames_ = 0;

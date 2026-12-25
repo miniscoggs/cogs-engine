@@ -70,7 +70,7 @@ else()
 endif()
 
 # hot reload (debug desktop builds only): versions of one fixture game, swapped in by the test
-if(COGS_DEV_TOOLS)
+if(COGS_DEV_TOOLS AND NOT EMSCRIPTEN)
     target_sources(cogs_tests PRIVATE dev/hot_reload_test.cpp)
     target_link_libraries(cogs_tests PRIVATE cogs_dev)
     cogs_add_scripts(cogs_tests PROJECT fixtures/reload/tsconfig.json OUTPUT_NAME reload_v1)

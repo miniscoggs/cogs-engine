@@ -7,6 +7,7 @@ cogs_target_warnings(playground_scenes)
 
 add_executable(playground main.cpp)
 target_link_libraries(playground PRIVATE playground_scenes cogs_debug)
+cogs_link_debug(playground perf)
 cogs_target_warnings(playground)
 cogs_copy_runtime_dlls(playground)
 cogs_preload_directory(playground "${PROJECT_SOURCE_DIR}/assets" /assets)

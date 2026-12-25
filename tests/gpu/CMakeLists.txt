@@ -18,9 +18,9 @@ if(WIN32)
         target_sources(cogs_gpu_tests PRIVATE smoke_scene_test.cpp)
         target_link_libraries(cogs_gpu_tests PRIVATE playground_scenes)
     endif()
-    if(COGS_DEBUG_HOST) # Release builds have only the no-op DebugHost
+    if(COGS_DEBUG_DISPLAYS) # the host's tests, which show the performance display
         target_sources(cogs_gpu_tests PRIVATE overlay_test.cpp)
-        target_link_libraries(cogs_gpu_tests PRIVATE cogs_debug cogs_imgui)
+        target_link_libraries(cogs_gpu_tests PRIVATE cogs_debug_perf cogs_imgui)
     endif()
     cogs_target_warnings(cogs_gpu_tests)
     cogs_copy_runtime_dlls(cogs_gpu_tests)

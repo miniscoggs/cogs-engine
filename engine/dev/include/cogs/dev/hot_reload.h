@@ -1,6 +1,6 @@
 #pragma once
 
-// Development tools only: built when COGS_DEV_TOOLS is on (debug desktop presets), never in a
+// Development tools only: built when COGS_DEV_TOOLS is on, on desktop, never in a
 // release or web build.
 
 #include "cogs/assets/assets.h"

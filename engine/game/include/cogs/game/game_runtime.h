@@ -11,6 +11,7 @@
 
 #include <cstddef>
 #include <cstdint>
+#include <map>
 #include <memory>
 #include <optional>
 #include <string>
@@ -164,6 +165,12 @@ class GameRuntime {
     // declare, and those they declare that are not registered. A debug build logs both when the runtime starts.
     std::vector<std::string> undeclared_natives();
     std::vector<std::string> missing_natives();
+
+#if COGS_DEBUG_HOST
+    // How many natives the script has called since the last frame() began, by group: the name up
+    // to its first underscore, eg `node`. Not counted: log and guard, which are the ScriptHost's.
+    const std::map<std::string, std::uint32_t> &native_calls() const;
+#endif
 
   private:
     std::unique_ptr<RuntimeState> impl_;

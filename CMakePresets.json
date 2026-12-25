@@ -14,6 +14,8 @@
             "cacheVariables": {
                 "CMAKE_BUILD_TYPE": "Debug",
                 "COGS_DEBUG_HOST": "ON",
+                "COGS_DEBUG_DISPLAYS": "ON",
+                "COGS_DEBUG_WRITE_TOOLS": "ON",
                 "COGS_DEV_TOOLS": "ON"
             }
         },
@@ -23,6 +25,8 @@
             "cacheVariables": {
                 "CMAKE_BUILD_TYPE": "Release",
                 "COGS_DEBUG_HOST": "OFF",
+                "COGS_DEBUG_DISPLAYS": "OFF",
+                "COGS_DEBUG_WRITE_TOOLS": "OFF",
                 "COGS_DEV_TOOLS": "OFF"
             }
         },
@@ -53,11 +57,7 @@
         { "name": "windows-msvc-release", "inherits": ["windows-msvc", "release"] },
         { "name": "macos-debug", "inherits": ["macos", "debug"] },
         { "name": "macos-release", "inherits": ["macos", "release"] },
-        {
-            "name": "web-debug",
-            "inherits": ["web", "debug"],
-            "cacheVariables": { "COGS_DEV_TOOLS": "OFF" }
-        },
+        { "name": "web-debug", "inherits": ["web", "debug"] },
         { "name": "web-release", "inherits": ["web", "release"] }
     ],
     "buildPresets": [

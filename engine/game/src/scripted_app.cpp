@@ -6,19 +6,10 @@
 #include "cogs/render/message_screen.h"
 #include "cogs/render/render.h"
 
-#ifdef COGS_DEV_TOOLS
-#include "cogs/dev/hot_reload.h"
-#else
-namespace cogs::dev {
-class HotReload {}; // never made: hot reload is compiled out
-} // namespace cogs::dev
-#endif
-
 #include <SDL3/SDL_events.h>
 #include <SDL3/SDL_log.h>
 #include <SDL3/SDL_mouse.h>
 #include <SDL3/SDL_rect.h>
-#include <SDL3/SDL_timer.h>
 #include <SDL3/SDL_video.h>
 
 #ifdef SDL_PLATFORM_EMSCRIPTEN
@@ -101,6 +92,10 @@ AppResult ScriptedApp::init() {
         return AppResult::Failure;
     }
     audio_.init(); // a machine with no playback device runs silent
+    for (const DebugRegistration register_library : app_config_.debug_libraries) {
+        register_library({debug_, runtime_, assets_, audio_, app_config_.bundle_path,
+                          before_frame_, [this] { adopt_setup(); }});
+    }
     GameRuntimeOptions runtime_options;
     runtime_options.storage_dir = command_line.storage_dir;
     runtime_options.use_player_folder = true;
@@ -123,9 +118,6 @@ AppResult ScriptedApp::init() {
     if (debug::debug_host_built) {
         debug_.use_storage(runtime_->storage_folder());
     }
-#ifdef COGS_DEV_TOOLS
-    hot_reload_ = std::make_unique<dev::HotReload>(assets_, audio_, app_config_.bundle_path);
-#endif
     return AppResult::Continue;
 }
 
@@ -255,17 +247,11 @@ void ScriptedApp::frame(std::uint64_t real_delta_ns) {
     if (debug_.take_resume()) {
         runtime_->resume_from_error();
     }
-#ifdef COGS_DEV_TOOLS
     if (!runtime_->failed()) {
-        const dev::ReloadResult reload = hot_reload_->update(runtime_, SDL_GetTicksNS());
-        if (reload == dev::ReloadResult::Reloaded) {
-            debug_.hide_error(); // the new version may have fixed it
-            adopt_setup();
-        } else if (reload == dev::ReloadResult::Failed) {
-            show_error(hot_reload_->failure());
+        for (const std::function<void()> &step : before_frame_) {
+            step();
         }
     }
-#endif
     assets_.pump();
     audio_.pump();
     update_metrics(); // read every frame, so no size, scale or safe-area event is missed
@@ -379,7 +365,7 @@ void ScriptedApp::quit() {
                 " frames (%" PRIu64 " drawn, %" PRIu64 " paused) in %.3f s\n",
                 name, script_errors, nodes, ticks, frames_, frames_drawn_, paused_frames_,
                 static_cast<double>(clock().elapsed_ns()) / nanoseconds_per_second);
-    hot_reload_.reset();
+    before_frame_.clear();
     runtime_.reset(); // closes the script before the services it used go
     audio_.shutdown();
     assets_.release_scope(assets::AssetScope::Scene);

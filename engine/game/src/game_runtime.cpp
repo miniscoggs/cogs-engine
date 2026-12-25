@@ -665,6 +665,11 @@ void GameRuntime::flush_files() {
 
 FrameReport GameRuntime::frame(std::uint64_t real_delta_ns) {
     RuntimeState &impl = *impl_;
+#if COGS_DEBUG_HOST
+    for (auto &[group, calls] : impl.native_calls) {
+        calls = 0;
+    }
+#endif
     if (impl.failed) {
         impl.events.clear();
         return {};
@@ -768,5 +773,11 @@ std::vector<std::string> GameRuntime::missing_natives() {
     }
     return names;
 }
+
+#if COGS_DEBUG_HOST
+const std::map<std::string, std::uint32_t> &GameRuntime::native_calls() const {
+    return impl_->native_calls;
+}
+#endif
 
 } // namespace cogs::game

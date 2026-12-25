@@ -665,6 +665,25 @@ TEST_CASE("assets load into a script's scope and unload with it") {
     CHECK(fixture.runtime.node_count() == before + 1);
 }
 
+#if COGS_DEBUG_HOST
+TEST_CASE("calls to natives are counted by group, from the start of each frame") {
+    Fixture fixture;
+    fixture.runtime.frame(tick_ns);
+    const auto calls = [&fixture](const std::string &group) {
+        return fixture.runtime.native_calls().at(group);
+    };
+    const std::uint32_t before = calls("node");
+    fixture.call("makeTree"); // ten nodes, each created and placed
+    CHECK(calls("node") >= before + 10);
+    const std::uint32_t assets = calls("asset");
+    fixture.call("loadAndRelease");
+    CHECK(calls("asset") > assets);
+    fixture.runtime.resume_from_error(); // does nothing, so counts nothing
+    fixture.runtime.frame(tick_ns);
+    CHECK(calls("asset") == 0);
+}
+#endif
+
 TEST_CASE("the script reports its scene stack for the exit summary") {
     Fixture fixture;
     CHECK(fixture.runtime.scene_stack().empty());
