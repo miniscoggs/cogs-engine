@@ -76,6 +76,7 @@ WINDOW_DISPLAY_SCALE = 1.6
 WINDOW_SAFE_POINTS = (8, 16, 24, 32)  # left, top, right, bottom
 DEBUG_INPUT_SCRIPT = REPO_ROOT / "tests" / "fixtures" / "debug_input.sim"
 DEBUG_INPUT_FRAMES = 80  # past the script's last line
+DEBUG_COMMANDS_SCRIPT = REPO_ROOT / "tests" / "fixtures" / "debug_commands.sim"
 ERRORS_APP = "errors"  # tests/errors, a game that throws on request
 ERRORS_SCRIPTS = REPO_ROOT / "tests" / "fixtures" / "errors"
 ERRORS_LOG = "faulty: "  # what starts the lines it logs
@@ -312,6 +313,23 @@ def run_debug_input_smoke(preset, environment, app_dir):
                            DEBUG_INPUT_FRAMES, "fixture: ", expected)
 
 
+def run_debug_commands_smoke(preset, environment, app_dir):
+    """Runs console commands at launch and from an input script: a debug build logs what each
+    prints, a release build only that it has none."""
+    if preset.endswith("-debug"):
+        prefix = "cogs-debug: > "
+        expected = ["perf shown", "list shows every command, help <command> says how to use one",
+                    "perf hidden", "show: 'nothing' is not one of its choices for <display>",
+                    "usage: show <display>"]
+    else:
+        prefix = "cogs: '"
+        expected = [f"{line}': not in this build"
+                    for line in ("show perf", "help", "hide perf", "show nothing")]
+    run_scripted_app_smoke(preset, environment, SCRIPTED_APP, app_dir, "debug commands smoke",
+                           ["+show", "perf", "--simulate", str(DEBUG_COMMANDS_SCRIPT)],
+                           log_prefix=prefix, expected_log=[prefix + line for line in expected])
+
+
 def run_errors_smoke(preset, environment, app_dir):
     """Runs the game that throws on request: what it throws must reach the expected rungs of the
     engine's error ladder and leave its state alone, and hold a debug build under its panel."""
@@ -371,6 +389,7 @@ def run_smoke_checks(preset, environment):
         return
     run_window_flags_smoke(preset, environment, SCRIPTED_APP, build_dir / "tests" / "scripted_app")
     run_debug_input_smoke(preset, environment, build_dir / "tests" / "scripted_app")
+    run_debug_commands_smoke(preset, environment, build_dir / "tests" / "scripted_app")
     run_errors_smoke(preset, environment, build_dir / "tests" / "errors")
     executable = playground_dir / ("playground.exe" if IS_WINDOWS else "playground")
     command = [str(executable), "--frames", "120", "--exit"]

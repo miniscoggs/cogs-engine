@@ -37,6 +37,7 @@ constexpr Command commands[] = {
     {"padup", Kind::PadButton, Phase::Up},
     {"axis", Kind::PadAxis},
     {"padremove", Kind::PadRemove},
+    {"command", Kind::Command},
 };
 
 constexpr SDL_MouseID scripted_mouse_id =
@@ -144,6 +145,18 @@ bool parse_pad_axis(std::span<const std::string_view> arguments, InputScriptLine
     return false;
 }
 
+bool parse_command(std::span<const std::string_view> arguments, InputScriptLine &line,
+                   std::string &error) {
+    if (arguments.empty()) {
+        error = "'command' needs a command line after it";
+        return false;
+    }
+    // as typed, spaces included: the words are views of the one line
+    const char *end = arguments.back().data() + arguments.back().size();
+    line.command.assign(arguments.front().data(), end);
+    return true;
+}
+
 // false, with `error` naming what is wrong, for a line that is not a step
 bool parse_line(std::span<const std::string_view> words, InputScriptLine &line,
                 std::string &error) {
@@ -172,6 +185,8 @@ bool parse_line(std::span<const std::string_view> words, InputScriptLine &line,
         return parse_pad_button(arguments, line, error);
     case Kind::PadAxis:
         return parse_pad_axis(arguments, line, error);
+    case Kind::Command:
+        return parse_command(arguments, line, error);
     case Kind::Action:
         line.action = words[1];
         break;
@@ -345,6 +360,8 @@ bool append_script_events(const InputScriptLine &line, const input::ActionMap &a
         events.push_back(event);
         break;
     }
+    case Kind::Command:
+        break;
     case Kind::PadRemove: {
         SDL_Event event{};
         event.type = SDL_EVENT_GAMEPAD_REMOVED;

@@ -13,6 +13,7 @@
 #include <cstdint>
 #include <memory>
 #include <string>
+#include <string_view>
 #include <vector>
 
 namespace cogs::dev {
@@ -31,7 +32,7 @@ struct ScriptedAppConfig {
 // view tree, tweens, game clock and script), so a game's executable is COGS_SCRIPTED_APP_MAIN with
 // a bundle and an assets folder. It takes the launch flags every Cogs app does (--frames, --exit,
 // --software, --capture, --overlay, --simulate, --size, --display-scale,
-// --safe-area, --storage, --no-error-pause) and ends with an exit report whose last line is
+// --safe-area, --storage, --no-error-pause, +command) and ends with an exit report whose last line is
 // one JSON summary. A script error holds the game under the debug host's error panel where that is
 // built, and is recovered from as GameRuntime does; once it cannot be, a message drawn without the
 // script stays until the player closes the app, which then reports failure. Built with COGS_DEV_TOOLS, it reloads the game when its bundle changes.
@@ -42,6 +43,7 @@ class ScriptedApp : public App {
 
     AppResult init() override;
     bool claims_input(const SDL_Event &event) override;
+    void command(std::string_view line) override;
     AppResult event(const SDL_Event &event) override;
     void frame(std::uint64_t real_delta_ns) override;
     void render(double alpha) override;

@@ -106,7 +106,8 @@ After a verify run the playground is at `build\windows-msvc-debug\apps\playgroun
 | `--frames N --exit` | quits with exit code 0 after N frames |
 | `--software` | renders on WARP (the CPU) instead of the GPU |
 | `--capture <file.png>` | writes the last frame as a PNG on quit |
-| `--overlay` | starts with the debug overlay shown (debug builds) |
+| `--overlay` | starts with the debug overlay shown (debug builds); the same as `+show perf` |
+| `+<command>` | runs a console command at the start, up to the next argument starting with `+` or `--` (debug builds), eg `+list` |
 | `--scene f1_smoke` | picks a scene; `f1_smoke` is the default, and `clear`, `triangle`, `placeholder` and `text_sizes` are small scenes for documentation screenshots |
 | `--simulate <file>` | plays an input script, eg `tests\fixtures\f1_smoke.sim` |
 | `--size WxH` | opens the window at that size, eg `1600x900` |

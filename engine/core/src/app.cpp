@@ -69,6 +69,10 @@ AppResult App::event(const SDL_Event &event) {
     return event.type == SDL_EVENT_QUIT ? AppResult::Success : AppResult::Continue;
 }
 
+void App::command(std::string_view line) {
+    SDL_Log("cogs: '%.*s': not in this build", static_cast<int>(line.size()), line.data());
+}
+
 void App::iterate() {
     frame_arena_.reset();
     update_pointer_space();
@@ -178,6 +182,10 @@ SDL_AppResult AppHost::play_script(void *appstate) {
     for (; state.next_script_line < lines.size() &&
            lines[state.next_script_line].frame <= state.frames_run;
          ++state.next_script_line) {
+        if (lines[state.next_script_line].kind == InputScriptLine::Kind::Command) {
+            app.command(lines[state.next_script_line].command);
+            continue;
+        }
         state.script_events.clear();
         std::string error; // the lines were checked when the script was loaded
         append_script_events(lines[state.next_script_line], app.action_map(), window,
@@ -194,6 +202,11 @@ SDL_AppResult AppHost::play_script(void *appstate) {
 
 SDL_AppResult AppHost::iterate(void *appstate) {
     HostState &state = *static_cast<HostState *>(appstate);
+    if (state.frames_run == 0) { // after init(), so commands it added exist
+        for (const std::string &line : state.app->config_.command_line.startup_commands) {
+            state.app->command(line);
+        }
+    }
     // scripted input arrives as if SDL had delivered it before this frame
     SDL_AppResult scripted = play_script(appstate);
     if (scripted != SDL_APP_CONTINUE) {

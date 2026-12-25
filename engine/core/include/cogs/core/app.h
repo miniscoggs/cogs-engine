@@ -9,6 +9,7 @@
 #include <cstdint>
 #include <optional>
 #include <string>
+#include <string_view>
 #include <utility>
 #include <vector>
 
@@ -23,7 +24,6 @@ struct CommandLine {
     bool exit = false;                // --exit: quit with code 0 once `frames` iterations have run
     bool software = false;            // --software: render on a CPU adapter, eg WARP
     std::string capture_path;         // --capture FILE: write the last frame there as PNG
-    bool overlay = false;             // --overlay: start with the debug overlay shown
     bool no_error_pause = false; // --no-error-pause: a debug build recovers from script errors itself
     std::string scene;                // --scene NAME: which scene an app with several starts in
     std::string simulate_path;        // --simulate FILE: an input script, see input_script.h
@@ -33,6 +33,9 @@ struct CommandLine {
     // --safe-area L,T,R,B: points from each window edge, in place of the system's insets
     std::optional<std::array<float, 4>> safe_area;
     std::string storage_dir; // --storage DIR: where a game keeps its files, not the player's folder
+    // +COMMAND ARGUMENT...: lines for App::command() on the first frame, each ending at the next
+    // argument that starts with + or --. --overlay is one too, `show perf`.
+    std::vector<std::string> startup_commands;
     std::vector<std::string> ignored; // arguments Cogs does not know, eg a platform's own
     std::string error;                // empty when the arguments parsed
 
@@ -42,6 +45,10 @@ struct CommandLine {
 
 // argv[0] is the program and is skipped.
 CommandLine parse_command_line(int argc, const char *const *argv);
+
+// `word` as one word of a command line: in double quotes if it needs them, with \" and \\ inside
+// for " and \.
+std::string quote_command_word(std::string_view word);
 
 struct AppConfig {
     std::string title = "Cogs";
@@ -78,6 +85,9 @@ class App {
     // Called first for every event: true when something drawn over the game, eg a debug
     // window, takes it, so input() never sees it. event() is still called.
     virtual bool claims_input(const SDL_Event & /*event*/) { return false; }
+    // A command line: those given at launch, before the first frame, then --simulate's. The default
+    // logs that there is nothing here to run it.
+    virtual void command(std::string_view line);
     // The default quits when the platform asks to, eg the last window closing.
     virtual AppResult event(const SDL_Event &event);
     virtual void tick() {} // advance the simulation by tick_seconds(), reading input()

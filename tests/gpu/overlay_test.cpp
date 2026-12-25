@@ -11,6 +11,7 @@
 #include <doctest/doctest.h>
 #include <imgui.h>
 
+#include <algorithm>
 #include <cstdint>
 #include <cstring>
 #include <string>
@@ -247,7 +248,7 @@ TEST_CASE("a registered window is listed, and draws and reports its rectangle wh
         ImGui::TextUnformatted("probe");
     };
     CHECK(scene.host.register_window(
-        {"probe", "Probe", cogs::debug::WindowTier::Dev, draw_probe, place_probe}));
+        {"probe", "Probe", cogs::debug::Tier::Dev, draw_probe, place_probe}));
     CHECK_FALSE(scene.host.register_window({"probe", "Another", {}, {}, {}}));
     const std::vector<cogs::debug::WindowInfo> windows = scene.host.windows();
     REQUIRE(windows.size() == 3);
@@ -255,7 +256,7 @@ TEST_CASE("a registered window is listed, and draws and reports its rectangle wh
     CHECK(windows[1].name == "error");
     CHECK(windows[2].name == "probe");
     CHECK(windows[2].title == "Probe");
-    CHECK(windows[2].tier == cogs::debug::WindowTier::Dev);
+    CHECK(windows[2].tier == cogs::debug::Tier::Dev);
     CHECK_FALSE(windows[2].visible);
     CHECK(scene.draw().pixels == without.pixels);
     CHECK(draws == 0);
@@ -350,5 +351,42 @@ TEST_CASE("keys are the host's while a window wants text, and F1 and the grave k
     scene.host.show_window("probe", false);
     CHECK(scene.host.claims_input(scancode_event(SDL_SCANCODE_B, false))); // its press was too
     CHECK_FALSE(scene.host.claims_input(scancode_event(SDL_SCANCODE_B, true)));
+    cogs::test::check_no_device_errors(scene.renderer);
+}
+
+TEST_CASE("the host's commands show and hide windows and describe the rest") {
+    using Lines = std::vector<std::string>;
+    cogs::debug::DebugHost host; // needs no renderer until it draws
+    cogs::debug::CommandRegistry &commands = host.commands();
+    const auto output = [&commands](const std::string &line) {
+        commands.clear_scrollback();
+        commands.run(line);
+        const auto &scrollback = commands.scrollback(); // the line itself comes first
+        return Lines(scrollback.begin() + (scrollback.empty() ? 0 : 1), scrollback.end());
+    };
+    CHECK(host.run_command("show perf"));
+    CHECK(host.window_visible("perf"));
+    CHECK(output("hide perf") == Lines{"perf hidden"});
+    CHECK_FALSE(host.window_visible("perf"));
+    CHECK(output("show nothing").back() == "usage: show <display>");
+    host.register_window({"probe", "Probe", {}, {}, {}});
+    CHECK(commands.complete("show p").candidates == Lines{"perf", "probe"});
+
+    CHECK(output("help show") == Lines{"usage: show <display>", "shows a display"});
+    CHECK(output("help").size() == 1);
+    CHECK(commands.complete("help h").candidates == Lines{"help", "hide"});
+    const Lines listed = output("list");
+    CHECK(listed.size() == commands.commands().size());
+    CHECK(std::find(listed.begin(), listed.end(), "hide (display): hides a display") !=
+          listed.end());
+    CHECK(output("version").front().substr(0, 5) == "Cogs ");
+    CHECK(output("clear").empty());
+    CHECK(commands.scrollback().empty());
+}
+
+TEST_CASE("a host started again keeps its commands") {
+    OverlayScene scene; // init() begins with a shutdown()
+    CHECK(scene.host.run_command("show error"));
+    CHECK(scene.host.window_visible("error"));
     cogs::test::check_no_device_errors(scene.renderer);
 }

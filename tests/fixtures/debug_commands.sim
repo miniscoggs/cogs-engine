@@ -1,0 +1,5 @@
+# Console commands for the scripted app fixture, started with `+show perf`. A debug build logs what
+# each prints, a release build that it is not there.
+5 command help
+10 command hide perf
+12 command show nothing

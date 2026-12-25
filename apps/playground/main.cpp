@@ -20,6 +20,7 @@
 #include <cstdio>
 #include <memory>
 #include <string>
+#include <string_view>
 
 namespace {
 
@@ -85,7 +86,6 @@ class PlaygroundApp : public cogs::App {
         cogs::render::RenderOptions options;
         options.software = command_line.software;
         options.capture = !command_line.capture_path.empty();
-        debug_.set_visible(command_line.overlay); // F1 toggles it
         if (!renderer_.init(window(), options) || !vfs_.mount(COGS_PLAYGROUND_ASSETS_DIR)) {
             return cogs::AppResult::Failure;
         }
@@ -102,6 +102,12 @@ class PlaygroundApp : public cogs::App {
     }
 
     bool claims_input(const SDL_Event &event) override { return debug_.claims_input(event); }
+
+    void command(std::string_view line) override {
+        if (!debug_.run_command(line)) {
+            App::command(line);
+        }
+    }
 
     cogs::AppResult event(const SDL_Event &event) override {
         if (event.type == SDL_EVENT_WINDOW_PIXEL_SIZE_CHANGED) {

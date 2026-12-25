@@ -63,7 +63,35 @@ bool parse_insets(const std::string &text, std::array<float, 4> &insets) {
     return true;
 }
 
+// The command begun by the `+` argument at `index`, which moves to its last argument.
+std::string take_command(int argc, const char *const *argv, int &index) {
+    std::string command = argv[index] + 1;
+    for (; index + 1 < argc; ++index) {
+        const std::string_view next = argv[index + 1];
+        if (next.starts_with("+") || next.starts_with("--")) {
+            break;
+        }
+        // the shell took off any quotes
+        command.append(command.empty() ? "" : " ").append(quote_command_word(next));
+    }
+    return command;
+}
+
 } // namespace
+
+std::string quote_command_word(std::string_view word) {
+    if (!word.empty() && word.find_first_of(" \t\r\n\"") == std::string_view::npos) {
+        return std::string(word);
+    }
+    std::string quoted = "\"";
+    for (const char character : word) {
+        if (character == '"' || character == '\\') {
+            quoted += '\\';
+        }
+        quoted += character;
+    }
+    return quoted + "\"";
+}
 
 std::uint64_t CommandLine::exit_after_frames() const {
     if (!exit) {
@@ -81,7 +109,7 @@ CommandLine parse_command_line(int argc, const char *const *argv) {
         } else if (argument == "--software") {
             command_line.software = true;
         } else if (argument == "--overlay") {
-            command_line.overlay = true;
+            command_line.startup_commands.emplace_back("show perf");
         } else if (argument == "--no-error-pause") {
             command_line.no_error_pause = true;
         } else if (argument == "--capture") {
@@ -141,6 +169,8 @@ CommandLine parse_command_line(int argc, const char *const *argv) {
                 command_line.error.append(count).append("'");
                 break;
             }
+        } else if (argument.starts_with("+")) {
+            command_line.startup_commands.push_back(take_command(argc, argv, index));
         } else {
             command_line.ignored.emplace_back(argument);
         }

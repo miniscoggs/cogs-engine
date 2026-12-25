@@ -4,6 +4,7 @@
 
 #include <array>
 #include <initializer_list>
+#include <string>
 #include <vector>
 
 namespace {
@@ -72,9 +73,30 @@ TEST_CASE("--software and --capture FILE are parsed for the renderer") {
     CHECK(defaults.capture_path.empty());
 }
 
-TEST_CASE("--overlay starts the debug overlay shown") {
-    CHECK(parse({"--overlay", "--frames", "5", "--exit"}).overlay);
-    CHECK_FALSE(parse({}).overlay);
+TEST_CASE("--overlay is the startup command that shows the stats") {
+    CHECK(parse({"--overlay", "--frames", "5", "--exit"}).startup_commands ==
+          std::vector<std::string>{"show perf"});
+    CHECK(parse({}).startup_commands.empty());
+}
+
+TEST_CASE("a startup command runs from its + to the next argument starting with + or --") {
+    const cogs::CommandLine command_line =
+        parse({"--exit", "+show", "perf", "+stat", "fps", "on", "--frames", "5", "+timescale", "-1",
+               "+list"});
+    CHECK(command_line.error.empty());
+    CHECK(command_line.ignored.empty());
+    CHECK(command_line.exit_after_frames() == 5);
+    CHECK(command_line.startup_commands ==
+          std::vector<std::string>{"show perf", "stat fps on", "timescale -1", "list"});
+}
+
+TEST_CASE("a startup command's arguments are quoted again where the shell took quotes off") {
+    const char *quoted = R"(a"b\c d)"; // outside CHECK, in which MSVC misreads raw strings
+    const std::string expected = R"(say "two words" "" "a\"b\\c d" plain\path)";
+    CHECK(parse({"+say", "two words", "", quoted, "plain\\path"}).startup_commands ==
+          std::vector<std::string>{expected});
+    // a whole command given as one argument is left as it is
+    CHECK(parse({"+show perf"}).startup_commands == std::vector<std::string>{"show perf"});
 }
 
 TEST_CASE("--capture needs a file name") {

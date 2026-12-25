@@ -1,10 +1,10 @@
 #pragma once
 
 #include "cogs/core/time.h"
+#include "cogs/debug/commands.h"
 #include "cogs/render/render_pass.h"
 #include "cogs/render/renderer.h"
 
-#include <cstdint>
 #include <functional>
 #include <memory>
 #include <string>
@@ -31,13 +31,10 @@ struct ErrorReport {
     std::string traceback;
 };
 
-// Display windows only read; Dev ones may change the game.
-enum class WindowTier : std::uint8_t { Display, Dev };
-
 struct DebugWindow {
     std::string name;  // unique; what it is shown and hidden by
     std::string title; // on its title bar
-    WindowTier tier = WindowTier::Display;
+    Tier tier = Tier::Display;
     std::function<void()> draw; // its contents: ImGui calls, between the host's Begin and End
     // For a window that places itself: called before Begin for any SetNextWindow calls, and returns
     // its ImGuiWindowFlags. Without one the window can be moved, resized and closed.
@@ -47,7 +44,7 @@ struct DebugWindow {
 struct WindowInfo {
     std::string name;
     std::string title;
-    WindowTier tier = WindowTier::Display;
+    Tier tier = Tier::Display;
     bool visible = false;
 };
 
@@ -83,6 +80,10 @@ class DebugHost {
     PanelRect window_rect(std::string_view name) const;
     std::vector<WindowInfo> windows() const; // in the order registered
 
+    CommandRegistry &commands() { return commands_; }
+    // For App::command(): runs the line; false only in a build without the host.
+    bool run_command(std::string_view line);
+
     // For App::claims_input(), once per event and before process_event(): whether the event is the
     // host's, so the game must not see it. F1 and the grave key always are; a press is when it
     // begins on a window, until released, as is the wheel over one; keys are while ImGui wants them.
@@ -109,6 +110,7 @@ class DebugHost {
   private:
     struct Impl;
     std::unique_ptr<Impl> impl_;
+    CommandRegistry commands_;
 };
 
 #else
@@ -126,6 +128,7 @@ class DebugHost {
     bool window_visible(std::string_view) const { return false; }
     PanelRect window_rect(std::string_view) const { return {}; }
     std::vector<WindowInfo> windows() const { return {}; }
+    bool run_command(std::string_view) { return false; }
     bool claims_input(const SDL_Event &) { return false; }
     bool process_event(const SDL_Event &) { return false; }
     void set_visible(bool) {}

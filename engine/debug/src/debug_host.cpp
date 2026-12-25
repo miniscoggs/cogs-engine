@@ -1,6 +1,7 @@
 #include "cogs/debug/debug_host.h"
 
 #include "cogs/core/memory.h"
+#include "host_commands.h"
 
 #include <SDL3/SDL_events.h>
 #include <SDL3/SDL_log.h>
@@ -355,10 +356,11 @@ struct DebugHost::Impl {
 
 DebugHost::DebugHost() : impl_(std::make_unique<Impl>()) {
     Impl *impl = impl_.get();
-    register_window({std::string(stats_window), "Performance", WindowTier::Display,
+    register_window({std::string(stats_window), "Performance", Tier::Display,
                      [impl] { impl->draw_stats(); }, Impl::prepare_stats});
-    register_window({std::string(error_window), "Error", WindowTier::Display,
+    register_window({std::string(error_window), "Error", Tier::Display,
                      [impl] { impl->draw_error(); }, Impl::prepare_error});
+    add_host_commands(*this);
 }
 
 DebugHost::~DebugHost() { shutdown(); }
@@ -464,6 +466,11 @@ std::vector<WindowInfo> DebugHost::windows() const {
             {entry->window.name, entry->window.title, entry->window.tier, entry->visible});
     }
     return infos;
+}
+
+bool DebugHost::run_command(std::string_view line) {
+    commands_.run(line);
+    return true;
 }
 
 bool DebugHost::claims_input(const SDL_Event &event) {

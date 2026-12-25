@@ -28,6 +28,11 @@ target_link_libraries(cogs_tests PRIVATE cogs_core cogs_assets cogs_audio cogs_i
     cogs_script_private cogs_storage cogs_ui cogs_view cogs_game doctest::doctest)
 cogs_target_warnings(cogs_tests)
 
+if(COGS_DEBUG_HOST) # its commands need no window or GPU
+    target_sources(cogs_tests PRIVATE debug/commands_test.cpp)
+    target_link_libraries(cogs_tests PRIVATE cogs_debug)
+endif()
+
 # files the tests read through the VFS, the fixtures and the project's generated assets: where
 # they are natively, preloaded on web
 if(EMSCRIPTEN)

@@ -114,7 +114,6 @@ AppResult ScriptedApp::init() {
     render::RenderOptions options;
     options.software = command_line.software;
     options.capture = !command_line.capture_path.empty();
-    debug_.set_visible(command_line.overlay); // F1 toggles it
     if (!renderer_.init(window(), options) || !vfs_.mount(app_config_.assets_dir)) {
         return AppResult::Failure;
     }
@@ -190,6 +189,12 @@ bool ScriptedApp::closes_failed_game(const SDL_Event &event) const {
 bool ScriptedApp::claims_input(const SDL_Event &event) {
     event_claimed_ = debug_.claims_input(event);
     return event_claimed_;
+}
+
+void ScriptedApp::command(std::string_view line) {
+    if (!debug_.run_command(line)) {
+        App::command(line);
+    }
 }
 
 AppResult ScriptedApp::event(const SDL_Event &event) {

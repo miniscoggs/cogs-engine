@@ -13,6 +13,7 @@
 #include <fstream>
 #include <memory>
 #include <string>
+#include <string_view>
 #include <vector>
 
 namespace {
@@ -26,6 +27,7 @@ struct Record {
     std::vector<bool> frame_jumps; // pressed(jump) in each frame() call
     int ticks = 0;
     int renders = 0;
+    std::vector<std::string> commands; // each with the frames rendered before it
 };
 
 Record record; // the host owns the app, so it reports here
@@ -41,6 +43,9 @@ class JumpApp final : public cogs::App {
                                                 : cogs::AppResult::Failure;
     }
     void frame(std::uint64_t) override { record.frame_jumps.push_back(input().pressed(jump_)); }
+    void command(std::string_view line) override {
+        record.commands.push_back(std::to_string(record.renders) + " " + std::string(line));
+    }
     void tick() override { ++record.ticks; }
     void render(double) override { ++record.renders; }
 
@@ -73,7 +78,8 @@ SDL_AppResult run(bool every_frame, const std::string &script, int frames) {
     std::string program = "cogs_tests";
     std::string flag = "--simulate";
     std::string path = script;
-    std::vector<char *> argv = {program.data(), flag.data(), path.data()};
+    std::string startup = "+first command";
+    std::vector<char *> argv = {program.data(), flag.data(), path.data(), startup.data()};
     void *state = nullptr;
     SDL_AppResult result =
         cogs::AppHost::init(&state, make_jump_app, static_cast<int>(argv.size()), argv.data());
@@ -101,6 +107,14 @@ TEST_CASE("with input every frame, frame() sees each frame's input even when not
     CHECK(record.frame_jumps == std::vector<bool>{false, true, false, true, false});
     CHECK(record.ticks == 0);
     CHECK(record.renders == 5);
+}
+
+TEST_CASE("startup commands run before the first frame, scripted ones before theirs") {
+    DummyVideo video;
+    const std::string script =
+        write_script("cogs_app_frame_test.txt", "2 command then this\n0 command second\n");
+    REQUIRE(run(true, script, 4) == SDL_APP_CONTINUE);
+    CHECK(record.commands == std::vector<std::string>{"0 first command", "0 second", "2 then this"});
 }
 
 TEST_CASE("a scripted controller drives an app with no real one connected") {

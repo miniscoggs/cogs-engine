@@ -99,13 +99,24 @@ TEST_CASE("a malformed input script line is an error naming the line") {
                              "5 axis left_x 1.5",
                              "5 axis left_x far",
                              "5 axis sideways 1",
-                             "5 padremove now"}) {
+                             "5 padremove now",
+                             "5 command"}) {
         CAPTURE(text);
         const cogs::InputScript script =
             cogs::parse_input_script(std::string("1 confirm\n") + text);
         CHECK(script.lines.empty());
         CHECK(doctest::String(script.error.substr(0, 7).c_str()) == "line 2:");
     }
+}
+
+TEST_CASE("a command step keeps its line as typed and plays no events") {
+    const cogs::InputScript script =
+        cogs::parse_input_script("5 command say  \"two  words\"  # said once\n");
+    REQUIRE(script.error.empty());
+    REQUIRE(script.lines.size() == 1);
+    CHECK(script.lines[0].kind == InputScriptLine::Kind::Command);
+    CHECK(script.lines[0].command == "say  \"two  words\"");
+    CHECK(events_for(script, cogs::input::default_action_map(), {7}).empty());
 }
 
 TEST_CASE("an empty input script has no lines and no error") {
