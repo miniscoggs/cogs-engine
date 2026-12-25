@@ -73,6 +73,12 @@ TEST_CASE("--software and --capture FILE are parsed for the renderer") {
     CHECK(defaults.capture_path.empty());
 }
 
+TEST_CASE("--replay takes the file to play") {
+    CHECK(parse({"--replay", "build/report.json", "--exit"}).replay_path == "build/report.json");
+    CHECK(parse({}).replay_path.empty());
+    CHECK_FALSE(parse({"--replay", "--exit"}).error.empty());
+}
+
 TEST_CASE("--overlay is the startup command that shows the stats") {
     CHECK(parse({"--overlay", "--frames", "5", "--exit"}).startup_commands ==
           std::vector<std::string>{"show perf"});

@@ -2,7 +2,7 @@
 
 import type { Game, GameAction } from "../rules";
 import { GameHost } from "./host";
-import type { GameFailure, GameReplay, GameStampedEvent } from "./host";
+import type { GameFailure, GameLoggedAction, GameReplay, GameStampedEvent } from "./host";
 import { parsePlain, serialisePlain } from "./plain_text";
 
 /** Options for {@link runReplay}. */
@@ -23,6 +23,29 @@ interface GameReplayResult<State, Action, Event> {
     rejections: GameFailure<Action>[];
     /** Whether it stopped early: at a rejected tick, or at a rejected action with stopAtRejection. */
     stopped: boolean;
+}
+
+/**
+ * Yields what a recording does, in order: each logged action after the ticks before it, then the
+ * remaining ticks. Everything that plays a recording follows this.
+ *
+ * @param replay - The recording.
+ * @param from - Where to begin, eg a host that has played some of it: ticks run and actions applied.
+ */
+function* replaySteps<Action>(
+    replay: GameReplay<Action>,
+    from: { ticks: number; actions: number } = { ticks: 0, actions: 0 },
+): Generator<GameLoggedAction<Action> | "tick", void, undefined> {
+    let ticks = from.ticks;
+    for (const entry of replay.actions.slice(from.actions)) {
+        for (; ticks < (entry.tick ?? 0); ticks++) {
+            yield "tick";
+        }
+        yield entry;
+    }
+    for (; ticks < (replay.ticks ?? 0); ticks++) {
+        yield "tick";
+    }
 }
 
 /**
@@ -74,35 +97,19 @@ function playReplay<State, Action extends GameAction, Event, Observation, Player
         rejections: [],
         stopped: false,
     };
-    // false once a rejection stops the replay
-    const record = (step: ReturnType<typeof host.tick>): boolean => {
-        if (step.ok) {
-            result.events.push(...step.events);
-            return true;
+    for (const step of replaySteps(replay)) {
+        const outcome = step === "tick" ? host.tick() : host.dispatch(step.action, step.playTime);
+        if (outcome.ok) {
+            result.events.push(...outcome.events);
+            continue;
         }
-        result.rejections.push(step.failure);
-        result.stopped = options.stopAtRejection === true;
-        return !result.stopped;
-    };
-    const runTicksTo = (target: number): boolean => {
-        while (host.ticks < target) {
-            const step = host.tick();
-            record(step);
-            if (!step.ok) {
-                // the tick was rolled back and did not count: running it again would loop for ever
-                result.stopped = true;
-                return false;
-            }
-        }
-        return true;
-    };
-    for (const entry of replay.actions) {
-        if (!runTicksTo(entry.tick ?? 0) || !record(host.dispatch(entry.action, entry.playTime))) {
-            result.state = host.state;
-            return { host, result };
+        result.rejections.push(outcome.failure);
+        // a tick rolled back did not count: running it again would loop for ever
+        if (step === "tick" || options.stopAtRejection === true) {
+            result.stopped = true;
+            break;
         }
     }
-    runTicksTo(replay.ticks ?? 0);
     result.state = host.state;
     return { host, result };
 }
@@ -175,5 +182,5 @@ function replayStateText<State, Action extends GameAction, Event, Observation, P
     return serialisePlain(result.state, "state");
 }
 
-export { parseReplay, playReplay, replayStateText, runReplay, serialiseReplay };
+export { parseReplay, playReplay, replayStateText, replaySteps, runReplay, serialiseReplay };
 export type { GameReplayOptions, GameReplayResult };

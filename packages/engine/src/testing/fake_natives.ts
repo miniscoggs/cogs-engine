@@ -118,6 +118,8 @@ interface FakeNatives {
     finishTween(tween: number): void;
     /** The pause reasons held. */
     readonly paused: Set<string>;
+    /** How often clock_step asked for a tick; the fake runs none. */
+    clockSteps: number;
     /** Each scene stack reported through debug_scene_stack, in order. */
     readonly stacks: string[][];
     /** The window: 1280x720 at scale 1 at first; change it, then send a resize event. */
@@ -513,6 +515,9 @@ function installFakeNatives(): FakeNatives {
         clock_resume: (reason: string) => {
             fake.paused.delete(reason);
         },
+        clock_step: () => {
+            fake.clockSteps++;
+        },
         clock_paused: (reason?: string) => (reason === undefined ? fake.paused.size > 0 : fake.paused.has(reason)),
         input_set_bindings: (bindings: readonly cogs_native.InputBinding[]) => {
             fake.bindings = bindings;
@@ -650,6 +655,7 @@ function installFakeNatives(): FakeNatives {
             activeTweens.delete(tween);
         },
         paused: new Set<string>(),
+        clockSteps: 0,
         stacks: [],
         metrics: { pixelWidth: 1280, pixelHeight: 720, displayScale: 1, uiScale: 1, safeInsets: [0, 0, 0, 0] },
         focused: 0,

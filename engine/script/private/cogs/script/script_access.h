@@ -1,6 +1,6 @@
 #pragma once
 
-// Private to engine/script and engine/game (and their tests): the Lua state behind a host, for
+// Private to engine/script, engine/game, the script bridge and the headless runner: the Lua state behind a host, for
 // binding native functions with sol2.
 
 #include "cogs/script/script_host.h"

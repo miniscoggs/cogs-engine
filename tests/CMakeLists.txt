@@ -144,6 +144,35 @@ cogs_add_script_replay_test(game_fixture_replay PROJECT fixtures/games/tsconfig.
 # the demo game's rules, bot and settings pages, on the headless runner only
 cogs_add_script_tests(demo_script_tests PROJECT ../apps/demo/tsconfig.json)
 
+# saved reports played again: the demo's ends in the state it holds, and a copy with one action
+# altered does not
+cogs_add_script_report_test(demo_report PROJECT ../apps/demo/tsconfig.json ENTRY src/headless.ts
+    REPORT fixtures/reports/cog_catcher.json)
+set(replay_altered cogs_headless replay "${build_dir_from_repo}/scripts/demo_report/demo_report.lua"
+    tests/fixtures/reports/cog_catcher_altered.json)
+add_test(NAME demo_report_altered COMMAND ${replay_altered}
+    WORKING_DIRECTORY "${PROJECT_SOURCE_DIR}")
+set_tests_properties(demo_report_altered PROPERTIES WILL_FAIL TRUE)
+add_test(NAME demo_report_altered_reason COMMAND ${replay_altered}
+    WORKING_DIRECTORY "${PROJECT_SOURCE_DIR}")
+set_tests_properties(demo_report_altered_reason PROPERTIES PASS_REGULAR_EXPRESSION "state differs")
+# the report of a rules error: its action still fails, which --expect-fixed does not accept, until
+# the rules are fixed
+cogs_add_script_report_test(errors_report PROJECT fixtures/errors/tsconfig.json
+    ENTRY src/headless.ts REPORT fixtures/reports/errors_refuse.json)
+set(replay_error cogs_headless replay
+    "${build_dir_from_repo}/scripts/errors_report/errors_report.lua"
+    tests/fixtures/reports/errors_refuse.json)
+add_test(NAME errors_report_reproduced COMMAND ${replay_error}
+    WORKING_DIRECTORY "${PROJECT_SOURCE_DIR}")
+set_tests_properties(errors_report_reproduced PROPERTIES
+    PASS_REGULAR_EXPRESSION "failing action: reproduced")
+add_test(NAME errors_report_not_fixed COMMAND ${replay_error} --expect-fixed
+    WORKING_DIRECTORY "${PROJECT_SOURCE_DIR}")
+set_tests_properties(errors_report_not_fixed PROPERTIES WILL_FAIL TRUE)
+cogs_add_script_report_test(errors_report_fixed PROJECT fixtures/errors/tsconfig.json
+    ENTRY src/headless_fixed.ts REPORT fixtures/reports/errors_refuse.json EXPECT_FIXED)
+
 add_subdirectory(gpu)
 if(NOT EMSCRIPTEN) # only ever run natively
     add_subdirectory(errors)

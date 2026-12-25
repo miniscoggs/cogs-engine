@@ -4,6 +4,8 @@ export { AppStore, defineApp } from "./store";
 export type { AppDefinition } from "./store";
 export { input, useControlsSelection, useInputLabel } from "./input";
 export type { InputCaptureDone, InputDevice } from "./input";
+export { replayFile } from "./replay_file";
+export type { ReplayFileOptions } from "./replay_file";
 export { assets, audio, clock, platform } from "./services";
 export type {
     AssetScopeHandle,

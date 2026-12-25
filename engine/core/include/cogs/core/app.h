@@ -36,6 +36,7 @@ struct CommandLine {
     // +COMMAND ARGUMENT...: lines for App::command() on the first frame, each ending at the next
     // argument that starts with + or --. --overlay is one too, `show perf`.
     std::vector<std::string> startup_commands;
+    std::string replay_path; // --replay FILE: a saved report for development tools to play
     std::vector<std::string> ignored; // arguments Cogs does not know, eg a platform's own
     std::string error;                // empty when the arguments parsed
 

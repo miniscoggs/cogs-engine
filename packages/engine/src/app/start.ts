@@ -205,6 +205,22 @@ class AppGame<State, Action extends GameAction, Event, Observation, Player> {
     }
 
     /**
+     * Runs one tick of a real-time game and hands out its events; the frame does this by itself. One
+     * the rules throw on changes nothing and is logged.
+     *
+     * @returns Whether it ran.
+     */
+    tick(): boolean {
+        const result = this.host.tick();
+        if (!result.ok) {
+            this.fail(result.failure);
+            return false;
+        }
+        this.deliver(result.events);
+        return true;
+    }
+
+    /**
      * Returns the game, the app's state and what the scenes remember as text, for a hot reload to carry
      * over; what goes to a file instead, eg the settings, is saved there for the new script to load.
      */
@@ -298,18 +314,16 @@ class AppGame<State, Action extends GameAction, Event, Observation, Player> {
             this.scenes?.input(event);
         }
         finishTweens(batch);
-        if (this.host.realTime) {
+        const drive = appHooks.drive;
+        if (drive !== undefined) {
+            guarded("app hook", drive, this as unknown as AppHooksGame, batch);
+        } else if (this.host.realTime) {
             for (let tick = 0; tick < batch.ticks; tick++) {
-                const result = this.host.tick();
-                if (result.ok) {
-                    this.deliver(result.events);
-                } else {
-                    this.fail(result.failure);
-                }
+                this.tick();
             }
-            if (batch.ticks > 0) {
-                checkStore(this.gameStore);
-            }
+        }
+        if (this.host.realTime && batch.ticks > 0) {
+            checkStore(this.gameStore);
         }
         const frame: AppFrame = { ticks: batch.ticks, alpha: batch.alpha, delta: batch.delta };
         const frameHook = this.config.frame;
@@ -512,8 +526,9 @@ function startGame<State, Action extends GameAction, Event, Observation, Player,
     const seed = appHooks.seed?.() ?? config.seed ?? math.random(1, 2147483646);
     const carried = readCarried<State, Action>();
     const host = carried === undefined ? new GameHost(config.game, seed) : carriedHost(config.game, carried.host, seed);
-    if (carried?.app !== undefined) {
-        config.app?.restore(carried.app);
+    const appState = carried === undefined ? appHooks.appState?.() : carried.app;
+    if (appState !== undefined) {
+        config.app?.restore(appState);
     }
     const app = new AppGame(config, host, carried);
     const anyApp = app as unknown as AppHooksGame;

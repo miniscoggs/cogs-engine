@@ -16,6 +16,7 @@
 
 #include <cstdint>
 #include <functional>
+#include <map>
 #include <memory>
 #include <string>
 #include <string_view>
@@ -43,6 +44,8 @@ struct DisplaysFixture {
     std::vector<cogs::game::RuntimeModuleFactory> modules;
     std::vector<std::function<void()>> before_frame;
     std::vector<std::function<void()>> after_load;
+    std::string replay_path;
+    std::map<std::string, std::string> summary;
     std::unique_ptr<GameRuntime> runtime;
 
     DisplaysFixture() {
@@ -53,7 +56,7 @@ struct DisplaysFixture {
         REQUIRE(host.init(nullptr, renderer));
         cogs::debug::register_script_bridge({host, runtime, *assets, audio, bundle_path,
                                              before_frame, [this] { adopt(); }, after_load,
-                                             modules});
+                                             modules, replay_path, summary});
         runtime = make_runtime();
         adopt();
     }

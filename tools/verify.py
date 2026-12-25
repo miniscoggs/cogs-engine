@@ -65,7 +65,7 @@ BUNDLE_DEBUG_MARKERS = (b"imgui", b"cogs-debug")
 # a module of a script bundle, named by its path from the repository's root with dots for slashes
 BUNDLE_MODULE_PATTERN = re.compile(rb'^\["([^"\n]+)"\] = ', re.MULTILINE)
 # the test hooks of the web demo's page, apps/demo/debug/page_pre.js
-PAGE_HOOK_MARKERS = (b'get("sim")', b'get("report")')
+PAGE_HOOK_MARKERS = (b'get("sim")', b'get("replay")', b'get("report")')
 # an error message of the layout solver's, in any binary with the ui module
 CLAY_MARKER = b"Clay attempted to allocate memory in its arena"
 RELEASE_CHECKS_TEST = REPO_ROOT / "tools" / "tests" / "check_release_checks.py"
@@ -89,6 +89,9 @@ DEBUG_INPUT_SCRIPT = REPO_ROOT / "tests" / "fixtures" / "debug_input.sim"
 DEBUG_INPUT_FRAMES = 80  # past the script's last line
 DEBUG_COMMANDS_SCRIPT = REPO_ROOT / "tests" / "fixtures" / "debug_commands.sim"
 DEBUG_REPORT_SCRIPT = REPO_ROOT / "tests" / "fixtures" / "debug_report.sim"
+DEMO_REPORT_SCRIPT = REPO_ROOT / "tests" / "fixtures" / "demo_report.sim"
+DEMO_REPORT_FRAMES = 225  # past the script's last line
+DEMO_REPLAY_FRAMES = 480  # three times what it plays, for a fast display
 REPORT_SAVED_TEXT = "cogs-debug: report saved "  # then its storage name and size
 DEBUG_TOOLS_SCRIPT = REPO_ROOT / "tests" / "fixtures" / "debug_tools.sim"
 DEBUG_TOOLS_FRAMES = 60  # well past the script's last line
@@ -132,7 +135,7 @@ DEMO_BUNDLE_TARGET = "demo_scripts_demo"  # the CMake target of the demo's bundl
 SCRIPTED_SMOKE = REPO_ROOT / "tools" / "tests" / "smoke.py"
 WEB_SMOKE = REPO_ROOT / "tools" / "tests" / "web_smoke.py"
 WEB_SMOKE_SKIPPED = 2  # web_smoke.py's exit code when Edge is not installed
-WEB_SMOKE_TIMEOUT_SECONDS = 660  # more than its two visits may take
+WEB_SMOKE_TIMEOUT_SECONDS = 960  # more than its three visits may take
 WORKFLOW_LINT = REPO_ROOT / "tools" / "lint_workflows.py"
 PACKAGE_LOCK = REPO_ROOT / "package-lock.json"
 INSTALLED_LOCK = REPO_ROOT / "node_modules" / ".package-lock.json"  # npm's record of the install
@@ -495,6 +498,25 @@ def run_report_smoke(preset, environment, build_dir):
             check_rules_reports(label, reports)
 
 
+def run_replay_smoke(preset, environment, app_dir):
+    """Plays the demo by a script and saves a report, then has the demo play that report itself,
+    which must end in the report's state and hold the game there."""
+    storage = REPO_ROOT / "build" / preset / "smoke" / "storage" / "demo_replay"
+    shutil.rmtree(storage, ignore_errors=True)
+    recorded = run_scripted_app_smoke(
+        preset, environment, DEMO_APP, app_dir, "demo record smoke",
+        ["--simulate", str(DEMO_REPORT_SCRIPT)], DEMO_REPORT_FRAMES, storage=storage)
+    paths = list((storage / "reports").glob("*.json"))
+    if len(paths) != 1 or not recorded.get("ticks") or "replay" in recorded:
+        raise VerifyError(f"{preset} demo record smoke: saved {len(paths)} reports: {recorded}")
+    summary = run_scripted_app_smoke(
+        preset, environment, DEMO_APP, app_dir, "demo replay smoke", ["--replay", str(paths[0])],
+        DEMO_REPLAY_FRAMES, "cogs-debug: replay", ["cogs-debug: replay finished: state matches"])
+    if summary.get("replay") != "match" or summary.get("scenes") != ["gameplay"] or \
+            not summary.get("paused_frames"):
+        raise VerifyError(f"{preset} demo replay smoke: ended with {summary}")
+
+
 def check_rules_reports(label, reports):
     """Each must hold what the failing game's rules threw on: the action, payload and all."""
     for report in reports:
@@ -577,6 +599,7 @@ def run_smoke_checks(preset, environment):
         run_debug_windows_smoke(preset, environment, build_dir / "apps" / "demo")
         run_console_smoke(preset, environment, build_dir / "tests" / "scripted_app")
         run_report_smoke(preset, environment, build_dir)
+        run_replay_smoke(preset, environment, build_dir / "apps" / "demo")
     run_errors_smoke(preset, environment, build_dir / "tests" / "errors")
     executable = playground_dir / ("playground.exe" if IS_WINDOWS else "playground")
     command = [str(executable), "--frames", "120", "--exit"]

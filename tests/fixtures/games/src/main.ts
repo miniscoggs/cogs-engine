@@ -1,6 +1,6 @@
 // The fixture games' bundle for `cogs_headless replay`: a replay of the real-time runner game.
 
-import { replayStateText } from "@cogs/engine";
+import { replayFile } from "@cogs/engine";
 
 import { runnerGame } from "./rules/runner";
 
@@ -9,8 +9,8 @@ import { runnerGame } from "./rules/runner";
  *
  * @param text - The replay's JSON text.
  */
-function runReplay(text: string): string {
-    return replayStateText(runnerGame, text);
+function runReplay(text: string): string | boolean {
+    return replayFile(runnerGame, text);
 }
 
 export { runReplay };

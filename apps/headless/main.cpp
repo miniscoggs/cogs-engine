@@ -1,7 +1,7 @@
 // cogs_headless: runs scripts with no window, GPU or audio.
 //
 //     cogs_headless test <bundle.lua> [--filter <text>]
-//     cogs_headless replay <bundle.lua> <replay.json>
+//     cogs_headless replay <bundle.lua> <file.json> [--expect-fixed]
 //
 // test runs a test bundle built by cogs_add_script_tests: prints one line per failure with its
 // TypeScript location, then a count. Exits 0 only when at least one test ran and all passed. The
@@ -9,14 +9,22 @@
 // directory as given, so run from the repository root with a repo-relative path to get
 // repo-relative .ts paths.
 //
-// replay plays a saved replay through the bundle's runReplay export, which returns the final state
-// as deterministic text, and prints "final state hash <16 hex digits>" (FNV-1a, 64 bits, of that
-// text). Exits 0 when the replay ran.
+// replay plays a saved replay or report through the bundle's runReplay export, made with replayFile
+// from @cogs/engine. For a replay that returns the final state as deterministic text, and "final
+// state hash <16 hex digits>" (FNV-1a, 64 bits, of that text) is printed: exits 0 when it ran. For a
+// report it prints how it went itself: exits 0 when the final state is the report's and, with
+// --expect-fixed, the action the report's error is about is now accepted.
 
 #include "cogs/core/asset_id.h"
+#include "cogs/core/version.h"
+#include "cogs/script/script_access.h"
 #include "cogs/script/script_host.h"
 #include "cogs/script/source_map.h"
 
+#include <lauxlib.h>
+#include <lua.h>
+
+#include <array>
 #include <cstdint>
 #include <cstdio>
 #include <fstream>
@@ -58,7 +66,8 @@ std::pair<std::string, std::string> split_path(const std::string &path) {
 
 int usage() {
     std::fprintf(stderr, "usage: cogs_headless test <bundle.lua> [--filter <text>]\n"
-                         "       cogs_headless replay <bundle.lua> <replay.json>\n");
+                         "       cogs_headless replay <bundle.lua> <file.json> "
+                         "[--expect-fixed]\n");
     return exit_usage;
 }
 
@@ -85,20 +94,50 @@ bool load_bundle(cogs::script::ScriptHost &host, const std::string &bundle_path)
     return host.load(*source, chunk_name).ok();
 }
 
-int run_replay(const std::string &bundle_path, const std::string &replay_path) {
+int storage_checksum(lua_State *state) {
+    std::size_t length = 0;
+    const char *text = luaL_checklstring(state, 1, &length);
+    std::array<char, 17> digits{};
+    std::snprintf(digits.data(), digits.size(), "%016llx",
+                  static_cast<unsigned long long>(cogs::fnv1a64({text, length})));
+    lua_pushstring(state, digits.data());
+    return 1;
+}
+
+int app_engine_version(lua_State *state) {
+    lua_pushstring(state, cogs::version());
+    return 1;
+}
+
+// The natives that reading a report calls, which are otherwise the game runtime's.
+void add_report_natives(cogs::script::ScriptHost &host) {
+    lua_State *state = cogs::script::ScriptHostAccess::state(host);
+    lua_getglobal(state, "cogs_native");
+    lua_pushcfunction(state, storage_checksum);
+    lua_setfield(state, -2, "storage_checksum");
+    lua_pushcfunction(state, app_engine_version);
+    lua_setfield(state, -2, "app_engine_version");
+    lua_pop(state, 1);
+}
+
+int run_replay(const std::string &bundle_path, const std::string &replay_path, bool expect_fixed) {
     std::optional<std::string> replay = read_file(replay_path);
     if (!replay) {
         std::fprintf(stderr, "cogs_headless: cannot read %s\n", replay_path.c_str());
         return exit_failed;
     }
     cogs::script::ScriptHost host;
+    add_report_natives(host);
     if (!load_bundle(host, bundle_path)) {
         return exit_failed;
     }
-    cogs::script::ScriptValue replay_value{std::move(*replay)};
-    cogs::script::ScriptResult result = host.call("runReplay", {&replay_value, 1});
+    const std::array<cogs::script::ScriptValue, 2> arguments = {std::move(*replay), expect_fixed};
+    cogs::script::ScriptResult result = host.call("runReplay", arguments);
     if (!result.ok()) {
         return exit_failed;
+    }
+    if (const auto *passed = std::get_if<bool>(&result.value)) { // a report
+        return *passed ? 0 : exit_failed;
     }
     const auto *state = std::get_if<std::string>(&result.value);
     if (state == nullptr) {
@@ -154,8 +193,9 @@ int run_tests(const std::string &bundle_path, const std::string &filter) {
 
 int main(int argc, char **argv) {
     std::vector<std::string> arguments(argv + 1, argv + argc);
-    if (arguments.size() == 3 && arguments[0] == "replay") {
-        int code = run_replay(arguments[1], arguments[2]);
+    const bool expect_fixed = arguments.size() == 4 && arguments[3] == "--expect-fixed";
+    if ((arguments.size() == 3 || expect_fixed) && arguments[0] == "replay") {
+        int code = run_replay(arguments[1], arguments[2], expect_fixed);
         std::fflush(stdout);
         return code;
     }

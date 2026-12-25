@@ -1,6 +1,6 @@
 // The demo page's test hooks, in builds with the debug host only: ?sim=demo.sim fetches an input
-// script into the program's file system as /input.sim, for --simulate /input.sim, and ?report=1
-// posts the program's output to /progress as it runs and to /result when its summary line prints.
+// script into the program's file system as /input.sim, for --simulate /input.sim, ?replay=URL a saved
+// report as /replay.json, for --replay /replay.json, and ?report=1 posts the program's output to /progress as it runs and to /result when its summary line prints.
 (function () {
     var query = new URLSearchParams(location.search);
     var pageLog = "";
@@ -24,12 +24,18 @@
         };
     }
 
-    if (query.get("sim")) {
+    function fetchFile(name, url, path) {
+        if (!url) {
+            return;
+        }
         Module["preRun"] = [].concat(Module["preRun"] || [], function () {
-            addRunDependency("sim");
-            fetch(query.get("sim")).then(function (response) { return response.text(); })
-                .then(function (text) { FS.writeFile("/input.sim", text); })
-                .finally(function () { removeRunDependency("sim"); });
+            addRunDependency(name);
+            fetch(url).then(function (response) { return response.text(); })
+                .then(function (text) { FS.writeFile(path, text); })
+                .finally(function () { removeRunDependency(name); });
         });
     }
+
+    fetchFile("sim", query.get("sim"), "/input.sim");
+    fetchFile("replay", query.get("replay"), "/replay.json");
 })();

@@ -4,6 +4,7 @@ import type { FakeNatives } from "../testing";
 import { appHooks } from "./hooks";
 import { input } from "./input";
 import { startGame } from "./start";
+import { defineApp } from "./store";
 
 interface SeedState {
     seed: number;
@@ -31,6 +32,8 @@ describe("app hooks", () => {
         calls = [];
         appHooks.seed = undefined;
         appHooks.inputOpen = undefined;
+        appHooks.appState = undefined;
+        appHooks.drive = undefined;
         appHooks.started.length = 0;
     });
 
@@ -71,6 +74,44 @@ describe("app hooks", () => {
         launch();
         expect(calls).toEqual(["started", "start"]);
         expect(seeds).toEqual([5]);
+    });
+
+    it("lay a first state over the app store's, unless a hot reload carries one", () => {
+        const store = defineApp({ initial: () => ({ screen: "title", page: 1 }), apply: () => undefined });
+        const start = () => startGame({ id: "hooks-test", title: "Hooks", designSize: { width: 1, height: 1 }, game: seedGame, app: store });
+        appHooks.appState = () => ({ screen: "play" });
+        start();
+        expect(store.state).toEqual({ screen: "play", page: 1 });
+        fake.carried = fake.save();
+        appHooks.appState = () => ({ screen: "other" });
+        start();
+        expect(store.state).toEqual({ screen: "play", page: 1 });
+    });
+
+    it("run the frame's ticks in place of the clock's", () => {
+        const tickGame = defineGame({
+            stateVersion: 1,
+            tickRate: 10,
+            initial: () => ({ ticks: 0 }),
+            apply: (state: { ticks: number }, action: { type: "tick" }): never[] => {
+                state.ticks += action.type.length > 0 ? 1 : 0;
+                return [];
+            },
+            observe: (state: { ticks: number }) => state,
+            legalActions: () => [],
+            terminal: () => false,
+        });
+        const app = startGame({ id: "hooks-test", title: "Hooks", designSize: { width: 1, height: 1 }, game: tickGame });
+        appHooks.drive = (driven, batch) => {
+            if (batch.ticks > 0) {
+                driven.tick();
+            }
+        };
+        fake.runFrame({ ticks: 3 });
+        expect(app.state.ticks).toBe(1);
+        appHooks.drive = undefined;
+        fake.runFrame({ ticks: 3 });
+        expect(app.state.ticks).toBe(4);
     });
 
     it("shut the player's input out, and nothing else", () => {

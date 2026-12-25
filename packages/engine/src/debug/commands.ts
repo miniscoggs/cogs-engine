@@ -1,7 +1,7 @@
 // eslint-disable-next-line @typescript-eslint/triple-slash-reference -- cogs_native is a global, not a module
 /// <reference path="./native.d.ts" />
 
-import requireScriptLibrary from "./require_library";
+import requireLibrary from "./require_library";
 
 // Console commands written in TypeScript. A game's debug entry imports the files that define its own
 // before the game's entry; nothing else may, so a release build has none of them.
@@ -119,7 +119,7 @@ function completeCommand(name: string, index: number, prefix: string): readonly 
     return "choices" in argument ? argument.choices : argument.complete(prefix);
 }
 
-requireScriptLibrary("commands", "debug_connect");
+requireLibrary("commands", "script", "debug_connect");
 cogs_native.debug_connect((request, command, ...values) => {
     if (request === "complete") {
         const [index, prefix] = values as [number, string];

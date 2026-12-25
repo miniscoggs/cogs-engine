@@ -6,9 +6,9 @@
 // a display (./displays.ts), and is a script error anywhere else.
 
 import type { ViewColor } from "../view";
-import requireScriptLibrary from "./require_library";
+import requireLibrary from "./require_library";
 
-requireScriptLibrary("imgui", "imgui_text");
+requireLibrary("imgui", "script", "imgui_text");
 
 interface ImguiNumberOptions {
     /** Keeps to whole numbers. */

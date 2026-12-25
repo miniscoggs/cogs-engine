@@ -1,6 +1,6 @@
 # The headless runner: scripts with no window, GPU or audio, for tests and replays.
 add_executable(cogs_headless main.cpp)
-target_link_libraries(cogs_headless PRIVATE cogs_script cogs_core)
+target_link_libraries(cogs_headless PRIVATE cogs_script_private cogs_core)
 cogs_target_warnings(cogs_headless)
 cogs_copy_runtime_dlls(cogs_headless)
 

@@ -5,9 +5,10 @@
 
 Serves build/<preset>/apps/demo/ and the input script on a local port and opens the demo's page
 with launch arguments in its query (see apps/demo/shell.html and
-apps/demo/debug/page_pre.js, which only a debug build has), twice in one browser profile. The
+apps/demo/debug/page_pre.js, which only a debug build has), three times in one browser profile. The
 first visit plays tests/fixtures/demo_flow_keyboard.sim, raises the UI scale and then plays games;
-the second reloads the page and must find that scale and the best score again, from IndexedDB.
+the second reloads the page and must find that scale and the best score again, from IndexedDB;
+the third plays tests/fixtures/reports/cog_catcher.json, which must end in the state it holds.
 Each run's output is what the page posts back. The server and the browser are
 always stopped, on failure too. Exit 0 means it passed; exit 2 means no Edge, which
 tools/verify.py --full reports and skips.
@@ -32,6 +33,8 @@ from verify import REPO_ROOT  # noqa: E402
 
 FRAMES = 3000  # long enough for about ten games, so that one of them scores
 RELOAD_FRAMES = 60
+REPLAY_FRAMES = 480  # three times what the report plays, for a fast display
+REPORT = REPO_ROOT / "tests" / "fixtures" / "reports" / "cog_catcher.json"
 FLOW = REPO_ROOT / "tests" / "fixtures" / "demo_flow_keyboard.sim"
 # after the flow, which ends on the menu: into the settings, to the UI scale from wherever the
 # focus was left, up a step, back, and play
@@ -141,9 +144,12 @@ def check_run(summary, frames):
     return failures
 
 
-def check(first, reload):
-    """first and reload are each (output, summary)."""
-    failures = check_run(first[1], FRAMES) + check_run(reload[1], RELOAD_FRAMES)
+def check(first, reload, replay):
+    """Each is (output, summary)."""
+    failures = (check_run(first[1], FRAMES) + check_run(reload[1], RELOAD_FRAMES) +
+                check_run(replay[1], REPLAY_FRAMES))
+    if replay[1].get("replay") != "match":
+        failures.append(f"the replayed report ended with {replay[1].get('replay')}, expected match")
     if first[1].get("scenes") not in (["gameplay"], ["gameplay", "gameover"]):
         failures.append(f"ended on scenes {first[1].get('scenes')}, expected gameplay")
     if not first[1].get("ticks"):
@@ -182,18 +188,22 @@ def smoke(preset):
         lines = CHANGE_AND_PLAY + [f"{frame} confirm" for frame in CONFIRM_FRAMES]
         (root / "web.sim").write_text(FLOW.read_text(encoding="utf-8") + "\n".join(lines) + "\n",
                                       encoding="utf-8")
+        shutil.copy(REPORT, root / "report.json")
         server, port = serve(root)
         base = f"http://localhost:{port}/demo.html"  # one port, as storage is kept per origin
         first = visit(edge, base, profile, server,
                       {"args": f"--frames {FRAMES} --exit --simulate /input.sim", "sim": "web.sim"})
         reload = visit(edge, base, profile, server, {"args": f"--frames {RELOAD_FRAMES} --exit"})
+        replay = visit(edge, base, profile, server,
+                       {"args": f"--frames {REPLAY_FRAMES} --exit --replay /replay.json",
+                        "replay": "report.json"})
     finally:
         if server is not None:
             server.shutdown()
             server.server_close()
         shutil.rmtree(root, ignore_errors=True)
         shutil.rmtree(profile, ignore_errors=True)
-    check(first, reload)
+    check(first, reload, replay)
     print("== web demo: ok", flush=True)
     return 0
 

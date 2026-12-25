@@ -92,10 +92,14 @@ AppResult ScriptedApp::init() {
         return AppResult::Failure;
     }
     audio_.init(); // a machine with no playback device runs silent
+    replay_path_ = command_line.replay_path;
     for (const DebugRegistration register_library : app_config_.debug_libraries) {
         register_library({debug_, runtime_, assets_, audio_, app_config_.bundle_path,
                           before_frame_, [this] { adopt_setup(); }, after_load_,
-                          app_config_.modules});
+                          app_config_.modules, replay_path_, summary_});
+    }
+    if (!replay_path_.empty()) { // no library took it
+        SDL_Log("%s: '--replay': not in this build", name_.c_str());
     }
     GameRuntimeOptions runtime_options;
     runtime_options.storage_dir = command_line.storage_dir;
@@ -426,7 +430,11 @@ void ScriptedApp::quit() {
                     mem_category_name(static_cast<MemCategory>(index)),
                     memory.categories[index].peak_bytes);
     }
-    std::printf("}}\n");
+    std::printf("}");
+    for (const auto &[field, value] : summary_) {
+        std::printf(",%s:%s", json_string(field).c_str(), json_string(value).c_str());
+    }
+    std::printf("}\n");
 }
 
 } // namespace cogs::game

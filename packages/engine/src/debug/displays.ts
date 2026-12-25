@@ -4,9 +4,9 @@
 // Debug windows written in TypeScript. A game's debug entry imports the files that define its own
 // before the game's entry; nothing else may, so a release build has none of them.
 
-import requireScriptLibrary from "./require_library";
+import requireLibrary from "./require_library";
 
-requireScriptLibrary("displays", "display_define");
+requireLibrary("displays", "script", "display_define");
 
 interface DisplayDefinition {
     /** What `show` and `hide` call it: one word that no other display has. */

@@ -124,6 +124,10 @@ CommandLine parse_command_line(int argc, const char *const *argv) {
             if (!take_value(argc, argv, index, command_line.simulate_path, command_line)) {
                 break;
             }
+        } else if (argument == "--replay") {
+            if (!take_value(argc, argv, index, command_line.replay_path, command_line)) {
+                break;
+            }
         } else if (argument == "--storage") {
             if (!take_value(argc, argv, index, command_line.storage_dir, command_line)) {
                 break;

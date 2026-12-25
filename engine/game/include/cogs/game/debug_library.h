@@ -3,6 +3,7 @@
 #include "cogs/game/runtime_module.h"
 
 #include <functional>
+#include <map>
 #include <memory>
 #include <string>
 #include <vector>
@@ -34,6 +35,8 @@ struct DebugTarget {
     // run once `runtime` has loaded the game, before any command, and again after a hot reload
     std::vector<std::function<void()>> &after_load;
     std::vector<RuntimeModuleFactory> &modules; // what every runtime is made with
+    std::string &replay_path; // --replay's file; the library that plays it takes it, emptying this
+    std::map<std::string, std::string> &summary; // text fields to add to the exit report's JSON
 };
 
 // Each library's one entry point, called before the game loads.

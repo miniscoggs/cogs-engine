@@ -3,7 +3,7 @@ target_include_directories(cogs_script PUBLIC include PRIVATE private)
 target_link_libraries(cogs_script PUBLIC cogs_core PRIVATE cogs_sol cogs_json)
 cogs_target_warnings(cogs_script)
 
-# the Lua state behind a host, for engine/game and the tests to bind natives with sol2
+# the Lua state behind a host, for engine/game, the headless runner and the tests to bind natives
 add_library(cogs_script_private INTERFACE)
 target_include_directories(cogs_script_private INTERFACE private)
 target_link_libraries(cogs_script_private INTERFACE cogs_script cogs_sol)

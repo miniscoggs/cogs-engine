@@ -1,6 +1,7 @@
 #include "cogs/dev/dev_tools.h"
 
 #include "cogs/debug/debug_host.h"
+#include "replay.h"
 
 #include <SDL3/SDL_log.h>
 #include <SDL3/SDL_platform_defines.h>
@@ -39,6 +40,7 @@ void add_hot_reload(const game::DebugTarget &target) {
 void register_dev_tools(const game::DebugTarget &target) {
     SDL_Log("cogs-dev: tools");
     target.host.commands().allow_dev_tier();
+    add_replay(target);
 #ifndef SDL_PLATFORM_EMSCRIPTEN // a page has no files to watch
     add_hot_reload(target);
 #endif

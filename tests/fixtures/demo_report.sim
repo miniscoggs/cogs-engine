@@ -1,0 +1,9 @@
+# Plays Cog Catcher by keys for a few seconds, then saves a report, for tools/verify.py to replay.
+20 confirm
+40 key Return
+100 right
+120 left
+126 left
+150 right
+200 left
+219 command report

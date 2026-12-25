@@ -240,6 +240,46 @@ function(cogs_add_script_replay_test name)
     set_tests_properties(${name} PROPERTIES PASS_REGULAR_EXPRESSION "final state hash ${arg_HASH}")
 endfunction()
 
+# cogs_add_script_report_test(<name> PROJECT <tsconfig> REPORT <report.json> [ENTRY <file>]
+# [EXPECT_FIXED]) bundles ENTRY, a path from the project's folder and by default its
+# tstl.luaBundleEntry, which must export runReplay (see replayFile in packages/engine), into
+# ${CMAKE_BINARY_DIR}/scripts/<name>/<name>.lua and registers the CTest test <name>, which plays the
+# report with `cogs_headless replay` and passes only when the game ends in the report's state and,
+# with EXPECT_FIXED, accepts the action the report's error is about. A devOnly report needs an entry
+# that also imports the game's debug code.
+function(cogs_add_script_report_test name)
+    cmake_parse_arguments(PARSE_ARGV 1 arg "EXPECT_FIXED" "PROJECT;REPORT;ENTRY" "")
+    if(NOT arg_PROJECT OR NOT arg_REPORT)
+        message(FATAL_ERROR "cogs_add_script_report_test(${name}) needs PROJECT and REPORT")
+    endif()
+    if(NOT TARGET cogs_headless)
+        message(FATAL_ERROR "cogs_add_script_report_test(${name}): cogs_headless is not defined yet")
+    endif()
+    cmake_path(ABSOLUTE_PATH arg_PROJECT BASE_DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}"
+        NORMALIZE OUTPUT_VARIABLE project_file)
+    cmake_path(GET project_file PARENT_PATH project_dir)
+    cmake_path(ABSOLUTE_PATH arg_REPORT BASE_DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}"
+        NORMALIZE OUTPUT_VARIABLE report_file)
+    _cogs_glob_scripts(script_sources "${project_dir}")
+    _cogs_generate_bundle_project("${project_file}" "${name}" "${arg_ENTRY}")
+    _cogs_bundle_project(bundle_project "${name}")
+    _cogs_add_bundle_command("${bundle_project}" "${name}" "Compiling ${arg_PROJECT} to ${name}.lua"
+        ${script_sources} "${project_file}")
+    set(bundle "${CMAKE_BINARY_DIR}/scripts/${name}/${name}.lua")
+    add_custom_target(${name}_bundle ALL DEPENDS "${bundle}" "${bundle}.map")
+
+    cmake_path(RELATIVE_PATH bundle BASE_DIRECTORY "${PROJECT_SOURCE_DIR}"
+        OUTPUT_VARIABLE bundle_from_repo)
+    cmake_path(RELATIVE_PATH report_file BASE_DIRECTORY "${PROJECT_SOURCE_DIR}"
+        OUTPUT_VARIABLE report_from_repo)
+    set(expect_fixed "")
+    if(arg_EXPECT_FIXED)
+        set(expect_fixed --expect-fixed)
+    endif()
+    add_test(NAME ${name} COMMAND cogs_headless replay "${bundle_from_repo}" "${report_from_repo}"
+        ${expect_fixed} WORKING_DIRECTORY "${PROJECT_SOURCE_DIR}")
+endfunction()
+
 # cogs_add_declared_natives(<target> <typings> <module>) reads the functions a native.d.ts declares
 # in cogs_native, whenever it changes, into cogs/<module>/declared_natives.inc on <target>'s include
 # path: a quoted name and a comma a line, for checking against the ones that are registered.

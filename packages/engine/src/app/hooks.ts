@@ -11,6 +11,13 @@ type AppHooksGame = AppGame<unknown, GameAction, unknown, unknown, unknown>;
 interface AppHooks {
     /** Chooses a new game's seed over the one configured; nothing leaves it as it was. */
     seed?: (this: void) => number | undefined;
+    /** Gives the app store's first state, laid over its initial one; not asked when a hot reload carries one. */
+    appState?: (this: void) => unknown;
+    /**
+     * Runs the frame's ticks, with AppGame.tick, in place of the one for each of the batch's that a
+     * real-time game gets; called once a frame, after input, in a turn-based game too.
+     */
+    drive?: (this: void, app: AppHooksGame, batch: cogs_native.FrameBatch) => void;
     /**
      * Whether what the player does reaches the game now. While it answers false, actions, pointers and
      * what they do to the UI are dropped, the end of a press included, and no action counts as held.

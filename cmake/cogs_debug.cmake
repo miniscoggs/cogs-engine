@@ -1,7 +1,7 @@
 # The debug libraries an executable can link beside the debug host, cogs_debug, in the order they
 # register: perf, the performance display; view, the view tree's; assets, the loaded assets';
 # script, the bridge that gives scripts commands and displays; tools, which change a running game;
-# dev, hot reload.
+# dev, hot reload and playing a report.
 set(COGS_DEBUG_LIBRARIES perf view assets script tools dev)
 set(_cogs_debug_perf_option COGS_DEBUG_DISPLAYS)
 set(_cogs_debug_view_option COGS_DEBUG_DISPLAYS)
