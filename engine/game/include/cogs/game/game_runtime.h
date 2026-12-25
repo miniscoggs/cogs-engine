@@ -93,6 +93,8 @@ class GameRuntime {
 
     const GameSetup &setup() const;
     const GameRuntimeOptions &options() const;
+    // Where the game's files are, once startGame has named it; empty when it keeps none.
+    std::string storage_folder() const;
 
     // Hot reload, as engine/dev drives it: the old runtime saves the game, a new one takes the text
     // through carry_state() before load(), then continue_from() the old one.

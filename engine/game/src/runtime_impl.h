@@ -116,6 +116,12 @@ struct RuntimeState {
         }
     }
 
+    std::string storage_folder() const {
+        return options.storage_dir.empty() && options.use_player_folder && !setup.id.empty()
+                   ? storage::player_folder(setup.id)
+                   : options.storage_dir;
+    }
+
     assets::Assets &assets;
     audio::Audio &audio;
     GameRuntimeOptions options;

@@ -16,6 +16,8 @@ union SDL_Event;
 
 namespace cogs::debug {
 
+class ConsoleState; // see console_state.h
+
 // Where a window was last drawn, in target pixels; all zero while hidden.
 struct PanelRect {
     float x = 0.0f;
@@ -48,16 +50,17 @@ struct WindowInfo {
     bool visible = false;
 };
 
-inline constexpr std::string_view stats_window = "perf"; // F1 toggles it
+inline constexpr std::string_view stats_window = "perf"; // F1 toggles it until bound anew
 inline constexpr std::string_view error_window = "error";
+inline constexpr std::string_view console_window = "console"; // the grave key toggles it
 
 #if COGS_DEBUG_HOST
 
 inline constexpr bool debug_host_built = true;
 
 // Dear ImGui over the engine's renderer, drawing the registered windows that are shown; its own are
-// the frame stats, toggled by F1, and the error panel. Per frame,
-// inside Renderer::begin_frame() / end_frame(): begin_frame(app.last_step()), any ImGui calls of
+// the frame stats, the error panel and the console, opened by the grave key. Per frame, inside Renderer::begin_frame() / end_frame():
+// begin_frame(app.last_step()), any ImGui calls of
 // the app's own while it returns true, then end_frame(renderer.pass()) last, so the windows
 // draw over the scene. One host at a time; its ImGui memory counts as MemCategory::ui.
 class DebugHost {
@@ -83,12 +86,18 @@ class DebugHost {
     CommandRegistry &commands() { return commands_; }
     // For App::command(): runs the line; false only in a build without the host.
     bool run_command(std::string_view line);
+    // The console's history and key binds, kept in this folder from now on; in memory until then,
+    // or for an empty name.
+    void use_storage(std::string_view folder);
+    ConsoleState &console();
 
     // For App::claims_input(), once per event and before process_event(): whether the event is the
     // host's, so the game must not see it. F1 and the grave key always are; a press is when it
-    // begins on a window, until released, as is the wheel over one; keys are while ImGui wants them.
+    // begins on a window, until released, as is the wheel over one; keys are when bound, while the
+    // console is open and while ImGui wants them.
     bool claims_input(const SDL_Event &event);
-    // Every SDL event; true when it was the F1 toggle, which the app should then ignore.
+    // Every SDL event; true when it opened or closed the console or ran a bound key's line, and the
+    // app should then ignore it.
     bool process_event(const SDL_Event &event);
     void set_visible(bool visible); // the stats window
     bool visible() const;
@@ -129,6 +138,7 @@ class DebugHost {
     PanelRect window_rect(std::string_view) const { return {}; }
     std::vector<WindowInfo> windows() const { return {}; }
     bool run_command(std::string_view) { return false; }
+    void use_storage(std::string_view) {}
     bool claims_input(const SDL_Event &) { return false; }
     bool process_event(const SDL_Event &) { return false; }
     void set_visible(bool) {}

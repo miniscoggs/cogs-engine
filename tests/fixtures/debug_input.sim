@@ -1,8 +1,10 @@
 # Input for the scripted app fixture in a 1000x600 window. A debug build keeps F1, which shows and
-# hides its stats at the top right, the grave key, and presses on the stats; a release build none.
+# hides its stats at the top right, the grave key, which opens and closes its console across the
+# top, and presses on the stats; a release build none.
 10 key F1
 30 key `
 40 pointer 850 40
 50 pointer 100 300
+55 key `
 60 key F1
 70 pointer 850 40

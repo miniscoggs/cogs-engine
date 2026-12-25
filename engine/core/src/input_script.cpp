@@ -32,6 +32,7 @@ constexpr Command commands[] = {
     {"key", Kind::Key},
     {"keydown", Kind::Key, Phase::Down},
     {"keyup", Kind::Key, Phase::Up},
+    {"text", Kind::Text},
     {"pad", Kind::PadButton},
     {"paddown", Kind::PadButton, Phase::Down},
     {"padup", Kind::PadButton, Phase::Up},
@@ -100,11 +101,24 @@ bool parse_position(std::span<const std::string_view> arguments, InputScriptLine
     return true;
 }
 
+// takes `prefix` off the front of `name`, setting `taken` if it was there
+bool take_prefix(std::string &name, std::string_view prefix, bool &taken) {
+    if (!name.starts_with(prefix)) {
+        return false;
+    }
+    name.erase(0, prefix.size());
+    taken = true;
+    return true;
+}
+
 bool parse_key_name(std::span<const std::string_view> arguments, InputScriptLine &line,
                     std::string &error) {
     std::string name; // may have spaces, eg `Left Shift`
     for (std::string_view word : arguments) {
         name.append(name.empty() ? "" : " ").append(word);
+    }
+    for (bool found = true; found;) {
+        found = take_prefix(name, "Shift+", line.shift) || take_prefix(name, "Ctrl+", line.ctrl);
     }
     const std::optional<input::BindingSource> key = input::parse_binding(name);
     if (!key || key->source != input::InputSource::Key) {
@@ -145,15 +159,15 @@ bool parse_pad_axis(std::span<const std::string_view> arguments, InputScriptLine
     return false;
 }
 
-bool parse_command(std::span<const std::string_view> arguments, InputScriptLine &line,
-                   std::string &error) {
+bool parse_rest(std::span<const std::string_view> arguments, std::string &rest,
+                std::string &error) {
     if (arguments.empty()) {
-        error = "'command' needs a command line after it";
+        error = "'command' and 'text' need something after them";
         return false;
     }
     // as typed, spaces included: the words are views of the one line
     const char *end = arguments.back().data() + arguments.back().size();
-    line.command.assign(arguments.front().data(), end);
+    rest.assign(arguments.front().data(), end);
     return true;
 }
 
@@ -186,7 +200,9 @@ bool parse_line(std::span<const std::string_view> words, InputScriptLine &line,
     case Kind::PadAxis:
         return parse_pad_axis(arguments, line, error);
     case Kind::Command:
-        return parse_command(arguments, line, error);
+        return parse_rest(arguments, line.command, error);
+    case Kind::Text:
+        return parse_rest(arguments, line.text, error);
     case Kind::Action:
         line.action = words[1];
         break;
@@ -209,15 +225,40 @@ SDL_Scancode bound_key(const input::ActionMap &actions, input::ActionId action) 
     return SDL_SCANCODE_UNKNOWN;
 }
 
-void append_key(SDL_Scancode scancode, bool down, const ScriptWindow &window,
+void append_key(SDL_Scancode scancode, bool down, SDL_Keymod modifiers, const ScriptWindow &window,
                 std::vector<SDL_Event> &events) {
     SDL_Event event{};
     event.type = down ? SDL_EVENT_KEY_DOWN : SDL_EVENT_KEY_UP;
     event.key.windowID = window.id;
     event.key.scancode = scancode;
-    event.key.key = SDL_GetKeyFromScancode(scancode, SDL_KMOD_NONE, true);
+    event.key.key = SDL_GetKeyFromScancode(scancode, modifiers, true);
+    event.key.mod = modifiers;
     event.key.down = down;
     events.push_back(event);
+}
+
+// the key of a Key line, its modifiers going down before it and up after it as a player's would
+void append_modified_key(const InputScriptLine &line, bool down, const ScriptWindow &window,
+                         std::vector<SDL_Event> &events) {
+    const SDL_Keymod shift = line.shift ? SDL_KMOD_LSHIFT : SDL_KMOD_NONE;
+    const SDL_Keymod both = shift | (line.ctrl ? SDL_KMOD_LCTRL : SDL_KMOD_NONE);
+    const auto key = static_cast<SDL_Scancode>(line.code);
+    if (!down) {
+        append_key(key, false, both, window, events);
+    }
+    // an event's modifiers include its own key's going down but not coming up
+    if (line.shift && down) {
+        append_key(SDL_SCANCODE_LSHIFT, true, shift, window, events);
+    }
+    if (line.ctrl) {
+        append_key(SDL_SCANCODE_LCTRL, down, down ? both : shift, window, events);
+    }
+    if (line.shift && !down) {
+        append_key(SDL_SCANCODE_LSHIFT, false, SDL_KMOD_NONE, window, events);
+    }
+    if (down) {
+        append_key(key, true, both, window, events);
+    }
 }
 
 void append_pad_button(std::uint32_t button, bool down, std::vector<SDL_Event> &events) {
@@ -293,8 +334,8 @@ bool append_action(const InputScriptLine &line, const input::ActionMap &actions,
         error = "action '" + line.action + "' has no key bound to press";
         return false;
     }
-    append_key(key, true, window, events);
-    append_key(key, false, window, events);
+    append_key(key, true, SDL_KMOD_NONE, window, events);
+    append_key(key, false, SDL_KMOD_NONE, window, events);
     return true;
 }
 
@@ -344,9 +385,17 @@ bool append_script_events(const InputScriptLine &line, const input::ActionMap &a
         break;
     case Kind::Key:
         play_presses(line.phase, [&](bool down) {
-            append_key(static_cast<SDL_Scancode>(line.code), down, window, events);
+            append_modified_key(line, down, window, events);
         });
         break;
+    case Kind::Text: {
+        SDL_Event event{};
+        event.type = SDL_EVENT_TEXT_INPUT;
+        event.text.windowID = window.id;
+        event.text.text = line.text.c_str();
+        events.push_back(event);
+        break;
+    }
     case Kind::PadButton:
         play_presses(line.phase, [&](bool down) { append_pad_button(line.code, down, events); });
         break;

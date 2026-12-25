@@ -1,0 +1,8 @@
+# A second run on console.sim's storage: Up recalls its last line and F5 is still bound. While the
+# console is open a bound key does nothing.
+5 key `
+9 key Up
+13 key F5
+17 key Return
+21 key `
+25 key F5

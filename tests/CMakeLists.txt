@@ -29,7 +29,7 @@ target_link_libraries(cogs_tests PRIVATE cogs_core cogs_assets cogs_audio cogs_i
 cogs_target_warnings(cogs_tests)
 
 if(COGS_DEBUG_HOST) # its commands need no window or GPU
-    target_sources(cogs_tests PRIVATE debug/commands_test.cpp)
+    target_sources(cogs_tests PRIVATE debug/commands_test.cpp debug/console_state_test.cpp)
     target_link_libraries(cogs_tests PRIVATE cogs_debug)
 endif()
 

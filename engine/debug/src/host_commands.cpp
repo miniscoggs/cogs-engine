@@ -1,8 +1,11 @@
 #include "host_commands.h"
 
 #include "cogs/core/version.h"
+#include "cogs/debug/console_state.h"
 #include "cogs/debug/debug_host.h"
+#include "cogs/input/binding_names.h"
 
+#include <optional>
 #include <string>
 #include <utility>
 #include <vector>
@@ -46,8 +49,9 @@ void add_list(CommandRegistry &commands) {
                   }});
 }
 
-// `show` or `hide`
-void add_visibility(DebugHost &host, std::string name, std::string help, bool visible) {
+// `show`, `hide` or, for no `visibility`, `toggle`
+void add_visibility(DebugHost &host, std::string name, std::string help,
+                    std::optional<bool> visibility) {
     const auto displays = [&host] {
         std::vector<std::string> all;
         for (WindowInfo &window : host.windows()) {
@@ -59,10 +63,54 @@ void add_visibility(DebugHost &host, std::string name, std::string help, bool vi
                          std::move(help),
                          Tier::Display,
                          {{"display", ArgumentType::Choice, false, displays}},
-                         [&host, visible](const Values &values, const CommandOutput &print) {
+                         [&host, visibility](const Values &values, const CommandOutput &print) {
                              const auto &display = std::get<std::string>(values[0]);
+                             const bool visible =
+                                 visibility.value_or(!host.window_visible(display));
                              host.show_window(display, visible);
                              print(display + (visible ? " shown" : " hidden"));
+                         }});
+}
+
+std::string key_name(SDL_Scancode key) {
+    return input::binding_text({input::InputSource::Key, static_cast<std::uint32_t>(key)});
+}
+
+SDL_Scancode key_value(const CommandValue &value) {
+    return static_cast<SDL_Scancode>(std::get<std::int64_t>(value));
+}
+
+void add_binds(DebugHost &host) {
+    host.commands().add(
+        {"bind",
+         "has a key run a line while the console is closed; with no line says what it runs, with no "
+         "key lists every bind",
+         Tier::Display,
+         {{"key", ArgumentType::Key, true}, {"line", ArgumentType::Rest, true}},
+         [&host](const Values &values, const CommandOutput &print) {
+             ConsoleState &console = host.console();
+             if (values.empty()) {
+                 for (const auto &[key, line] : console.binds()) {
+                     print(key_name(key) + " runs " + line);
+                 }
+                 return;
+             }
+             const SDL_Scancode key = key_value(values[0]);
+             if (values.size() > 1 && !console.bind(key, std::get<std::string>(values[1]))) {
+                 print("the grave key opens the console, so it cannot be bound");
+                 return;
+             }
+             const std::string *line = console.bound(key);
+             print(key_name(key) + (line != nullptr ? " runs " + *line : " is not bound"));
+         }});
+    host.commands().add({"unbind",
+                         "has a key run nothing",
+                         Tier::Display,
+                         {{"key", ArgumentType::Key}},
+                         [&host](const Values &values, const CommandOutput &print) {
+                             const SDL_Scancode key = key_value(values[0]);
+                             const bool was_bound = host.console().unbind(key);
+                             print(key_name(key) + (was_bound ? " unbound" : " is not bound"));
                          }});
 }
 
@@ -74,6 +122,8 @@ void add_host_commands(DebugHost &host) {
     add_list(commands);
     add_visibility(host, "show", "shows a display", true);
     add_visibility(host, "hide", "hides a display", false);
+    add_visibility(host, "toggle", "shows or hides a display", std::nullopt);
+    add_binds(host);
     commands.add({"clear", "empties the console", Tier::Display, {},
                   [&commands](const Values &, const CommandOutput &) {
                       commands.clear_scrollback();

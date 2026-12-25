@@ -1,9 +1,11 @@
 #include "cogs/debug/debug_host.h"
 
 #include "cogs/core/memory.h"
+#include "console_window.h"
 #include "host_commands.h"
 
 #include <SDL3/SDL_events.h>
+#include <SDL3/SDL_keyboard.h>
 #include <SDL3/SDL_log.h>
 #include <SDL3/SDL_touch.h>
 #include <imgui.h>
@@ -83,13 +85,14 @@ std::uint32_t button_bit(std::uint8_t button) {
     return button >= 1 && button <= 32 ? std::uint32_t{1} << (button - 1) : 0;
 }
 
-bool is_stats_key(const SDL_KeyboardEvent &key) {
-    return key.key == SDLK_F1 || key.scancode == SDL_SCANCODE_F1;
+// Where a key is on the keyboard; F1 also by its name, for one put elsewhere.
+SDL_Scancode key_position(const SDL_KeyboardEvent &key) {
+    return key.key == SDLK_F1 ? SDL_SCANCODE_F1 : key.scancode;
 }
 
 // The keys that are the host's whatever is shown.
 bool is_host_key(const SDL_KeyboardEvent &key) {
-    return is_stats_key(key) || key.scancode == SDL_SCANCODE_GRAVE;
+    return key_position(key) == SDL_SCANCODE_F1 || key.scancode == SDL_SCANCODE_GRAVE;
 }
 
 struct RegisteredWindow {
@@ -121,6 +124,9 @@ struct DebugHost::Impl {
     std::uint32_t game_buttons = 0;
     std::vector<SDL_FingerID> claimed_fingers;
     std::bitset<SDL_SCANCODE_COUNT> claimed_keys;
+    ConsoleState console;
+    ConsoleWindow console_view;
+    bool grave_typing = false; // the last key to go down is the grave key, still held: text is its
 
     RegisteredWindow *find(std::string_view name) const {
         for (const auto &entry : windows) {
@@ -148,8 +154,32 @@ struct DebugHost::Impl {
         entry->visible = visible;
         if (!visible) {
             entry->rect = {};
+            if (initialised) {
+                release_keyboard(name == console_window);
+            }
         }
         return true;
+    }
+
+    bool console_open() const { return find(console_window)->visible; }
+
+    // After a window was hidden. ImGui would do each of these in its next frame, which may be
+    // after more keys, or never when that was its last window.
+    void release_keyboard(bool from_console) {
+        if (from_console) {
+            ImGui::ClearActiveID();
+            ImGui::GetIO().WantCaptureKeyboard = false;
+            ImGui::GetIO().WantTextInput = false;
+        }
+        if (!active() && window != nullptr && SDL_TextInputActive(window)) {
+            SDL_StopTextInput(window);
+        }
+    }
+
+    // The line a key is bound to; null while keys are for typing.
+    const std::string *bound_line(const SDL_KeyboardEvent &key) const {
+        const bool typing = console_open() || (active() && ImGui::GetIO().WantTextInput);
+        return typing ? nullptr : console.bound(key_position(key));
     }
 
     // Whether ImGui would take the mouse at a point of the window. io.WantCaptureMouse answers only
@@ -164,7 +194,8 @@ struct DebugHost::Impl {
     }
 
     bool wants_keyboard() const {
-        return active() && (ImGui::GetIO().WantCaptureKeyboard || ImGui::GetIO().WantTextInput);
+        return active() && (console_open() || ImGui::GetIO().WantCaptureKeyboard ||
+                            ImGui::GetIO().WantTextInput);
     }
 
     bool claims_button(const SDL_MouseButtonEvent &button) {
@@ -215,7 +246,7 @@ struct DebugHost::Impl {
             return wants_keyboard();
         }
         if (key.down && !key.repeat) {
-            claimed_keys[key.scancode] = wants_keyboard();
+            claimed_keys[key.scancode] = wants_keyboard() || bound_line(key) != nullptr;
         }
         const bool claimed = claimed_keys[key.scancode];
         if (!key.down) {
@@ -254,9 +285,14 @@ struct DebugHost::Impl {
         history_count = std::min(history_count + 1, frame_history_length);
     }
 
-    static int prepare_stats() {
+    // where the panels start, below an open console
+    float panel_top() const {
+        return panel_margin + (console_open() ? ConsoleWindow::height() : 0.0f);
+    }
+
+    int prepare_stats() const {
         const float right = ImGui::GetIO().DisplaySize.x - panel_margin;
-        ImGui::SetNextWindowPos(ImVec2(right, panel_margin), ImGuiCond_Always, ImVec2(1.0f, 0.0f));
+        ImGui::SetNextWindowPos(ImVec2(right, panel_top()), ImGuiCond_Always, ImVec2(1.0f, 0.0f));
         ImGui::SetNextWindowBgAlpha(0.85f);
         return ImGuiWindowFlags_NoDecoration | ImGuiWindowFlags_AlwaysAutoResize |
                ImGuiWindowFlags_NoFocusOnAppearing | ImGuiWindowFlags_NoNav |
@@ -272,11 +308,11 @@ struct DebugHost::Impl {
         draw_memory();
     }
 
-    static int prepare_error() {
+    int prepare_error() const {
         const ImVec2 display = ImGui::GetIO().DisplaySize;
         const ImVec2 size(std::min(error_panel_width, display.x - 2.0f * panel_margin),
-                          std::min(error_panel_height, display.y - 2.0f * panel_margin));
-        ImGui::SetNextWindowPos(ImVec2(panel_margin, panel_margin), ImGuiCond_Always);
+                          std::min(error_panel_height, display.y - panel_top() - panel_margin));
+        ImGui::SetNextWindowPos(ImVec2(panel_margin, panel_top()), ImGuiCond_Always);
         ImGui::SetNextWindowSize(size, ImGuiCond_Always);
         return ImGuiWindowFlags_NoResize | ImGuiWindowFlags_NoMove | ImGuiWindowFlags_NoCollapse;
     }
@@ -357,9 +393,12 @@ struct DebugHost::Impl {
 DebugHost::DebugHost() : impl_(std::make_unique<Impl>()) {
     Impl *impl = impl_.get();
     register_window({std::string(stats_window), "Performance", Tier::Display,
-                     [impl] { impl->draw_stats(); }, Impl::prepare_stats});
+                     [impl] { impl->draw_stats(); }, [impl] { return impl->prepare_stats(); }});
     register_window({std::string(error_window), "Error", Tier::Display,
-                     [impl] { impl->draw_error(); }, Impl::prepare_error});
+                     [impl] { impl->draw_error(); }, [impl] { return impl->prepare_error(); }});
+    register_window({std::string(console_window), "Console", Tier::Display,
+                     [this, impl] { impl->console_view.draw(commands_, impl->console); },
+                     ConsoleWindow::prepare});
     add_host_commands(*this);
 }
 
@@ -421,9 +460,11 @@ void DebugHost::shutdown() {
     }
     ImPlot::DestroyContext();
     ImGui::DestroyContext();
-    Impl cleared; // a re-init keeps the windows, which are shown, and the error
+    Impl cleared; // a re-init keeps the windows, which are shown, the error and the console
     cleared.windows = std::move(impl.windows);
     cleared.error = std::move(impl.error);
+    cleared.console = std::move(impl.console);
+    cleared.console_view = std::move(impl.console_view);
     impl = std::move(cleared);
     for (const auto &entry : impl.windows) {
         entry->rect = {};
@@ -473,6 +514,10 @@ bool DebugHost::run_command(std::string_view line) {
     return true;
 }
 
+void DebugHost::use_storage(std::string_view folder) { impl_->console.use_storage(folder); }
+
+ConsoleState &DebugHost::console() { return impl_->console; }
+
 bool DebugHost::claims_input(const SDL_Event &event) {
     switch (event.type) {
     case SDL_EVENT_KEY_DOWN:
@@ -480,7 +525,7 @@ bool DebugHost::claims_input(const SDL_Event &event) {
         return impl_->claims_key(event.key);
     case SDL_EVENT_TEXT_INPUT:
     case SDL_EVENT_TEXT_EDITING:
-        return impl_->wants_keyboard();
+        return impl_->grave_typing || impl_->wants_keyboard();
     case SDL_EVENT_MOUSE_BUTTON_DOWN:
     case SDL_EVENT_MOUSE_BUTTON_UP:
         return impl_->claims_button(event.button);
@@ -500,8 +545,25 @@ bool DebugHost::claims_input(const SDL_Event &event) {
 }
 
 bool DebugHost::process_event(const SDL_Event &event) {
-    if (event.type == SDL_EVENT_KEY_DOWN && is_stats_key(event.key) && !event.key.repeat) {
-        set_visible(!visible());
+    if (event.type == SDL_EVENT_KEY_DOWN) {
+        impl_->grave_typing = event.key.scancode == SDL_SCANCODE_GRAVE;
+        if (impl_->grave_typing) {
+            if (!event.key.repeat) {
+                impl_->show(console_window, !impl_->console_open());
+            }
+            return true;
+        }
+        const std::string *line = event.key.repeat ? nullptr : impl_->bound_line(event.key);
+        if (line != nullptr) {
+            run_command(std::string(*line)); // a copy, as the line may bind the key anew
+            return true;
+        }
+    }
+    if (event.type == SDL_EVENT_KEY_UP && event.key.scancode == SDL_SCANCODE_GRAVE) {
+        impl_->grave_typing = false;
+        return false;
+    }
+    if (event.type == SDL_EVENT_TEXT_INPUT && impl_->grave_typing) {
         return true;
     }
     // only while shown: with no window up no ImGui frames run, so its event queue would grow

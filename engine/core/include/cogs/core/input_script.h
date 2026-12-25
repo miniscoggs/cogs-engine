@@ -19,7 +19,8 @@ struct InputScriptLine {
         Action,    // `frame action`: press and release a key bound to `action`
         Pointer,   // `frame pointer [down|move|up] x y`: the left button; a click with no word
         Touch,     // `frame touch down|move|up x y`: one finger
-        Key,       // `frame key|keydown|keyup NAME`: a key by name, eg `Left Shift`
+        Key,       // `frame key|keydown|keyup NAME`: a key by name, eg `Left Shift`, `Ctrl+Shift+A`
+        Text,      // `frame text CHARACTERS`: what typing gives, without the keys
         PadButton, // `frame pad|paddown|padup BUTTON`, on a simulated controller
         PadAxis,   // `frame axis NAME VALUE`: from -1 to 1, held until the next one
         PadRemove, // `frame padremove`: unplug the simulated controller
@@ -32,10 +33,13 @@ struct InputScriptLine {
     Phase phase = Phase::Tap; // for Pointer, Touch, Key and PadButton
     std::string action;
     std::string command;
+    std::string text;
     std::int32_t x = 0;
     std::int32_t y = 0;
     std::uint32_t code = 0; // an SDL_Scancode, SDL_GamepadButton or SDL_GamepadAxis
     float axis_value = 0.0f;
+    bool shift = false; // for Key: the left one, pressed before it and released after
+    bool ctrl = false;
 };
 
 struct InputScript {
@@ -54,8 +58,9 @@ struct ScriptWindow {
     float pixel_density = 1.0f;
 };
 
-// Appends the SDL events that play `line` on `window`; a Command has none. False, with `error` set,
-// when the action is unknown or has no key bound.
+// Appends the SDL events that play `line` on `window`; a Command has none. A Text's
+// event points into `line`. False, with `error` set, when the action is unknown or has no key
+// bound.
 bool append_script_events(const InputScriptLine &line, const input::ActionMap &actions,
                           const ScriptWindow &window, std::vector<SDL_Event> &events,
                           std::string &error);

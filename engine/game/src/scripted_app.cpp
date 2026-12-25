@@ -1,5 +1,6 @@
 #include "cogs/game/scripted_app.h"
 
+#include "cogs/core/json_text.h"
 #include "cogs/core/memory.h"
 #include "cogs/core/version.h"
 #include "cogs/render/message_screen.h"
@@ -78,24 +79,6 @@ constexpr bool supports_quit() {
 #endif
 }
 
-// `text` as a JSON string, quotes included.
-std::string json_string(std::string_view text) {
-    std::string quoted = "\"";
-    for (char character : text) {
-        if (character == '"' || character == '\\') {
-            quoted += '\\';
-            quoted += character;
-        } else if (static_cast<unsigned char>(character) < 0x20) {
-            char escaped[8];
-            std::snprintf(escaped, sizeof(escaped), "\\u%04x", character);
-            quoted += escaped;
-        } else {
-            quoted += character;
-        }
-    }
-    return quoted + "\"";
-}
-
 } // namespace
 
 ScriptedApp::ScriptedApp(ScriptedAppConfig config)
@@ -137,6 +120,9 @@ AppResult ScriptedApp::init() {
         return AppResult::Continue; // to say so on screen
     }
     adopt_setup();
+    if (debug::debug_host_built) {
+        debug_.use_storage(runtime_->storage_folder());
+    }
 #ifdef COGS_DEV_TOOLS
     hot_reload_ = std::make_unique<dev::HotReload>(assets_, audio_, app_config_.bundle_path);
 #endif

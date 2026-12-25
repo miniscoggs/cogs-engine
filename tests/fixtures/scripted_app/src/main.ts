@@ -90,7 +90,7 @@ const app = startGame({
             running.dispatch({ type: "bump" });
         }
         // tools/verify.py checks which input a debug build keeps for its own windows
-        if (event.type === "pointerDown" || (event.type === "actionPressed" && event.action === "probe")) {
+        if (event.type === "pointerDown" || (event.type === "actionPressed" && (event.action === "probe" || event.action === "bump"))) {
             log(`fixture: ${describeEvent(event)}`);
         }
     },

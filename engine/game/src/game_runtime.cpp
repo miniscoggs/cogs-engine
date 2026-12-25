@@ -522,6 +522,8 @@ bool GameRuntime::load_file(const std::string &bundle_path) {
 const GameSetup &GameRuntime::setup() const { return impl_->setup; }
 const GameRuntimeOptions &GameRuntime::options() const { return impl_->options; }
 
+std::string GameRuntime::storage_folder() const { return impl_->storage_folder(); }
+
 std::optional<std::string> GameRuntime::save_state() {
     RuntimeState &impl = *impl_;
     if (impl.save_ref == LUA_NOREF) {

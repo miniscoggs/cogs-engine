@@ -1,0 +1,17 @@
+# The debug console over the scripted app fixture, which logs the actions that reach it. The keys
+# pressed while the console is open must not: B, bound to bump, does only once it has closed.
+5 keydown `
+5 text `
+5 keyup `
+10 text he
+14 key B
+15 key Space
+18 key Tab
+22 key Backspace
+26 key Return
+30 keydown `
+30 text `
+30 keyup `
+34 key B
+38 command bind F5 version
+42 key F5

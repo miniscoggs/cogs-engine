@@ -916,10 +916,7 @@ storage::Storage *open_storage(lua_State *state) {
     }
     if (!impl.storage_opened) {
         impl.storage_opened = true;
-        std::string folder = impl.options.storage_dir;
-        if (folder.empty() && impl.options.use_player_folder) {
-            folder = storage::player_folder(impl.setup.id);
-        }
+        const std::string folder = impl.storage_folder();
         if (folder.empty()) {
             SDL_Log("game: there is no storage folder, so nothing is kept");
         } else {

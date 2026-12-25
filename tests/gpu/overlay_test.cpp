@@ -251,13 +251,14 @@ TEST_CASE("a registered window is listed, and draws and reports its rectangle wh
         {"probe", "Probe", cogs::debug::Tier::Dev, draw_probe, place_probe}));
     CHECK_FALSE(scene.host.register_window({"probe", "Another", {}, {}, {}}));
     const std::vector<cogs::debug::WindowInfo> windows = scene.host.windows();
-    REQUIRE(windows.size() == 3);
+    REQUIRE(windows.size() == 4);
     CHECK(windows[0].name == "perf");
     CHECK(windows[1].name == "error");
-    CHECK(windows[2].name == "probe");
-    CHECK(windows[2].title == "Probe");
-    CHECK(windows[2].tier == cogs::debug::Tier::Dev);
-    CHECK_FALSE(windows[2].visible);
+    CHECK(windows[2].name == "console");
+    CHECK(windows[3].name == "probe");
+    CHECK(windows[3].title == "Probe");
+    CHECK(windows[3].tier == cogs::debug::Tier::Dev);
+    CHECK_FALSE(windows[3].visible);
     CHECK(scene.draw().pixels == without.pixels);
     CHECK(draws == 0);
 
@@ -354,6 +355,110 @@ TEST_CASE("keys are the host's while a window wants text, and F1 and the grave k
     cogs::test::check_no_device_errors(scene.renderer);
 }
 
+TEST_CASE("the grave key opens the console across the top, which runs what is typed") {
+    OverlayScene scene;
+    const cogs::render::Image without = scene.draw();
+    SDL_Event text{};
+    text.type = SDL_EVENT_TEXT_INPUT;
+    text.text.text = "`";
+    const auto send = [&scene](const SDL_Event &event) {
+        const bool claimed = scene.host.claims_input(event);
+        scene.host.process_event(event);
+        return claimed;
+    };
+    const auto draw_frames = [&scene] {
+        cogs::render::Image image;
+        for (int frame = 0; frame < settle_frames; ++frame) {
+            image = scene.draw();
+        }
+        return image;
+    };
+    CHECK(send(scancode_event(SDL_SCANCODE_GRAVE, true)));
+    CHECK(send(text)); // the character the key itself types
+    CHECK(send(scancode_event(SDL_SCANCODE_GRAVE, false)));
+    CHECK_FALSE(scene.host.process_event(text)); // from elsewhere, so it goes to the console
+    CHECK(scene.host.window_visible("console"));
+    CHECK(send(scancode_event(SDL_SCANCODE_A, true))); // before its first frame, too
+
+    const cogs::render::Image with = draw_frames();
+    const cogs::debug::PanelRect rect = scene.host.window_rect("console");
+    CHECK(rect.x == 0.0f);
+    CHECK(rect.y == 0.0f);
+    CHECK(rect.width == frame_width);
+    CHECK(rect.height > 100.0f);
+    CHECK(rect.height < frame_height / 2.0f);
+    CHECK_FALSE(same_pixel(without, with, 300, 50));
+    CHECK(same_pixel(without, with, 300, static_cast<std::uint32_t>(rect.height) + 5));
+
+    ImGuiIO &io = ImGui::GetIO(); // offscreen there is no SDL backend to hand it events
+    CHECK(io.WantTextInput);      // the input line has the keyboard
+    const auto press = [&io, &draw_frames](ImGuiKey key) {
+        io.AddKeyEvent(key, true);
+        io.AddKeyEvent(key, false);
+        draw_frames();
+    };
+    io.AddInputCharactersUTF8("vers");
+    press(ImGuiKey_Tab);
+    press(ImGuiKey_Enter);
+    const auto &scrollback = scene.host.commands().scrollback();
+    REQUIRE(scrollback.size() == 2);
+    CHECK(scrollback[0] == "> version");
+    io.AddInputCharactersUTF8("help");
+    press(ImGuiKey_Enter); // still typing into the line
+    CHECK(scrollback.size() == 4);
+    press(ImGuiKey_UpArrow);
+    press(ImGuiKey_UpArrow);
+    press(ImGuiKey_Enter);
+    CHECK(scrollback.back() == scrollback[1]);
+
+    scene.host.set_visible(true); // the stats keep clear of it
+    draw_frames();
+    CHECK(scene.host.panel_rect().y >= rect.height);
+    CHECK(send(scancode_event(SDL_SCANCODE_GRAVE, true)));
+    CHECK_FALSE(scene.host.window_visible("console"));
+    CHECK_FALSE(send(scancode_event(SDL_SCANCODE_B, true))); // the game's again at once
+    CHECK_FALSE(send(text));
+    cogs::test::check_no_device_errors(scene.renderer);
+}
+
+TEST_CASE("a bound key runs its line while the console is closed, and the game never sees it") {
+    OverlayScene scene;
+    const auto press = [&scene](SDL_Scancode scancode) {
+        const SDL_Event down = scancode_event(scancode, true);
+        const bool claimed = scene.host.claims_input(down);
+        CHECK(scene.host.process_event(down) == claimed);
+        const SDL_Event up = scancode_event(scancode, false);
+        CHECK(scene.host.claims_input(up) == claimed);
+        scene.host.process_event(up);
+        return claimed;
+    };
+    const auto output = [&scene](const std::string &line) {
+        scene.host.commands().clear_scrollback();
+        scene.host.run_command(line);
+        return scene.host.commands().scrollback().back();
+    };
+    CHECK_FALSE(press(SDL_SCANCODE_F5));
+    CHECK(output("bind F5 show error") == "F5 runs show error");
+    CHECK(press(SDL_SCANCODE_F5));
+    CHECK(scene.host.window_visible("error"));
+    CHECK(output("bind F5") == "F5 runs show error");
+    CHECK(output("bind") == "F5 runs show error");
+    CHECK(output("bind ` version") == "the grave key opens the console, so it cannot be bound");
+
+    CHECK(output("bind F5 bind F5 hide error") == "F5 runs bind F5 hide error");
+    CHECK(press(SDL_SCANCODE_F5)); // a line that binds its own key anew
+    CHECK(output("bind F5") == "F5 runs hide error");
+    scene.host.show_window("console");
+    CHECK(scene.host.claims_input(scancode_event(SDL_SCANCODE_F5, true)));
+    CHECK_FALSE(scene.host.process_event(scancode_event(SDL_SCANCODE_F5, true)));
+    CHECK(scene.host.window_visible("error"));
+    scene.host.show_window("console", false);
+    CHECK(output("unbind F5") == "F5 unbound");
+    CHECK(output("unbind F5") == "F5 is not bound");
+    CHECK_FALSE(scene.host.process_event(scancode_event(SDL_SCANCODE_F5, true)));
+    cogs::test::check_no_device_errors(scene.renderer);
+}
+
 TEST_CASE("the host's commands show and hide windows and describe the rest") {
     using Lines = std::vector<std::string>;
     cogs::debug::DebugHost host; // needs no renderer until it draws
@@ -368,6 +473,8 @@ TEST_CASE("the host's commands show and hide windows and describe the rest") {
     CHECK(host.window_visible("perf"));
     CHECK(output("hide perf") == Lines{"perf hidden"});
     CHECK_FALSE(host.window_visible("perf"));
+    CHECK(output("toggle perf") == Lines{"perf shown"});
+    CHECK(output("toggle perf") == Lines{"perf hidden"});
     CHECK(output("show nothing").back() == "usage: show <display>");
     host.register_window({"probe", "Probe", {}, {}, {}});
     CHECK(commands.complete("show p").candidates == Lines{"perf", "probe"});

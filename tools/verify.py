@@ -24,6 +24,7 @@ import json
 import os
 import platform
 import re
+import shutil
 import struct
 import subprocess
 import sys
@@ -77,6 +78,10 @@ WINDOW_SAFE_POINTS = (8, 16, 24, 32)  # left, top, right, bottom
 DEBUG_INPUT_SCRIPT = REPO_ROOT / "tests" / "fixtures" / "debug_input.sim"
 DEBUG_INPUT_FRAMES = 80  # past the script's last line
 DEBUG_COMMANDS_SCRIPT = REPO_ROOT / "tests" / "fixtures" / "debug_commands.sim"
+# played in turn on one storage folder
+CONSOLE_SCRIPTS = [REPO_ROOT / "tests" / "fixtures" / name
+                   for name in ("console.sim", "console_again.sim")]
+CONSOLE_FRAMES = 50  # past either script's last line
 ERRORS_APP = "errors"  # tests/errors, a game that throws on request
 ERRORS_SCRIPTS = REPO_ROOT / "tests" / "fixtures" / "errors"
 ERRORS_LOG = "faulty: "  # what starts the lines it logs
@@ -243,10 +248,10 @@ def json_summary(label, output):
 
 
 def run_scripted_app_smoke(preset, environment, app, app_dir, label, flags=(), frames=20,
-                           log_prefix=None, expected_log=()):
+                           log_prefix=None, expected_log=(), storage=None):
     """Runs a scripted app, a game built from a bundle, which must draw, quit cleanly and end its
     report with a JSON summary showing no script or WebGPU errors. The lines it logs that start
-    with log_prefix must be expected_log. Returns the summary, or None on web, where the app is
+    with log_prefix, or any of several, must be expected_log. Returns the summary, or None on web, where the app is
     not run."""
     label = f"{preset} {label}"
     if is_web(preset):
@@ -258,7 +263,8 @@ def run_scripted_app_smoke(preset, environment, app, app_dir, label, flags=(), f
         print(f"\n== {label}: found {', '.join(names)}", flush=True)
         return None
     executable = app_dir / (f"{app}.exe" if IS_WINDOWS else app)
-    storage = REPO_ROOT / "build" / preset / "smoke" / "storage" / app  # not the player's folder
+    # not the player's folder
+    storage = storage or REPO_ROOT / "build" / preset / "smoke" / "storage" / app
     command = [str(executable), "--frames", str(frames), "--exit", *SOFTWARE_FLAGS, "--storage",
                str(storage), *flags]
     output = run(label, command, environment, SMOKE_TIMEOUT_SECONDS, capture_output=True)
@@ -306,7 +312,7 @@ def run_debug_input_smoke(preset, environment, app_dir):
     beside, on_stats = "fixture: pointerDown 0 100,300", "fixture: pointerDown 0 850,40"
     probe = "fixture: actionPressed probe"
     expected = ([beside, on_stats] if preset.endswith("-debug")
-                else [probe, probe, on_stats, beside, probe, on_stats])
+                else [probe, probe, on_stats, beside, probe, probe, on_stats])
     run_scripted_app_smoke(preset, environment, SCRIPTED_APP, app_dir, "debug input smoke",
                            ["--size", GALLERY_WINDOW, "--display-scale", "1", "--simulate",
                             str(DEBUG_INPUT_SCRIPT)],
@@ -328,6 +334,23 @@ def run_debug_commands_smoke(preset, environment, app_dir):
     run_scripted_app_smoke(preset, environment, SCRIPTED_APP, app_dir, "debug commands smoke",
                            ["+show", "perf", "--simulate", str(DEBUG_COMMANDS_SCRIPT)],
                            log_prefix=prefix, expected_log=[prefix + line for line in expected])
+
+
+def run_console_smoke(preset, environment, app_dir):
+    """Types into the debug console of the scripted fixture, which logs the actions that reach it:
+    none may while the console is open. A second run must have the first's history and binds."""
+    version_source = REPO_ROOT / "engine" / "core" / "src" / "version.cpp"
+    version = re.search(r'return "(.+?)"', version_source.read_text(encoding="utf-8")).group(1)
+    helped = "cogs-debug: > list shows every command, help <command> says how to use one"
+    versioned = f"cogs-debug: > Cogs {version}"
+    expected = [[helped, "fixture: actionPressed bump", "cogs-debug: > F5 runs version", versioned],
+                [helped, versioned]]
+    storage = REPO_ROOT / "build" / preset / "smoke" / "storage" / "console"
+    shutil.rmtree(storage, ignore_errors=True)
+    for script, logged in zip(CONSOLE_SCRIPTS, expected):
+        run_scripted_app_smoke(preset, environment, SCRIPTED_APP, app_dir,
+                               f"debug {script.stem} smoke", ["--simulate", str(script)],
+                               CONSOLE_FRAMES, ("cogs-debug: > ", "fixture: "), logged, storage)
 
 
 def run_errors_smoke(preset, environment, app_dir):
@@ -390,6 +413,8 @@ def run_smoke_checks(preset, environment):
     run_window_flags_smoke(preset, environment, SCRIPTED_APP, build_dir / "tests" / "scripted_app")
     run_debug_input_smoke(preset, environment, build_dir / "tests" / "scripted_app")
     run_debug_commands_smoke(preset, environment, build_dir / "tests" / "scripted_app")
+    if preset.endswith("-debug"):
+        run_console_smoke(preset, environment, build_dir / "tests" / "scripted_app")
     run_errors_smoke(preset, environment, build_dir / "tests" / "errors")
     executable = playground_dir / ("playground.exe" if IS_WINDOWS else "playground")
     command = [str(executable), "--frames", "120", "--exit"]

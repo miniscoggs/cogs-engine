@@ -100,7 +100,10 @@ TEST_CASE("a malformed input script line is an error naming the line") {
                              "5 axis left_x far",
                              "5 axis sideways 1",
                              "5 padremove now",
-                             "5 command"}) {
+                             "5 command",
+                             "5 text",
+                             "5 key Shift+",
+                             "5 key Alt+A"}) {
         CAPTURE(text);
         const cogs::InputScript script =
             cogs::parse_input_script(std::string("1 confirm\n") + text);
@@ -117,6 +120,44 @@ TEST_CASE("a command step keeps its line as typed and plays no events") {
     CHECK(script.lines[0].kind == InputScriptLine::Kind::Command);
     CHECK(script.lines[0].command == "say  \"two  words\"");
     CHECK(events_for(script, cogs::input::default_action_map(), {7}).empty());
+}
+
+TEST_CASE("a text step types its characters as they are") {
+    const cogs::InputScript script = cogs::parse_input_script("5 text say  \"\xC2\xA3 1\"\n");
+    REQUIRE(script.error.empty());
+    const std::vector<SDL_Event> events =
+        events_for(script, cogs::input::default_action_map(), {7});
+    REQUIRE(events.size() == 1);
+    CHECK(events[0].type == SDL_EVENT_TEXT_INPUT);
+    CHECK(events[0].text.windowID == 7);
+    CHECK(std::string(events[0].text.text) == "say  \"\xC2\xA3 1\"");
+}
+
+TEST_CASE("a key step's Shift and Ctrl go down before the key and up after it") {
+    struct Expected {
+        SDL_Scancode scancode;
+        bool down;
+        int modifiers;
+    };
+    const int shift = SDL_KMOD_LSHIFT;
+    const int both = SDL_KMOD_LSHIFT | SDL_KMOD_LCTRL;
+    const std::vector<Expected> expected = {
+        {SDL_SCANCODE_LSHIFT, true, shift},  {SDL_SCANCODE_LCTRL, true, both},
+        {SDL_SCANCODE_A, true, both},        {SDL_SCANCODE_A, false, both},
+        {SDL_SCANCODE_LCTRL, false, shift},  {SDL_SCANCODE_LSHIFT, false, SDL_KMOD_NONE},
+    };
+    for (const char *text : {"0 key Ctrl+Shift+A", "0 keydown Shift+Ctrl+A\n1 keyup Shift+Ctrl+A"}) {
+        CAPTURE(text);
+        const std::vector<SDL_Event> events =
+            events_for(cogs::parse_input_script(text), cogs::input::default_action_map(), {7});
+        REQUIRE(events.size() == expected.size());
+        for (std::size_t index = 0; index < events.size(); ++index) {
+            CAPTURE(index);
+            CHECK(events[index].key.scancode == expected[index].scancode);
+            CHECK(events[index].key.down == expected[index].down);
+            CHECK(events[index].key.mod == expected[index].modifiers);
+        }
+    }
 }
 
 TEST_CASE("an empty input script has no lines and no error") {

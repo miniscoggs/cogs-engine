@@ -24,11 +24,12 @@ add_library(cogs_imgui STATIC
     "${imgui_SOURCE_DIR}/imgui_widgets.cpp"
     "${imgui_SOURCE_DIR}/backends/imgui_impl_sdl3.cpp"
     "${imgui_SOURCE_DIR}/backends/imgui_impl_wgpu.cpp"
+    "${imgui_SOURCE_DIR}/misc/cpp/imgui_stdlib.cpp"
     "${implot_SOURCE_DIR}/implot.cpp"
     "${implot_SOURCE_DIR}/implot_items.cpp"
 )
 target_include_directories(cogs_imgui SYSTEM PUBLIC "${imgui_SOURCE_DIR}"
-    "${imgui_SOURCE_DIR}/backends" "${implot_SOURCE_DIR}")
+    "${imgui_SOURCE_DIR}/backends" "${imgui_SOURCE_DIR}/misc/cpp" "${implot_SOURCE_DIR}")
 # the WebGPU backend's flavour: Dawn natively, and emdawnwebgpu (Dawn's own port) on web
 target_compile_definitions(cogs_imgui PUBLIC IMGUI_IMPL_WEBGPU_BACKEND_DAWN
     IMGUI_DISABLE_OBSOLETE_FUNCTIONS)
