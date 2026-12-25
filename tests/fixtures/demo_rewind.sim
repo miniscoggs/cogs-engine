@@ -1,0 +1,11 @@
+# Plays Cog Catcher, saves a report, goes back two seconds and saves another, for tools/verify.py to
+# compare. The key pressed after that must not reach the game.
+20 confirm
+40 key Return
+100 right
+130 left
+250 left
+300 command report
+301 command rewind 2
+305 left
+310 command report

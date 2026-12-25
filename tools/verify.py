@@ -99,6 +99,9 @@ DEBUG_STEP_SCRIPT = REPO_ROOT / "tests" / "fixtures" / "debug_step.sim"
 DEBUG_STEP_FRAMES = 40  # well past the last tick stepped
 DEMO_SET_SCRIPT = REPO_ROOT / "tests" / "fixtures" / "demo_set.sim"
 DEMO_SET_FRAMES = 185  # past the script's last line
+DEMO_REWIND_SCRIPT = REPO_ROOT / "tests" / "fixtures" / "demo_rewind.sim"
+DEMO_REWIND_FRAMES = 330  # past the script's last line
+DEMO_REWIND_TICKS = 60  # two seconds of them
 DEMO_DEBUG_REPLAY = "demo_debug_report"  # the CTest test whose bundle replays a devOnly report
 DEBUG_DISPLAYS_SCRIPT = REPO_ROOT / "tests" / "fixtures" / "debug_displays.sim"
 DEBUG_DISPLAYS_FRAMES = 80  # past the script's last line
@@ -437,7 +440,8 @@ def run_debug_displays_smoke(preset, environment, app_dir):
 def run_debug_windows_smoke(preset, environment, app_dir):
     """Opens every display over the demo, those written in TypeScript too, whose last frame must
     have them all."""
-    displays = ["perf", "view", "assets", "log", "state"]  # as registered, the demo's own last
+    # as registered, the demo's own last
+    displays = ["perf", "view", "assets", "log", "state", "timeline"]
     flags = [flag for display in displays for flag in ("+show", display)]
     summary = run_scripted_app_smoke(preset, environment, DEMO_APP, app_dir, "debug windows smoke",
                                      flags)
@@ -559,6 +563,29 @@ def run_set_smoke(preset, environment, build_dir):
         environment, SMOKE_TIMEOUT_SECONDS)
 
 
+def run_rewind_smoke(preset, environment, build_dir):
+    """Plays the demo by a script that saves a report, goes back two seconds and saves another. The
+    second must be the first's game as many ticks earlier, and replay to the state it holds."""
+    label = f"{preset} demo rewind smoke"
+    storage = REPO_ROOT / "build" / preset / "smoke" / "storage" / "demo_rewind"
+    shutil.rmtree(storage, ignore_errors=True)
+    summary = run_scripted_app_smoke(
+        preset, environment, DEMO_APP, build_dir / "apps" / "demo", "demo rewind smoke",
+        ["--simulate", str(DEMO_REWIND_SCRIPT)], DEMO_REWIND_FRAMES, storage=storage)
+    paths = sorted((storage / "reports").glob("*.json"))
+    if len(paths) != 2 or not summary.get("paused_frames"):
+        raise VerifyError(f"{label}: saved {len(paths)} reports, expected two: {summary}")
+    played, rewound = (json.loads(path.read_bytes())["data"]["replay"] for path in paths)
+    kept = [entry for entry in played["actions"] if entry["tick"] <= rewound["ticks"]]
+    if played["ticks"] - rewound["ticks"] != DEMO_REWIND_TICKS or rewound["actions"] != kept:
+        raise VerifyError(f"{label}: went from tick {played['ticks']} to {rewound['ticks']} with "
+                          f"the actions {rewound['actions']}")
+    bundle = build_dir / "scripts" / DEMO_DEBUG_REPLAY / f"{DEMO_DEBUG_REPLAY}.lua"
+    run(f"{preset} demo rewind replay",
+        [str(app_binary(preset, "cogs_headless")), "replay", str(bundle), str(paths[1])],
+        environment, SMOKE_TIMEOUT_SECONDS)
+
+
 def check_rules_reports(label, reports):
     """Each must hold what the failing game's rules threw on: the action, payload and all."""
     for report in reports:
@@ -644,6 +671,7 @@ def run_smoke_checks(preset, environment):
         run_report_smoke(preset, environment, build_dir)
         run_replay_smoke(preset, environment, build_dir / "apps" / "demo")
         run_set_smoke(preset, environment, build_dir)
+        run_rewind_smoke(preset, environment, build_dir)
     run_errors_smoke(preset, environment, build_dir / "tests" / "errors")
     executable = playground_dir / ("playground.exe" if IS_WINDOWS else "playground")
     command = [str(executable), "--frames", "120", "--exit"]
