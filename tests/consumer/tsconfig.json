@@ -1,0 +1,8 @@
+{
+  "extends": "./.cogs/engine/tsconfig.game.json",
+  "tstl": {
+    "luaBundle": "consumer_game.lua",
+    "luaBundleEntry": "src/main.ts"
+  },
+  "include": ["src"]
+}

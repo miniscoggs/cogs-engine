@@ -6,9 +6,12 @@
 Copies tests/consumer out of the repository, to the folder `consumer` under COGS_REHEARSAL_DIR (by
 default `cogs` in the system's temporary folder), configures it there with this checkout as the
 engine, builds it and runs it: it must print the engine's version. The engine must bring its
-headless runner and leave out its own tests and apps.
+headless runner and leave out its own tests and apps. The consumer's scripts must type-check and lint
+through its own configs, its tests must pass, and its bundles must name no file by where this machine
+keeps it.
 """
 
+import json
 import os
 import shutil
 import subprocess
@@ -18,19 +21,63 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 from build_paths import REPO_ROOT, cache_dir, empty_rehearsal_dir  # noqa: E402
 from toolchain_env import IS_WINDOWS, ToolError, msvc_environment  # noqa: E402
-from verify import engine_version  # noqa: E402
+from verify import bundle_modules, engine_version  # noqa: E402
 
 CONSUMER_SOURCE = REPO_ROOT / "tests" / "consumer"
 RUN_TIMEOUT_SECONDS = 60
 EXE_SUFFIX = ".exe" if IS_WINDOWS else ""
+GAME_ENTRY = "src.main"
+# what a module's name may start with: the game's own scripts, and the engine and the generated test
+# entry in the game's .cogs folder
+MODULE_PREFIXES = ("src.", "_cogs.")
+SOURCE_FOLDERS = ("src", ".cogs")
 
 
-def run(command, environment):
+def run(command, environment, folder=None):
     print(f"\n== consumer check: {' '.join(command)}", flush=True)
     # shell on Windows so PATH lookups honour the imported environment
-    completed = subprocess.run(command, env=environment, shell=IS_WINDOWS)
+    completed = subprocess.run(command, cwd=folder, env=environment, shell=IS_WINDOWS)
     if completed.returncode != 0:
         raise ToolError(f"{' '.join(command[:2])} failed with exit code {completed.returncode}")
+
+
+def check_bundle(source_dir, bundle):
+    """The bundle and its map must be the same wherever the game's folder is."""
+    for module in bundle_modules(bundle):
+        if module != "lualib_bundle" and not module.startswith(MODULE_PREFIXES):
+            raise ToolError(f"{bundle.name} has the module {module}, named from outside the game")
+
+    map_file = Path(f"{bundle}.map")
+    for source in json.loads(map_file.read_text(encoding="utf-8"))["sources"]:
+        # normpath and not resolve, which would follow the link to the engine
+        located = Path(os.path.normpath(bundle.parent / source))
+        if not located.is_file() or not located.is_relative_to(source_dir) or \
+                located.relative_to(source_dir).parts[0] not in SOURCE_FOLDERS:
+            raise ToolError(f"{map_file.name} has the source {source}, which is not in the game")
+
+    for path in (bundle, map_file):
+        content = path.read_text(encoding="utf-8").lower()
+        for folder in (source_dir, REPO_ROOT, Path.home()):
+            name = folder.as_posix().lower()
+            for form in (name, name.replace("/", "\\"), name.replace("/", "\\\\"),
+                         name.replace("/", ".")):
+                if form in content:
+                    raise ToolError(f"{path.name} contains {form}")
+    print(f"\n== consumer check: {bundle.name} names nothing outside the game", flush=True)
+
+
+def check_scripts(source_dir, build_dir, environment):
+    tools = REPO_ROOT / "node_modules"
+    run(["node", str(tools / "typescript" / "bin" / "tsc"), "--noEmit", "-p", "tsconfig.json"],
+        environment, source_dir)
+    run(["node", str(tools / "eslint" / "bin" / "eslint.js"), "--max-warnings", "0", "src"],
+        environment, source_dir)
+    game, tests = (build_dir / "scripts" / name / f"{name}.lua"
+                   for name in ("consumer_game", "consumer_script_tests"))
+    if GAME_ENTRY not in bundle_modules(game):
+        raise ToolError(f"{game.name} has no module {GAME_ENTRY}")
+    check_bundle(source_dir, game)
+    check_bundle(source_dir, tests)
 
 
 def check_consumer():
@@ -43,6 +90,9 @@ def check_consumer():
          "-DCMAKE_BUILD_TYPE=Debug", f"-DCOGS_ENGINE_DIR={REPO_ROOT.as_posix()}",
          f"-DCOGS_CACHE_DIR={cache_dir().as_posix()}", *compilers], environment)
     run(["cmake", "--build", str(build_dir)], environment)
+    run(["ctest", "--test-dir", str(build_dir), "--output-on-failure", "--no-tests=error"],
+        environment)
+    check_scripts(source_dir, build_dir, environment)
 
     engine_build = build_dir / "cogs-engine"
     if not (engine_build / "apps" / "headless" / f"cogs_headless{EXE_SUFFIX}").is_file():

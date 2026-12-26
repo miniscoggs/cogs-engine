@@ -5,11 +5,95 @@
 # tools/build_script_bundle.mjs) into ${CMAKE_BINARY_DIR}/scripts/<name>/<name>.lua and
 # <name>.lua.map, before <target> builds. A type error in those files fails the build. On web the
 # directory is preloaded into <target> at /scripts/<name>.
-# Needs the engine's npm workspace installed (npm ci in the engine folder).
+# A project outside the engine's folder gets .cogs/engine, a link to the engine, beside its tsconfig:
+# TypeScriptToLua bundles only files under the project's own folder.
+# Needs the engine's npm workspace, which is installed below when the engine is a subproject and
+# otherwise by `npm ci` in the engine's folder.
+
+# Runs npm ci in the engine's folder when its node_modules is missing or older than the lock file.
+function(_cogs_install_node_modules)
+    set(lock_file "${COGS_ENGINE_ROOT}/package-lock.json")
+    set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${lock_file}")
+    # npm writes its own lock file last; IS_NEWER_THAN is also true when that is missing
+    if(NOT "${lock_file}" IS_NEWER_THAN "${COGS_ENGINE_ROOT}/node_modules/.package-lock.json")
+        return()
+    endif()
+    find_program(COGS_NPM NAMES npm.cmd npm REQUIRED) # on Windows plain npm is a shell script
+    message(STATUS "Installing the engine's script tools (npm ci in ${COGS_ENGINE_ROOT})")
+    execute_process(COMMAND "${COGS_NPM}" ci --include=dev --no-audit --no-fund
+        WORKING_DIRECTORY "${COGS_ENGINE_ROOT}" RESULT_VARIABLE result)
+    if(NOT result EQUAL 0)
+        message(FATAL_ERROR "npm ci failed in ${COGS_ENGINE_ROOT}: ${result}")
+    endif()
+endfunction()
+
+if(NOT PROJECT_IS_TOP_LEVEL)
+    _cogs_install_node_modules()
+endif()
+
+# Sets out_var to the folder link leads to, or to nothing when it leads nowhere.
+function(_cogs_linked_dir out_var link)
+    set(linked_dir "")
+    if(EXISTS "${link}")
+        file(REAL_PATH "${link}" linked_dir)
+    endif()
+    set(${out_var} "${linked_dir}" PARENT_SCOPE)
+endfunction()
+
+# Makes link a link to the engine's folder, replacing one that points elsewhere: a junction on
+# Windows, which needs no privilege, and a symbolic link on other systems.
+function(_cogs_link_engine link)
+    file(REAL_PATH "${COGS_ENGINE_ROOT}" engine_dir)
+    _cogs_linked_dir(linked_dir "${link}")
+    if(linked_dir STREQUAL engine_dir)
+        return()
+    endif()
+    cmake_path(GET link PARENT_PATH parent_dir)
+    file(MAKE_DIRECTORY "${parent_dir}")
+    cmake_path(NATIVE_PATH link native_link)
+    if(IS_SYMLINK "${link}")
+        if(CMAKE_HOST_WIN32)
+            execute_process(COMMAND cmd /c rmdir "${native_link}") # the link, never what it points to
+        else()
+            file(REMOVE "${link}")
+        endif()
+    endif()
+    if(CMAKE_HOST_WIN32)
+        cmake_path(NATIVE_PATH engine_dir native_engine)
+        execute_process(COMMAND cmd /c mklink /J "${native_link}" "${native_engine}"
+            OUTPUT_QUIET ERROR_VARIABLE reason)
+    else()
+        execute_process(COMMAND "${CMAKE_COMMAND}" -E create_symlink "${engine_dir}" "${link}"
+            ERROR_VARIABLE reason)
+    endif()
+    string(STRIP "${reason}" reason)
+    _cogs_linked_dir(linked_dir "${link}")
+    if(NOT linked_dir STREQUAL engine_dir)
+        message(FATAL_ERROR "cannot link ${link} to the engine in ${engine_dir}: ${reason}\n"
+            "If something else is at that path, delete it and configure again.")
+    endif()
+endfunction()
+
+# Sets out_root to the folder the project's modules and tests are named from: the engine's for a
+# project inside it, else the project's own; and out_engine to where that folder has the engine,
+# which outside it is a link made here.
+function(_cogs_script_root out_root out_engine project_dir)
+    cmake_path(IS_PREFIX COGS_ENGINE_ROOT "${project_dir}" NORMALIZE is_inside_engine)
+    if(is_inside_engine)
+        set(root "${COGS_ENGINE_ROOT}")
+        set(engine "${COGS_ENGINE_ROOT}")
+    else()
+        set(root "${project_dir}")
+        set(engine "${project_dir}/.cogs/engine")
+        _cogs_link_engine("${engine}")
+    endif()
+    set(${out_root} "${root}" PARENT_SCOPE)
+    set(${out_engine} "${engine}" PARENT_SCOPE)
+endfunction()
 
 # Adds the command that builds project_file into ${CMAKE_BINARY_DIR}/scripts/<name>/<name>.lua and
-# its map; the remaining arguments are extra files it depends on.
-function(_cogs_add_bundle_command project_file name comment)
+# its map, naming files in errors from root; the remaining arguments are extra files it depends on.
+function(_cogs_add_bundle_command project_file name root comment)
     find_program(COGS_NODE node REQUIRED)
     set(builder "${COGS_ENGINE_ROOT}/tools/build_script_bundle.mjs")
     set(output_dir "${CMAKE_BINARY_DIR}/scripts/${name}")
@@ -18,8 +102,9 @@ function(_cogs_add_bundle_command project_file name comment)
         OUTPUT "${bundle}" "${bundle}.map"
         COMMAND "${COGS_NODE}" "${builder}" "${project_file}" "${output_dir}" "${name}"
         DEPENDS ${ARGN} "${project_file}" "${COGS_ENGINE_ROOT}/tsconfig.base.json"
-            "${COGS_ENGINE_ROOT}/package-lock.json" "${builder}"
-        WORKING_DIRECTORY "${COGS_ENGINE_ROOT}"
+            "${COGS_ENGINE_ROOT}/tsconfig.game.json" "${COGS_ENGINE_ROOT}/package-lock.json"
+            "${builder}"
+        WORKING_DIRECTORY "${root}"
         COMMENT "${comment}"
         VERBATIM
     )
@@ -34,13 +119,15 @@ function(_cogs_glob_scripts out_var project_dir)
     set(${out_var} "${sources}" PARENT_SCOPE)
 endfunction()
 
-# Sets out_var to the JSON "paths" of a generated tsconfig in generated_dir: @cogs/engine, then the
-# project file's own entries. TSTL resolves an inherited entry against generated_dir and joins each
+# Sets out_var to the JSON "compilerOptions" of a generated tsconfig in generated_dir: "paths" with
+# @cogs/engine, then the project file's own entries; and outside the engine's folder a "rootDir",
+# which inside it is inherited. TSTL resolves an inherited entry against generated_dir and joins each
 # target onto it, so every target is rewritten relative to that directory.
-function(_cogs_generated_paths out_var project_file generated_dir)
-    cmake_path(RELATIVE_PATH COGS_ENGINE_ROOT BASE_DIRECTORY "${generated_dir}"
-        OUTPUT_VARIABLE repo_from_generated)
-    set(engine_src "${repo_from_generated}/packages/engine/src")
+function(_cogs_generated_options out_var project_file generated_dir)
+    cmake_path(GET project_file PARENT_PATH project_dir)
+    _cogs_script_root(root engine_dir "${project_dir}")
+    cmake_path(RELATIVE_PATH engine_dir BASE_DIRECTORY "${generated_dir}")
+    set(engine_src "${engine_dir}/packages/engine/src")
     set(paths "{}")
     string(JSON paths SET "${paths}" "@cogs/engine" "[\"${engine_src}/index.ts\"]")
     string(JSON paths SET "${paths}" "@cogs/engine/*" "[\"${engine_src}/*\"]")
@@ -48,7 +135,6 @@ function(_cogs_generated_paths out_var project_file generated_dir)
     file(READ "${project_file}" project_json)
     string(JSON count ERROR_VARIABLE no_paths LENGTH "${project_json}" compilerOptions paths)
     if(NOT no_paths AND count GREATER 0)
-        cmake_path(GET project_file PARENT_PATH project_dir)
         math(EXPR last "${count} - 1")
         foreach(index RANGE ${last})
             string(JSON alias MEMBER "${project_json}" compilerOptions paths ${index})
@@ -64,7 +150,12 @@ function(_cogs_generated_paths out_var project_file generated_dir)
             string(JSON paths SET "${paths}" "${alias}" "${targets}")
         endforeach()
     endif()
-    set(${out_var} "${paths}" PARENT_SCOPE)
+    set(options "{}")
+    string(JSON options SET "${options}" paths "${paths}")
+    if(NOT root STREQUAL COGS_ENGINE_ROOT)
+        string(JSON options SET "${options}" rootDir "\"${root}\"")
+    endif()
+    set(${out_var} "${options}" PARENT_SCOPE)
 endfunction()
 
 # Sets out_var to where cogs_add_scripts generates the tsconfig of the bundle <name>.
@@ -90,12 +181,12 @@ function(_cogs_generate_bundle_project project_file name entry)
 
     _cogs_bundle_project(bundle_project "${name}")
     cmake_path(GET bundle_project PARENT_PATH generated_dir)
-    _cogs_generated_paths(paths "${project_file}" "${generated_dir}")
+    _cogs_generated_options(options "${project_file}" "${generated_dir}")
     set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${project_file}")
     file(CONFIGURE OUTPUT "${bundle_project}" CONTENT
 "{
   \"extends\": \"${project_file}\",
-  \"compilerOptions\": { \"paths\": ${paths} },
+  \"compilerOptions\": ${options},
   \"include\": [],
   \"files\": [\"${entry}\"],
   \"tstl\": { \"luaBundleEntry\": \"${entry}\" }
@@ -127,7 +218,8 @@ function(cogs_add_scripts target)
     _cogs_bundle_project(bundle_project "${arg_OUTPUT_NAME}")
     set(output_dir "${CMAKE_BINARY_DIR}/scripts/${arg_OUTPUT_NAME}")
     set(bundle "${output_dir}/${arg_OUTPUT_NAME}.lua")
-    _cogs_add_bundle_command("${bundle_project}" "${arg_OUTPUT_NAME}"
+    _cogs_script_root(root engine_dir "${project_dir}")
+    _cogs_add_bundle_command("${bundle_project}" "${arg_OUTPUT_NAME}" "${root}"
         "Compiling ${arg_PROJECT} to ${arg_OUTPUT_NAME}.lua" ${script_sources} "${project_file}")
     add_custom_target(${target}_scripts_${arg_OUTPUT_NAME} DEPENDS "${bundle}" "${bundle}.map")
     add_dependencies(${target} ${target}_scripts_${arg_OUTPUT_NAME})
@@ -141,9 +233,11 @@ endfunction()
 
 # cogs_add_script_tests(<name> PROJECT <tsconfig>) bundles every *.test.ts(x) under the project's src/
 # into ${CMAKE_BINARY_DIR}/scripts/<name>/<name>.lua and registers the CTest test <name>, which runs
-# it with `cogs_headless test` from the engine folder (so failures name repo-relative .ts files).
+# it with `cogs_headless test` from the engine's folder, or the project's when it is outside that (so
+# failures name .ts files relative to it).
 # A TSTL bundle has one entry file, so an entry importing each test file is generated in the build
-# tree, with a tsconfig that extends the project's; both are rewritten only when the set of test
+# tree (in .cogs/script_tests/ for a project outside the engine, whose files must all be under its
+# folder), with a tsconfig that extends the project's; both are rewritten only when the set of test
 # files changes. On web the runner reads the bundle from the real file system under Node.
 function(cogs_add_script_tests name)
     cmake_parse_arguments(PARSE_ARGV 1 arg "" "PROJECT" "")
@@ -163,10 +257,15 @@ function(cogs_add_script_tests name)
     _cogs_glob_scripts(script_sources "${project_dir}")
 
     set(generated_dir "${CMAKE_BINARY_DIR}/script_tests/${name}")
-    set(entry "${generated_dir}/${name}.ts")
+    _cogs_script_root(root engine_dir "${project_dir}")
+    set(entry_dir "${generated_dir}")
+    if(NOT root STREQUAL COGS_ENGINE_ROOT)
+        set(entry_dir "${root}/.cogs/script_tests")
+    endif()
+    set(entry "${entry_dir}/${name}.ts")
     set(entry_imports "")
     foreach(test_file IN LISTS test_files)
-        cmake_path(RELATIVE_PATH test_file BASE_DIRECTORY "${generated_dir}"
+        cmake_path(RELATIVE_PATH test_file BASE_DIRECTORY "${entry_dir}"
             OUTPUT_VARIABLE import_path)
         # TSTL cannot resolve relative imports with an extension
         string(REGEX REPLACE "\\.tsx?$" "" import_path "${import_path}")
@@ -182,28 +281,28 @@ ${entry_imports}
 export { nextFailure, runTests } from \"@cogs/engine/testing\";
 " @ONLY)
 
-    _cogs_generated_paths(test_paths "${project_file}" "${generated_dir}")
+    _cogs_generated_options(options "${project_file}" "${generated_dir}")
     set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${project_file}")
     set(test_project "${generated_dir}/tsconfig.json")
     file(CONFIGURE OUTPUT "${test_project}" CONTENT
 "{
   \"extends\": \"${project_file}\",
-  \"compilerOptions\": { \"paths\": ${test_paths} },
+  \"compilerOptions\": ${options},
   \"include\": [\"${project_dir}/src\", \"${entry}\"],
   \"tstl\": { \"luaBundleEntry\": \"${entry}\" }
 }
 " @ONLY)
 
     set(bundle "${CMAKE_BINARY_DIR}/scripts/${name}/${name}.lua")
-    _cogs_add_bundle_command("${test_project}" "${name}"
+    _cogs_add_bundle_command("${test_project}" "${name}" "${root}"
         "Compiling the tests in ${arg_PROJECT} to ${name}.lua"
         ${script_sources} "${entry}" "${project_file}")
     add_custom_target(${name}_bundle ALL DEPENDS "${bundle}" "${bundle}.map")
 
-    cmake_path(RELATIVE_PATH bundle BASE_DIRECTORY "${COGS_ENGINE_ROOT}"
-        OUTPUT_VARIABLE bundle_from_repo)
-    add_test(NAME ${name} COMMAND cogs_headless test "${bundle_from_repo}"
-        WORKING_DIRECTORY "${COGS_ENGINE_ROOT}")
+    cmake_path(RELATIVE_PATH bundle BASE_DIRECTORY "${root}"
+        OUTPUT_VARIABLE bundle_from_root)
+    add_test(NAME ${name} COMMAND cogs_headless test "${bundle_from_root}"
+        WORKING_DIRECTORY "${root}")
 endfunction()
 
 # cogs_add_script_replay_test(<name> PROJECT <tsconfig> REPLAY <replay.json> HASH <hash>) bundles
@@ -225,17 +324,21 @@ function(cogs_add_script_replay_test name)
         NORMALIZE OUTPUT_VARIABLE replay_file)
     _cogs_glob_scripts(script_sources "${project_dir}")
 
+    _cogs_script_root(root engine_dir "${project_dir}")
+    _cogs_generate_bundle_project("${project_file}" "${name}" "")
+    _cogs_bundle_project(bundle_project "${name}")
+
     set(bundle "${CMAKE_BINARY_DIR}/scripts/${name}/${name}.lua")
-    _cogs_add_bundle_command("${project_file}" "${name}" "Compiling ${arg_PROJECT} to ${name}.lua"
-        ${script_sources})
+    _cogs_add_bundle_command("${bundle_project}" "${name}" "${root}"
+        "Compiling ${arg_PROJECT} to ${name}.lua" ${script_sources} "${project_file}")
     add_custom_target(${name}_bundle ALL DEPENDS "${bundle}" "${bundle}.map")
 
-    cmake_path(RELATIVE_PATH bundle BASE_DIRECTORY "${COGS_ENGINE_ROOT}"
-        OUTPUT_VARIABLE bundle_from_repo)
-    cmake_path(RELATIVE_PATH replay_file BASE_DIRECTORY "${COGS_ENGINE_ROOT}"
-        OUTPUT_VARIABLE replay_from_repo)
-    add_test(NAME ${name} COMMAND cogs_headless replay "${bundle_from_repo}" "${replay_from_repo}"
-        WORKING_DIRECTORY "${COGS_ENGINE_ROOT}")
+    cmake_path(RELATIVE_PATH bundle BASE_DIRECTORY "${root}"
+        OUTPUT_VARIABLE bundle_from_root)
+    cmake_path(RELATIVE_PATH replay_file BASE_DIRECTORY "${root}"
+        OUTPUT_VARIABLE replay_from_root)
+    add_test(NAME ${name} COMMAND cogs_headless replay "${bundle_from_root}" "${replay_from_root}"
+        WORKING_DIRECTORY "${root}")
     set_tests_properties(${name} PROPERTIES PASS_REGULAR_EXPRESSION "final state hash ${arg_HASH}")
 endfunction()
 
@@ -262,21 +365,22 @@ function(cogs_add_script_report_test name)
     _cogs_glob_scripts(script_sources "${project_dir}")
     _cogs_generate_bundle_project("${project_file}" "${name}" "${arg_ENTRY}")
     _cogs_bundle_project(bundle_project "${name}")
-    _cogs_add_bundle_command("${bundle_project}" "${name}" "Compiling ${arg_PROJECT} to ${name}.lua"
-        ${script_sources} "${project_file}")
+    _cogs_script_root(root engine_dir "${project_dir}")
+    _cogs_add_bundle_command("${bundle_project}" "${name}" "${root}"
+        "Compiling ${arg_PROJECT} to ${name}.lua" ${script_sources} "${project_file}")
     set(bundle "${CMAKE_BINARY_DIR}/scripts/${name}/${name}.lua")
     add_custom_target(${name}_bundle ALL DEPENDS "${bundle}" "${bundle}.map")
 
-    cmake_path(RELATIVE_PATH bundle BASE_DIRECTORY "${COGS_ENGINE_ROOT}"
-        OUTPUT_VARIABLE bundle_from_repo)
-    cmake_path(RELATIVE_PATH report_file BASE_DIRECTORY "${COGS_ENGINE_ROOT}"
-        OUTPUT_VARIABLE report_from_repo)
+    cmake_path(RELATIVE_PATH bundle BASE_DIRECTORY "${root}"
+        OUTPUT_VARIABLE bundle_from_root)
+    cmake_path(RELATIVE_PATH report_file BASE_DIRECTORY "${root}"
+        OUTPUT_VARIABLE report_from_root)
     set(expect_fixed "")
     if(arg_EXPECT_FIXED)
         set(expect_fixed --expect-fixed)
     endif()
-    add_test(NAME ${name} COMMAND cogs_headless replay "${bundle_from_repo}" "${report_from_repo}"
-        ${expect_fixed} WORKING_DIRECTORY "${COGS_ENGINE_ROOT}")
+    add_test(NAME ${name} COMMAND cogs_headless replay "${bundle_from_root}" "${report_from_root}"
+        ${expect_fixed} WORKING_DIRECTORY "${root}")
 endfunction()
 
 # cogs_add_declared_natives(<target> <typings> <module>) reads the functions a native.d.ts declares

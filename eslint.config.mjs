@@ -1,26 +1,20 @@
-// Lints every script project; only debug/ folders may import debug code
-// (tools/eslint/debug-boundary.mjs), and src/rules/ and src/bots/ also get the safe subset
-// (tools/eslint/safe-subset.mjs), with the engine import ban lifted for their *.test.ts files.
+// Lints every script project in the repository as a game's scripts are (tools/eslint/game.mjs).
 
 import { defineConfig } from "eslint/config";
-import tseslint from "typescript-eslint";
 
-import { debugBoundaryConfig } from "./tools/eslint/debug-boundary.mjs";
-import { safeSubsetConfig, safeSubsetTestConfig } from "./tools/eslint/safe-subset.mjs";
+import gameConfig from "./tools/eslint/game.mjs";
 
 export default defineConfig(
     {
-        ignores: ["build/", "out/", "**/out/", ".cache/", "third_party/", "tools/eslint/tests/fixture/"],
+        // tests/consumer/ has its own config, which works only in the copy consumer_check.py makes
+        ignores: ["out/", "**/out/", "third_party/", "tools/eslint/tests/fixture/", "tests/consumer/"],
     },
+    gameConfig,
     {
-        name: "cogs/scripts",
+        name: "cogs/repository",
         files: ["**/*.ts", "**/*.tsx"],
-        extends: [tseslint.configs.recommendedTypeChecked],
         languageOptions: {
-            parserOptions: { projectService: true, tsconfigRootDir: import.meta.dirname },
+            parserOptions: { tsconfigRootDir: import.meta.dirname },
         },
     },
-    debugBoundaryConfig,
-    safeSubsetConfig,
-    safeSubsetTestConfig,
 );

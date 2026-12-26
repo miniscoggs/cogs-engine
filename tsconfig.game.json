@@ -1,0 +1,29 @@
+{
+  "compilerOptions": {
+    "target": "ESNext",
+    "lib": ["ESNext"],
+    "module": "ESNext",
+    "moduleResolution": "bundler",
+    "typeRoots": ["./node_modules"],
+    "types": ["lua-types/5.4", "@typescript-to-lua/language-extensions"],
+    "paths": {
+      "@cogs/engine": ["./packages/engine/src/index.ts"],
+      "@cogs/engine/*": ["./packages/engine/src/*"]
+    },
+    "strict": true,
+    "jsx": "react",
+    "jsxFactory": "h",
+    "jsxFragmentFactory": "Fragment",
+    "noUncheckedIndexedAccess": true,
+    "noImplicitOverride": true,
+    "noFallthroughCasesInSwitch": true,
+    "forceConsistentCasingInFileNames": true,
+    "sourceMap": true
+  },
+  "tstl": {
+    "luaTarget": "5.4",
+    "noImplicitSelf": true,
+    "luaLibImport": "require-minimal",
+    "noHeader": true
+  }
+}

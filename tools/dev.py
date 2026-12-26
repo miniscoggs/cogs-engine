@@ -1,10 +1,11 @@
 #!/usr/bin/env python3
 """Run a scripted app with hot reload: edit its TypeScript and see the change in the running game.
 
-    python tools/dev.py <app> [--preset NAME] [-- app arguments...]
+    python tools/dev.py <app> [--preset NAME | --build-dir DIR] [-- app arguments...]
 
-Builds the native debug preset (which has COGS_DEV_TOOLS on), starts `tstl --watch` on the
-project the app's bundle is built from and launches the app. Each time the watcher finishes a bundle, its map's sources are
+Builds the native debug preset (which has COGS_DEV_TOOLS on), or with --build-dir the app in any
+configured build tree that has COGS_DEV_TOOLS on, eg that of a game outside this repository. Then
+starts `tstl --watch` on the project the app's bundle is built from and launches the app. Each time the watcher finishes a bundle, its map's sources are
 rewritten as tools/build_script_bundle.mjs does and both files are copied over the bundle the app
 reads, which reloads it at the next frame boundary. Stops the watcher when the app exits or on
 Ctrl+C. <app> is a cogs_add_scripted_app target, eg scripted_fixture_app.
@@ -28,21 +29,20 @@ BUNDLE_BUILDER = REPO_ROOT / "tools" / "build_script_bundle.mjs"
 POLL_SECONDS = 0.2
 
 
-def build(preset, app):
+def build(commands):
     environment = msvc_environment() if IS_WINDOWS else None
-    for command in (["cmake", "--preset", preset], ["cmake", "--build", "--preset", preset,
-                                                     "--target", app]):
+    for command in commands:
         print(f"== {' '.join(command)}", flush=True)
         if subprocess.run(command, cwd=REPO_ROOT, env=environment, shell=IS_WINDOWS).returncode:
             raise ToolError(f"{' '.join(command)} failed")
 
 
-def read_app_description(preset, app):
-    description = REPO_ROOT / "build" / preset / "dev" / f"{app}.json"
+def read_app_description(build_dir, app):
+    description = build_dir / "dev" / f"{app}.json"
     try:
         return json.loads(description.read_text(encoding="utf-8"))
     except (OSError, ValueError):
-        raise ToolError(f"{app} is not a scripted app of {preset} (no {description})")
+        raise ToolError(f"{app} is not a scripted app of {build_dir.name} (no {description})")
 
 
 def stamp(path):
@@ -96,9 +96,14 @@ def stop(process):
             process.wait()
 
 
-def run(app, preset, app_arguments):
-    build(preset, app)
-    description = read_app_description(preset, app)
+def run(app, preset, build_dir, app_arguments):
+    if build_dir:
+        build([["cmake", "--build", str(build_dir), "--target", app]])
+    else:
+        build([["cmake", "--preset", preset],
+               ["cmake", "--build", "--preset", preset, "--target", app]])
+        build_dir = REPO_ROOT / "build" / preset
+    description = read_app_description(build_dir, app)
     bundle = Path(description["bundle"])
     # beside the app's bundle at the same depth, so the map's relative sources stay valid
     staging = bundle.parent.with_name(bundle.parent.name + ".watch")
@@ -127,15 +132,18 @@ def run(app, preset, app_arguments):
 def main():
     parser = argparse.ArgumentParser(description="Run a scripted app with hot reload.")
     parser.add_argument("app", help="a cogs_add_scripted_app target, eg scripted_fixture_app")
-    parser.add_argument("--preset", default=NATIVE_DEBUG_PRESETS.get(platform.system()),
-                        help="a native debug preset (default: this machine's)")
+    tree = parser.add_mutually_exclusive_group()
+    tree.add_argument("--preset", default=NATIVE_DEBUG_PRESETS.get(platform.system()),
+                      help="a native debug preset (default: this machine's)")
+    tree.add_argument("--build-dir", type=Path, help="a configured build tree, of any project")
     parser.add_argument("app_arguments", nargs="*", help="after --, passed to the app")
     arguments = parser.parse_args()
-    if not arguments.preset:
+    if not arguments.preset and not arguments.build_dir:
         print("dev: no native debug preset for this platform", file=sys.stderr)
         return 1
     try:
-        return run(arguments.app, arguments.preset, arguments.app_arguments)
+        build_dir = arguments.build_dir and arguments.build_dir.resolve()
+        return run(arguments.app, arguments.preset, build_dir, arguments.app_arguments)
     except ToolError as error:
         print(f"dev: {error}", file=sys.stderr)
         return 1

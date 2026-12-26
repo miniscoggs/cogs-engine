@@ -63,7 +63,8 @@ LOG_HEADER_PATTERN = re.compile(r"^\d{4}-\d\d-\d\d \d\d:\d\d:\d\d\.\d+ \S+\[\d+:
 DEBUG_MARKERS = (b"imgui", b"cogs-debug:", b"cogs-dev:")
 # what debug code leaves in a script bundle, besides its modules
 BUNDLE_DEBUG_MARKERS = (b"imgui", b"cogs-debug")
-# a module of a script bundle, named by its path from the repository's root with dots for slashes
+# a module of a script bundle, named by its path with dots for slashes: from the repository's root,
+# or for a game outside it from the game's folder, where the engine is _cogs.engine
 BUNDLE_MODULE_PATTERN = re.compile(rb'^\["([^"\n]+)"\] = ', re.MULTILINE)
 # the test hooks of the web demo's page, apps/demo/debug/page_pre.js
 PAGE_HOOK_MARKERS = (b'get("sim")', b'get("replay")', b'get("report")')
@@ -144,7 +145,7 @@ APP_DIRS = {
 }
 BUNDLED_APPS = (SCRIPTED_APP, DEBUG_TOOLS_APP, DEMO_APP, GALLERY_APP, ERRORS_APP)  # those of APP_DIRS with scripts
 TESTS_BUNDLE = "demo_script_tests"  # holds the demo's tests and the testing library
-DEMO_DEBUG_ENTRY = "apps.demo.src.debug.main"
+DEBUG_ENTRY = "src.debug.main"  # after any prefix
 DEMO_BUNDLE_TARGET = "demo_scripts_demo"  # the CMake target of the demo's bundle alone
 SCRIPTED_SMOKE = REPO_ROOT / "tools" / "tests" / "smoke.py"
 WEB_SMOKE = REPO_ROOT / "tools" / "tests" / "web_smoke.py"
@@ -853,6 +854,10 @@ def is_in_debug(module):
     return "debug" in module.split(".")[:-1]
 
 
+def is_debug_entry(module):
+    return f".{module}".endswith(f".{DEBUG_ENTRY}")
+
+
 def check_modules_absent(label, is_unwanted, control, paths):
     """No bundle in paths may hold a module is_unwanted picks; control must hold one, which proves
     the search finds it."""
@@ -874,9 +879,9 @@ def check_no_tests_in_bundles(preset):
 
 def check_demo_debug_entry(preset):
     bundle = script_bundle(preset, DEMO_APP)
-    if DEMO_DEBUG_ENTRY not in bundle_modules(bundle):
-        raise VerifyError(f"{preset} debug entry check: {bundle} has no {DEMO_DEBUG_ENTRY}")
-    print(f"\n== {preset} debug entry check: {bundle.name} has {DEMO_DEBUG_ENTRY}", flush=True)
+    if not any(is_debug_entry(module) for module in bundle_modules(bundle)):
+        raise VerifyError(f"{preset} debug entry check: {bundle} has no {DEBUG_ENTRY}")
+    print(f"\n== {preset} debug entry check: {bundle.name} has {DEBUG_ENTRY}", flush=True)
 
 
 def markers_in(path, markers):

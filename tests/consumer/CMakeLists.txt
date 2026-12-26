@@ -16,3 +16,15 @@ target_link_libraries(consumer PRIVATE cogs_core)
 # these read the engine's settings from this folder's scope, not the engine's
 cogs_link_debug(consumer perf)
 cogs_copy_runtime_dlls(consumer)
+
+enable_testing()
+cogs_add_scripted_app(consumer_game PROJECT tsconfig.json ASSETS "${COGS_ENGINE_DIR}/assets"
+    SOURCES game.cpp)
+cogs_add_script_tests(consumer_script_tests PROJECT tsconfig.json)
+set(software "")
+if(WIN32) # only D3D12 has a CPU adapter
+    set(software --software)
+endif()
+add_test(NAME consumer_game_runs COMMAND consumer_game --frames 20 --exit ${software}
+    --storage "${CMAKE_BINARY_DIR}/storage")
+set_tests_properties(consumer_game_runs PROPERTIES TIMEOUT 120)

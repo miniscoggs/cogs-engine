@@ -15,19 +15,23 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 from toolchain_env import ToolError  # noqa: E402
 from verify import (BUNDLE_DEBUG_MARKERS, DEBUG_MARKERS, PAGE_HOOK_MARKERS,  # noqa: E402
-                    check_markers_absent, check_modules_absent, is_in_debug, is_in_testing,
-                    is_test_file)
+                    check_markers_absent, check_modules_absent, is_debug_entry, is_in_debug,
+                    is_in_testing, is_test_file)
 
 PADDING = b"\x00\xff" * 64  # a marker is found among bytes that are not text
 
 
 CLEAN_MODULES = ["lualib_bundle", "apps.game.src.main", "apps.game.src.view.debug",
-                 "apps.game.src.view.testing", "apps.game.src.rules.test_rig"]
+                 "apps.game.src.view.testing", "apps.game.src.rules.test_rig", "src.main",
+                 "_cogs.engine.packages.engine.src.index"]
 # for each module check, modules it must reject
 UNWANTED_MODULES = {
-    is_test_file: ["apps.game.src.rules.move_test", "main_test"],
-    is_in_testing: ["packages.engine.src.testing.index"],
-    is_in_debug: ["apps.game.src.debug.main", "packages.engine.src.debug.displays.state"],
+    is_test_file: ["apps.game.src.rules.move_test", "main_test", "src.rules.move_test"],
+    is_in_testing: ["packages.engine.src.testing.index",
+                    "_cogs.engine.packages.engine.src.testing.index"],
+    is_in_debug: ["apps.game.src.debug.main", "packages.engine.src.debug.displays.state",
+                  "src.debug.main", "_cogs.engine.packages.engine.src.debug.displays.state"],
+    is_debug_entry: ["apps.game.src.debug.main", "src.debug.main"],
 }
 
 
