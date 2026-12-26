@@ -27,6 +27,9 @@ import urllib.request
 import zipfile
 from pathlib import Path
 
+sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
+from build_paths import cache_dir  # noqa: E402
+
 REPO_ROOT = Path(__file__).resolve().parent.parent.parent
 FONTS_DIR = REPO_ROOT / "assets" / "fonts"
 
@@ -36,7 +39,7 @@ TOOL_URL = (
     f"v{TOOL_VERSION}/msdf-atlas-gen-{TOOL_VERSION}-win64.zip"
 )
 TOOL_SHA256 = "55ab2bef57b9c7bf305b610989fa8eeda812d85bc93e632b8c39ce05b6e64e9d"
-TOOL_DIR = REPO_ROOT / ".cache" / "tools" / f"msdf-atlas-gen-{TOOL_VERSION}"
+TOOL_DIR = cache_dir() / "tools" / f"msdf-atlas-gen-{TOOL_VERSION}"
 TOOL_NAME = "msdf-atlas-gen.exe" if platform.system() == "Windows" else "msdf-atlas-gen"
 
 CHARSET = "[0x20, 0x7E], 0xB7"  # printable ASCII and U+00B7 MIDDLE DOT

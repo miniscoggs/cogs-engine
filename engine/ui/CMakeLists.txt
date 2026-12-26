@@ -13,5 +13,6 @@ add_library(cogs_ui STATIC src/layout_pass.cpp src/ui_module.cpp)
 target_include_directories(cogs_ui PUBLIC include)
 target_link_libraries(cogs_ui PUBLIC cogs_core cogs_assets cogs_view cogs_game
     PRIVATE cogs_clay cogs_game_private)
-cogs_add_declared_natives(cogs_ui "${PROJECT_SOURCE_DIR}/packages/engine/src/ui/native.d.ts" ui)
+cogs_add_declared_natives(cogs_ui "${COGS_ENGINE_ROOT}/packages/engine/src/ui/native.d.ts" ui)
+target_compile_features(cogs_ui PUBLIC cxx_std_20)
 cogs_target_warnings(cogs_ui)

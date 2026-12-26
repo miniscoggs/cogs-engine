@@ -7,8 +7,9 @@ if(WIN32)
     target_sources(cogs_render PRIVATE src/software_adapter_win32.cpp)
     target_link_libraries(cogs_render PRIVATE dxgi)
 endif()
+target_compile_features(cogs_render PUBLIC cxx_std_20)
 cogs_target_warnings(cogs_render)
 # the engine's WGSL, as cogs::shaders in the generated "shaders.h"
-cogs_add_shaders(cogs_render DIR "${PROJECT_SOURCE_DIR}/shaders")
+cogs_add_shaders(cogs_render DIR "${COGS_ENGINE_ROOT}/shaders")
 # 1 or 0: guards the debug-only native accessors, and picks engine/debug's real or no-op DebugHost
 target_compile_definitions(cogs_render PUBLIC COGS_DEBUG_HOST=$<BOOL:${COGS_DEBUG_HOST}>)

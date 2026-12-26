@@ -5,22 +5,21 @@
 # tools/build_script_bundle.mjs) into ${CMAKE_BINARY_DIR}/scripts/<name>/<name>.lua and
 # <name>.lua.map, before <target> builds. A type error in those files fails the build. On web the
 # directory is preloaded into <target> at /scripts/<name>.
-# Needs the root npm workspace installed (npm ci at the repository root).
-
-set(_cogs_scripts_builder "${PROJECT_SOURCE_DIR}/tools/build_script_bundle.mjs")
+# Needs the engine's npm workspace installed (npm ci in the engine folder).
 
 # Adds the command that builds project_file into ${CMAKE_BINARY_DIR}/scripts/<name>/<name>.lua and
 # its map; the remaining arguments are extra files it depends on.
 function(_cogs_add_bundle_command project_file name comment)
     find_program(COGS_NODE node REQUIRED)
+    set(builder "${COGS_ENGINE_ROOT}/tools/build_script_bundle.mjs")
     set(output_dir "${CMAKE_BINARY_DIR}/scripts/${name}")
     set(bundle "${output_dir}/${name}.lua")
     add_custom_command(
         OUTPUT "${bundle}" "${bundle}.map"
-        COMMAND "${COGS_NODE}" "${_cogs_scripts_builder}" "${project_file}" "${output_dir}" "${name}"
-        DEPENDS ${ARGN} "${project_file}" "${PROJECT_SOURCE_DIR}/tsconfig.base.json"
-            "${PROJECT_SOURCE_DIR}/package-lock.json" "${_cogs_scripts_builder}"
-        WORKING_DIRECTORY "${PROJECT_SOURCE_DIR}"
+        COMMAND "${COGS_NODE}" "${builder}" "${project_file}" "${output_dir}" "${name}"
+        DEPENDS ${ARGN} "${project_file}" "${COGS_ENGINE_ROOT}/tsconfig.base.json"
+            "${COGS_ENGINE_ROOT}/package-lock.json" "${builder}"
+        WORKING_DIRECTORY "${COGS_ENGINE_ROOT}"
         COMMENT "${comment}"
         VERBATIM
     )
@@ -30,8 +29,8 @@ endfunction()
 # so a bundle's DEPENDS stays complete.
 function(_cogs_glob_scripts out_var project_dir)
     file(GLOB_RECURSE sources CONFIGURE_DEPENDS "${project_dir}/src/*.ts"
-        "${project_dir}/src/*.tsx" "${PROJECT_SOURCE_DIR}/packages/*/src/*.ts"
-        "${PROJECT_SOURCE_DIR}/packages/*/src/*.tsx")
+        "${project_dir}/src/*.tsx" "${COGS_ENGINE_ROOT}/packages/*/src/*.ts"
+        "${COGS_ENGINE_ROOT}/packages/*/src/*.tsx")
     set(${out_var} "${sources}" PARENT_SCOPE)
 endfunction()
 
@@ -39,7 +38,7 @@ endfunction()
 # project file's own entries. TSTL resolves an inherited entry against generated_dir and joins each
 # target onto it, so every target is rewritten relative to that directory.
 function(_cogs_generated_paths out_var project_file generated_dir)
-    cmake_path(RELATIVE_PATH PROJECT_SOURCE_DIR BASE_DIRECTORY "${generated_dir}"
+    cmake_path(RELATIVE_PATH COGS_ENGINE_ROOT BASE_DIRECTORY "${generated_dir}"
         OUTPUT_VARIABLE repo_from_generated)
     set(engine_src "${repo_from_generated}/packages/engine/src")
     set(paths "{}")
@@ -109,9 +108,9 @@ function(cogs_add_scripts target)
     if(NOT arg_PROJECT OR NOT arg_OUTPUT_NAME)
         message(FATAL_ERROR "cogs_add_scripts(${target}) needs PROJECT and OUTPUT_NAME")
     endif()
-    if(NOT EXISTS "${PROJECT_SOURCE_DIR}/node_modules/typescript-to-lua/dist/tstl.js")
+    if(NOT EXISTS "${COGS_ENGINE_ROOT}/node_modules/typescript-to-lua/dist/tstl.js")
         message(FATAL_ERROR "cogs_add_scripts(${target}): node_modules is missing or incomplete. "
-            "Run `npm ci` in ${PROJECT_SOURCE_DIR}, or build through `python tools/verify.py`, "
+            "Run `npm ci` in ${COGS_ENGINE_ROOT}, or build through `python tools/verify.py`, "
             "which runs it for you.")
     endif()
 
@@ -142,7 +141,7 @@ endfunction()
 
 # cogs_add_script_tests(<name> PROJECT <tsconfig>) bundles every *.test.ts(x) under the project's src/
 # into ${CMAKE_BINARY_DIR}/scripts/<name>/<name>.lua and registers the CTest test <name>, which runs
-# it with `cogs_headless test` from the repository root (so failures name repo-relative .ts files).
+# it with `cogs_headless test` from the engine folder (so failures name repo-relative .ts files).
 # A TSTL bundle has one entry file, so an entry importing each test file is generated in the build
 # tree, with a tsconfig that extends the project's; both are rewritten only when the set of test
 # files changes. On web the runner reads the bundle from the real file system under Node.
@@ -201,10 +200,10 @@ export { nextFailure, runTests } from \"@cogs/engine/testing\";
         ${script_sources} "${entry}" "${project_file}")
     add_custom_target(${name}_bundle ALL DEPENDS "${bundle}" "${bundle}.map")
 
-    cmake_path(RELATIVE_PATH bundle BASE_DIRECTORY "${PROJECT_SOURCE_DIR}"
+    cmake_path(RELATIVE_PATH bundle BASE_DIRECTORY "${COGS_ENGINE_ROOT}"
         OUTPUT_VARIABLE bundle_from_repo)
     add_test(NAME ${name} COMMAND cogs_headless test "${bundle_from_repo}"
-        WORKING_DIRECTORY "${PROJECT_SOURCE_DIR}")
+        WORKING_DIRECTORY "${COGS_ENGINE_ROOT}")
 endfunction()
 
 # cogs_add_script_replay_test(<name> PROJECT <tsconfig> REPLAY <replay.json> HASH <hash>) bundles
@@ -231,12 +230,12 @@ function(cogs_add_script_replay_test name)
         ${script_sources})
     add_custom_target(${name}_bundle ALL DEPENDS "${bundle}" "${bundle}.map")
 
-    cmake_path(RELATIVE_PATH bundle BASE_DIRECTORY "${PROJECT_SOURCE_DIR}"
+    cmake_path(RELATIVE_PATH bundle BASE_DIRECTORY "${COGS_ENGINE_ROOT}"
         OUTPUT_VARIABLE bundle_from_repo)
-    cmake_path(RELATIVE_PATH replay_file BASE_DIRECTORY "${PROJECT_SOURCE_DIR}"
+    cmake_path(RELATIVE_PATH replay_file BASE_DIRECTORY "${COGS_ENGINE_ROOT}"
         OUTPUT_VARIABLE replay_from_repo)
     add_test(NAME ${name} COMMAND cogs_headless replay "${bundle_from_repo}" "${replay_from_repo}"
-        WORKING_DIRECTORY "${PROJECT_SOURCE_DIR}")
+        WORKING_DIRECTORY "${COGS_ENGINE_ROOT}")
     set_tests_properties(${name} PROPERTIES PASS_REGULAR_EXPRESSION "final state hash ${arg_HASH}")
 endfunction()
 
@@ -268,16 +267,16 @@ function(cogs_add_script_report_test name)
     set(bundle "${CMAKE_BINARY_DIR}/scripts/${name}/${name}.lua")
     add_custom_target(${name}_bundle ALL DEPENDS "${bundle}" "${bundle}.map")
 
-    cmake_path(RELATIVE_PATH bundle BASE_DIRECTORY "${PROJECT_SOURCE_DIR}"
+    cmake_path(RELATIVE_PATH bundle BASE_DIRECTORY "${COGS_ENGINE_ROOT}"
         OUTPUT_VARIABLE bundle_from_repo)
-    cmake_path(RELATIVE_PATH report_file BASE_DIRECTORY "${PROJECT_SOURCE_DIR}"
+    cmake_path(RELATIVE_PATH report_file BASE_DIRECTORY "${COGS_ENGINE_ROOT}"
         OUTPUT_VARIABLE report_from_repo)
     set(expect_fixed "")
     if(arg_EXPECT_FIXED)
         set(expect_fixed --expect-fixed)
     endif()
     add_test(NAME ${name} COMMAND cogs_headless replay "${bundle_from_repo}" "${report_from_repo}"
-        ${expect_fixed} WORKING_DIRECTORY "${PROJECT_SOURCE_DIR}")
+        ${expect_fixed} WORKING_DIRECTORY "${COGS_ENGINE_ROOT}")
 endfunction()
 
 # cogs_add_declared_natives(<target> <typings> <module>) reads the functions a native.d.ts declares
@@ -297,7 +296,7 @@ function(cogs_add_declared_natives target typings module)
     foreach(name IN LISTS names)
         string(APPEND names_text "\"${name}\",\n")
     endforeach()
-    cmake_path(RELATIVE_PATH typings BASE_DIRECTORY "${PROJECT_SOURCE_DIR}"
+    cmake_path(RELATIVE_PATH typings BASE_DIRECTORY "${COGS_ENGINE_ROOT}"
         OUTPUT_VARIABLE typings_from_repo)
     set(generated_dir "${CMAKE_CURRENT_BINARY_DIR}/generated")
     file(CONFIGURE OUTPUT "${generated_dir}/cogs/${module}/declared_natives.inc"
@@ -343,10 +342,13 @@ function(cogs_add_scripted_app target)
         set(arg_DEBUG "")
     endif()
     cogs_link_debug(${target} ${arg_DEBUG})
-    cogs_target_warnings(${target})
+    cmake_path(IS_PREFIX COGS_ENGINE_ROOT "${CMAKE_CURRENT_SOURCE_DIR}" is_engine_app)
+    if(is_engine_app) # a game elsewhere picks its own warnings
+        cogs_target_warnings(${target})
+    endif()
     cogs_copy_runtime_dlls(${target})
     set(bundle_entry "")
-    if(COGS_DEBUG_HOST AND arg_DEBUG_ENTRY)
+    if(TARGET cogs_debug_script AND arg_DEBUG_ENTRY)
         set(bundle_entry ENTRY "${arg_DEBUG_ENTRY}")
     endif()
     cogs_add_scripts(${target} PROJECT "${arg_PROJECT}" OUTPUT_NAME ${target} ${bundle_entry})
@@ -360,7 +362,7 @@ function(cogs_add_scripted_app target)
         # the player's files, in the browser's IndexedDB under the target's name
         set(COGS_STORAGE_NAME "${target}")
         set(storage_script "${CMAKE_CURRENT_BINARY_DIR}/${target}_storage_pre.js")
-        configure_file("${PROJECT_SOURCE_DIR}/engine/storage/web/storage_pre.js"
+        configure_file("${COGS_ENGINE_ROOT}/engine/storage/web/storage_pre.js"
             "${storage_script}" @ONLY)
         target_link_options(${target} PRIVATE -lidbfs.js "--pre-js=${storage_script}")
         set_property(TARGET ${target} APPEND PROPERTY LINK_DEPENDS "${storage_script}")

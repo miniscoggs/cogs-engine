@@ -1,0 +1,71 @@
+#!/usr/bin/env python3
+"""Check that another CMake project can add the engine, link it and run.
+
+    python tools/tests/consumer_check.py
+
+Copies tests/consumer out of the repository, to the folder `consumer` under COGS_REHEARSAL_DIR (by
+default `cogs` in the system's temporary folder), configures it there with this checkout as the
+engine, builds it and runs it: it must print the engine's version. The engine must bring its
+headless runner and leave out its own tests and apps.
+"""
+
+import os
+import shutil
+import subprocess
+import sys
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
+from build_paths import REPO_ROOT, cache_dir, empty_rehearsal_dir  # noqa: E402
+from toolchain_env import IS_WINDOWS, ToolError, msvc_environment  # noqa: E402
+from verify import engine_version  # noqa: E402
+
+CONSUMER_SOURCE = REPO_ROOT / "tests" / "consumer"
+RUN_TIMEOUT_SECONDS = 60
+EXE_SUFFIX = ".exe" if IS_WINDOWS else ""
+
+
+def run(command, environment):
+    print(f"\n== consumer check: {' '.join(command)}", flush=True)
+    # shell on Windows so PATH lookups honour the imported environment
+    completed = subprocess.run(command, env=environment, shell=IS_WINDOWS)
+    if completed.returncode != 0:
+        raise ToolError(f"{' '.join(command[:2])} failed with exit code {completed.returncode}")
+
+
+def check_consumer():
+    environment = msvc_environment() if IS_WINDOWS else dict(os.environ)
+    source_dir = empty_rehearsal_dir("consumer")
+    shutil.copytree(CONSUMER_SOURCE, source_dir, dirs_exist_ok=True)
+    build_dir = source_dir / "build"
+    compilers = ["-DCMAKE_C_COMPILER=cl", "-DCMAKE_CXX_COMPILER=cl"] if IS_WINDOWS else []
+    run(["cmake", "-S", str(source_dir), "-B", str(build_dir), "-G", "Ninja",
+         "-DCMAKE_BUILD_TYPE=Debug", f"-DCOGS_ENGINE_DIR={REPO_ROOT.as_posix()}",
+         f"-DCOGS_CACHE_DIR={cache_dir().as_posix()}", *compilers], environment)
+    run(["cmake", "--build", str(build_dir)], environment)
+
+    engine_build = build_dir / "cogs-engine"
+    if not (engine_build / "apps" / "headless" / f"cogs_headless{EXE_SUFFIX}").is_file():
+        raise ToolError("the engine did not build cogs_headless")
+    for left_out in ("tests", "apps/playground", "apps/demo"):
+        if (engine_build / left_out).exists():
+            raise ToolError(f"the engine built its own {left_out}")
+
+    output = subprocess.run([str(build_dir / f"consumer{EXE_SUFFIX}")], capture_output=True,
+                            text=True, timeout=RUN_TIMEOUT_SECONDS, check=True).stdout.strip()
+    if output != engine_version():
+        raise ToolError(f"the consumer printed '{output}', not '{engine_version()}'")
+    print(f"\nconsumer check: ok, printed {output}", flush=True)
+
+
+def main():
+    try:
+        check_consumer()
+    except (ToolError, OSError, subprocess.SubprocessError) as error:
+        print(f"consumer check: FAILED: {error}", file=sys.stderr)
+        return 1
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

@@ -1,16 +1,22 @@
 cmake_minimum_required(VERSION 3.28)
 
+include(cmake/cogs_version.cmake)
+
 # C is for SDL: enabled only in its subdirectory, the top level can fail to generate
-project(cogs VERSION 0.0.0 LANGUAGES C CXX)
+project(cogs VERSION ${COGS_VERSION} LANGUAGES C CXX)
+
+# in the cache because the functions in cmake/ read it when a game calls them from its own folder
+set(COGS_ENGINE_ROOT "${CMAKE_CURRENT_SOURCE_DIR}" CACHE INTERNAL "The engine's folder")
 
 set(CMAKE_CXX_STANDARD 20)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
 set(CMAKE_CXX_EXTENSIONS OFF)
 set(CMAKE_EXPORT_COMPILE_COMMANDS ON)
 
-option(COGS_BUILD_TESTS "Build the Cogs test executables" ON)
-option(COGS_BUILD_PLAYGROUND "Build the playground app" ON)
-option(COGS_BUILD_DEMO "Build the Cog Catcher demo game" ON)
+# a game that adds the engine gets its libraries and the headless runner alone
+option(COGS_BUILD_TESTS "Build the Cogs test executables" ${PROJECT_IS_TOP_LEVEL})
+option(COGS_BUILD_PLAYGROUND "Build the playground app" ${PROJECT_IS_TOP_LEVEL})
+option(COGS_BUILD_DEMO "Build the Cog Catcher demo game" ${PROJECT_IS_TOP_LEVEL})
 option(COGS_DEBUG_HOST "Build the debug host (cogs_debug) and script bridge (cogs_debug_script)" ON)
 include(CMakeDependentOption) # the rest are off without the host
 cmake_dependent_option(COGS_DEBUG_DISPLAYS
@@ -23,8 +29,16 @@ cmake_dependent_option(COGS_DEV_TOOLS "Build the development tools (cogs_dev: ho
 
 list(APPEND CMAKE_MODULE_PATH "${CMAKE_CURRENT_SOURCE_DIR}/cmake")
 
-# shared by every build tree, so a dependency is downloaded once
-set(CPM_SOURCE_CACHE "${CMAKE_CURRENT_SOURCE_DIR}/.cache/cpm" CACHE PATH "CPM download cache")
+# shared by every build tree, so a dependency is downloaded once; tools/build_paths.py finds the
+# same folder for the scripts
+if(DEFINED ENV{COGS_CACHE_DIR} AND NOT "$ENV{COGS_CACHE_DIR}" STREQUAL "")
+    file(TO_CMAKE_PATH "$ENV{COGS_CACHE_DIR}" default_cache_dir)
+else()
+    set(default_cache_dir "${CMAKE_SOURCE_DIR}/.cache")
+endif()
+set(COGS_CACHE_DIR "${default_cache_dir}" CACHE PATH "Holds cpm/, dawn/ and tools/")
+cmake_path(ABSOLUTE_PATH COGS_CACHE_DIR BASE_DIRECTORY "${CMAKE_SOURCE_DIR}" NORMALIZE)
+set(CPM_SOURCE_CACHE "${COGS_CACHE_DIR}/cpm" CACHE PATH "Follows COGS_CACHE_DIR" FORCE)
 include(CPM)
 include(cogs_warnings)
 include(cogs_dawn)

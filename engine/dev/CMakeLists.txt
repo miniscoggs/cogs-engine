@@ -7,5 +7,6 @@ target_include_directories(cogs_dev PUBLIC include)
 target_link_libraries(cogs_dev PUBLIC cogs_game cogs_debug PRIVATE cogs_game_private
     cogs_json cogs_storage)
 cogs_add_declared_natives(cogs_dev
-    "${PROJECT_SOURCE_DIR}/packages/engine/src/debug/dev/native.d.ts" dev)
+    "${COGS_ENGINE_ROOT}/packages/engine/src/debug/dev/native.d.ts" dev)
+target_compile_features(cogs_dev PUBLIC cxx_std_20)
 cogs_target_warnings(cogs_dev)

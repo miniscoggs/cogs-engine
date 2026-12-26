@@ -1,13 +1,13 @@
 # Resolves the pinned Dawn and defines cogs::webgpu, the only target that provides webgpu.h.
-# Native order: COGS_DAWN_LOCAL_DIR, then .cache/dawn/local (built by tools/dawn/build.py), then
-# the hash-checked package from the GitHub Release. Web uses google/dawn's emdawnwebgpu port.
+# Native order: COGS_DAWN_LOCAL_DIR, then dawn/local in COGS_CACHE_DIR (built by
+# tools/dawn/build.py), then the hash-checked package from the GitHub Release. Web uses google/dawn's emdawnwebgpu port.
 include(dawn_version)
 
-set(COGS_DAWN_CACHE_DIR "${CMAKE_CURRENT_LIST_DIR}/../.cache/dawn")
-cmake_path(NORMAL_PATH COGS_DAWN_CACHE_DIR)
+set(COGS_DAWN_CACHE_DIR "${COGS_CACHE_DIR}/dawn")
 set(COGS_DAWN_LOCAL_DIR "" CACHE PATH "A Dawn install to use instead of the pinned package")
-# Dawn cannot create a D3D12 device without this, and loads it only from beside webgpu_dawn.dll
-set(COGS_DAWN_FXC_DLL "d3dcompiler_47.dll")
+# Dawn cannot create a D3D12 device without this, and loads it only from beside webgpu_dawn.dll;
+# in the cache because cogs_copy_runtime_dlls is called from other projects' folders
+set(COGS_DAWN_FXC_DLL "d3dcompiler_47.dll" CACHE INTERNAL "The shader compiler Dawn loads")
 
 # Downloads url into the Dawn cache, checks its SHA-256 and extracts it to destination once.
 function(_cogs_dawn_fetch url sha256 destination)

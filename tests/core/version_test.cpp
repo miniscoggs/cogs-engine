@@ -2,6 +2,6 @@
 
 #include <doctest/doctest.h>
 
-TEST_CASE("version reports the Foundation 1 version") {
-    CHECK(doctest::String(cogs::version()) == "0.0.0-f1");
+TEST_CASE("version reports the engine version") {
+    CHECK(doctest::String(cogs::version()) == "0.0.1");
 }

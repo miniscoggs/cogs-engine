@@ -7,6 +7,7 @@ if(COGS_DEBUG_HOST)
     # the recorded exception to the render rule: ImGui's WebGPU backend needs webgpu.h here
     target_link_libraries(cogs_debug PUBLIC cogs_core cogs_render cogs_storage
         PRIVATE cogs_imgui cogs_json cogs::webgpu)
+    target_compile_features(cogs_debug PUBLIC cxx_std_20)
     cogs_target_warnings(cogs_debug)
 
     add_subdirectory(script)
@@ -21,5 +22,6 @@ if(COGS_DEBUG_HOST)
 else()
     add_library(cogs_debug INTERFACE)
     target_include_directories(cogs_debug INTERFACE include)
+    target_compile_features(cogs_debug INTERFACE cxx_std_20)
     target_link_libraries(cogs_debug INTERFACE cogs_core cogs_render)
 endif()

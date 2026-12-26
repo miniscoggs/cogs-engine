@@ -11,8 +11,6 @@
 # error.
 
 if(NOT CMAKE_SCRIPT_MODE_FILE)
-    set(_cogs_shaders_script "${CMAKE_CURRENT_LIST_FILE}")
-
     function(cogs_add_shaders target)
         cmake_parse_arguments(PARSE_ARGV 1 arg "" "DIR" "")
         if(NOT arg_DIR)
@@ -38,8 +36,8 @@ if(NOT CMAKE_SCRIPT_MODE_FILE)
         add_custom_command(
             OUTPUT "${header}" ${resolved_files}
             COMMAND "${CMAKE_COMMAND}" "-DSHADER_DIR=${shader_dir}" "-DOUTPUT_DIR=${output_dir}"
-                -P "${_cogs_shaders_script}"
-            DEPENDS ${shader_files} "${_cogs_shaders_script}"
+                -P "${CMAKE_CURRENT_FUNCTION_LIST_FILE}"
+            DEPENDS ${shader_files} "${CMAKE_CURRENT_FUNCTION_LIST_FILE}"
             COMMENT "Resolving WGSL includes into ${output_dir}"
             VERBATIM
         )

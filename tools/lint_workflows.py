@@ -17,6 +17,7 @@ import urllib.request
 import zipfile
 from pathlib import Path
 
+from build_paths import cache_dir
 from toolchain_env import IS_WINDOWS, ToolError
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
@@ -28,7 +29,7 @@ ACTIONLINT_SHA256 = {
     "darwin_arm64": "aba9ced2dee8d27fecca3dc7feb1a7f9a52caefa1eb46f3271ea66b6e0e6953f",
     "linux_amd64": "8aca8db96f1b94770f1b0d72b6dddcb1ebb8123cb3712530b08cc387b349a3d8",
 }
-TOOLS_DIR = REPO_ROOT / ".cache" / "tools" / f"actionlint-{ACTIONLINT_VERSION}"
+TOOLS_DIR = cache_dir() / "tools" / f"actionlint-{ACTIONLINT_VERSION}"
 WORKFLOWS_DIR = REPO_ROOT / ".github" / "workflows"
 
 

@@ -4,13 +4,14 @@
     python tools/verify.py                 host native debug preset and web-debug
     python tools/verify.py --quick         host native debug preset only
     python tools/verify.py --full          also the release presets, the shader rebuild check,
-                                           the generated assets check, the scripted f1_smoke
+                                           the generated assets check, the engine built from
+                                           another project's folder, the scripted f1_smoke
                                            scene and demo runs, the demo played in headless Edge
                                            (skipped without Edge) and an actionlint pass
                                            over .github/workflows
     python tools/verify.py --preset NAME   one preset
 
-Every mode first runs `npm ci` when node_modules does not match package-lock.json, then the
+Every mode first checks that the stated engine versions agree and runs `npm ci` when node_modules does not match package-lock.json, then the
 script checks: typecheck, ESLint and the lint rules' own tests, then the release checks' own
 test. Every preset checks that no app's script bundle holds a test or the testing library. A
 release preset ends with the release checks: no debug code in any app's binary or script bundle, no
@@ -69,6 +70,7 @@ PAGE_HOOK_MARKERS = (b'get("sim")', b'get("replay")', b'get("report")')
 # an error message of the layout solver's, in any binary with the ui module
 CLAY_MARKER = b"Clay attempted to allocate memory in its arena"
 RELEASE_CHECKS_TEST = REPO_ROOT / "tools" / "tests" / "check_release_checks.py"
+CONSUMER_CHECK = REPO_ROOT / "tools" / "tests" / "consumer_check.py"
 SHADER_REBUILD_CHECK = REPO_ROOT / "tools" / "tests" / "check_shader_rebuild.py"
 GENERATED_ASSETS_CHECK = REPO_ROOT / "tools" / "assets" / "gen_test_assets.py"
 SCRIPTED_APP = "scripted_fixture_app"  # tests/scripted_app, a game executable from a bundle
@@ -149,6 +151,9 @@ WEB_SMOKE = REPO_ROOT / "tools" / "tests" / "web_smoke.py"
 WEB_SMOKE_SKIPPED = 2  # web_smoke.py's exit code when Edge is not installed
 WEB_SMOKE_TIMEOUT_SECONDS = 1860  # more than its six visits may take
 WORKFLOW_LINT = REPO_ROOT / "tools" / "lint_workflows.py"
+VERSION_FILE = REPO_ROOT / "cmake" / "cogs_version.cmake"
+VERSION_TEST = REPO_ROOT / "tests" / "core" / "version_test.cpp"
+ENGINE_PACKAGE = REPO_ROOT / "packages" / "engine" / "package.json"
 PACKAGE_LOCK = REPO_ROOT / "package-lock.json"
 INSTALLED_LOCK = REPO_ROOT / "node_modules" / ".package-lock.json"  # npm's record of the install
 
@@ -457,10 +462,8 @@ def run_debug_windows_smoke(preset, environment, app_dir):
 def run_console_smoke(preset, environment, app_dir):
     """Types into the debug console of the scripted fixture, which logs the actions that reach it:
     none may while the console is open. A second run must have the first's history and binds."""
-    version_source = REPO_ROOT / "engine" / "core" / "src" / "version.cpp"
-    version = re.search(r'return "(.+?)"', version_source.read_text(encoding="utf-8")).group(1)
     helped = "cogs-debug: > list shows every command, help <command> says how to use one"
-    versioned = f"cogs-debug: > Cogs {version}"
+    versioned = f"cogs-debug: > Cogs {engine_version()}"
     expected = [[helped, "fixture: actionPressed bump", "cogs-debug: > F5 runs version", versioned],
                 [helped, versioned]]
     storage = REPO_ROOT / "build" / preset / "smoke" / "storage" / "console"
@@ -742,6 +745,30 @@ def run_smoke_checks(preset, environment):
         run_overlay_smoke(preset, executable, environment)
 
 
+def engine_version():
+    """The version set in cmake/cogs_version.cmake."""
+    found = re.search(r'^set\(COGS_VERSION "(.+?)"\)', VERSION_FILE.read_text(encoding="utf-8"),
+                      re.MULTILINE)
+    if found is None:
+        raise VerifyError(f"{VERSION_FILE} does not set COGS_VERSION")
+    return found.group(1)
+
+
+def check_versions():
+    """Everything that states the engine's version must state the one CMake builds with."""
+    version = engine_version()
+    package = json.loads(ENGINE_PACKAGE.read_text(encoding="utf-8"))
+    locked = json.loads(PACKAGE_LOCK.read_text(encoding="utf-8"))["packages"]["packages/engine"]
+    tested = re.search(r'version\(\)\) == "(.+?)"', VERSION_TEST.read_text(encoding="utf-8"))
+    stated = {ENGINE_PACKAGE: package["version"], PACKAGE_LOCK: locked["version"],
+              VERSION_TEST: tested and tested.group(1)}
+    for path, found in stated.items():
+        if found != version:
+            raise VerifyError(f"version check: {path} has {found}, but {VERSION_FILE.name} sets "
+                              f"{version}")
+    print(f"\n== version check: {version} everywhere", flush=True)
+
+
 def node_modules_match_lockfile():
     """True when npm's hidden lockfile records exactly the packages package-lock.json pins, less
     the optional ones npm skips on this platform."""
@@ -757,9 +784,10 @@ def node_modules_match_lockfile():
 
 
 def run_script_checks():
-    """Installs the npm workspace if it is out of date, then type-checks and lints the scripts
-    and tests the lint rules and the release checks."""
+    """Compares the stated versions, installs the npm workspace if it is out of date, then
+    type-checks and lints the scripts and tests the lint rules and the release checks."""
     environment = dict(os.environ)
+    check_versions()
     if node_modules_match_lockfile():
         print("\n== npm ci: node_modules matches package-lock.json", flush=True)
     else:
@@ -918,6 +946,7 @@ def run_full_checks(presets):
         dict(os.environ))
     run("workflow lint", [sys.executable, str(WORKFLOW_LINT)], dict(os.environ))
     if not is_web(presets[0]):
+        run("consumer check", [sys.executable, str(CONSUMER_CHECK)], dict(os.environ))
         run("scripted smoke", [sys.executable, str(SCRIPTED_SMOKE), "--preset", presets[0]],
             dict(os.environ))
     run_web_smoke(presets)

@@ -10,6 +10,7 @@ Code and configuration that was written on Windows but only runs on macOS or in 
 - `engine/render/src/surface_sdl.cpp` (macOS branch): the window draws and keeps drawing through resizes (see Resolved). Still to check: moving it to a display with another scale factor; the Mac it ran on has only its built-in display.
 - `engine/debug` at a pixel density above 1 and in Chrome: `imgui_impl_sdl3` has run only at pixel density 1 (the Mac's window is at density 1 too; see the `input.cpp` line), and on web the overlay has been linked but not confirmed drawn. In Chrome check `--overlay` or F1 shows a sharp panel, and that F1 reaches the page rather than opening the browser's help.
 - `cogs_native.app_build_info()` on macOS and web: its `platform` is what `SDL_GetPlatform()` answers, assumed to be `macOS` and `Emscripten`. Only `Windows` has been read.
+- `tools/tests/consumer_check.py` on macOS: it configures with the default compiler and no deployment target, for the host's architecture alone, and `consumer` is assumed to start without `libwebgpu_dawn.dylib` beside it, through the build rpath.
 
 ## CI
 

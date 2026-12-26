@@ -22,11 +22,12 @@ import zipfile
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
+from build_paths import cache_dir  # noqa: E402
 from toolchain_env import IS_WINDOWS, ToolError, msvc_environment  # noqa: E402
 
 REPO_ROOT = Path(__file__).resolve().parent.parent.parent
 VERSION_FILE = REPO_ROOT / "cmake" / "dawn_version.cmake"
-DAWN_CACHE = REPO_ROOT / ".cache" / "dawn"
+DAWN_CACHE = cache_dir() / "dawn"
 SOURCE_DIR = DAWN_CACHE / "src"
 BUILD_DIR = DAWN_CACHE / "build"
 PACKAGE_DIR = DAWN_CACHE / "packages"

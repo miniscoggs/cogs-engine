@@ -393,7 +393,7 @@ declare namespace cogs_native {
     /** Fills the screen or goes back to a window, after this frame; nothing where it is not supported. */
     function app_set_fullscreen(fullscreen: boolean): void;
     function app_supports(feature: PlatformFeature): boolean;
-    /** Eg "0.0.0-f1". */
+    /** Eg "0.0.1". */
     function app_engine_version(): string;
     /** Which build is running; the game's version is known once startGame has run app_configure. */
     function app_build_info(): BuildInfo;
