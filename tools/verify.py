@@ -89,6 +89,7 @@ CLAY_MARKER = b"Clay attempted to allocate memory in its arena"
 RELEASE_CHECKS_TEST = REPO_ROOT / "tools" / "tests" / "check_release_checks.py"
 ENGINE_TOML_TEST = REPO_ROOT / "tools" / "tests" / "check_engine_toml.py"
 TOOLCHAINS_CHECK = REPO_ROOT / "tools" / "check_toolchains.py"
+RELEASE_CHECK = REPO_ROOT / "tools" / "check_release.py"
 SAMPLE_REHEARSAL = REPO_ROOT / "tools" / "tests" / "sample_rehearsal.py"
 CONSUMER_CHECK = REPO_ROOT / "tools" / "tests" / "consumer_check.py"
 SHADER_REBUILD_CHECK = REPO_ROOT / "tools" / "tests" / "check_shader_rebuild.py"
@@ -1045,9 +1046,11 @@ def node_modules_match_lockfile():
 def run_script_checks():
     """Compares the stated versions, installs the npm workspace if it is out of date, then
     type-checks and lints the scripts, tests the lint rules, the release checks and the
-    engine.toml reader, and checks what states a tool's version against toolchains.json."""
+    engine.toml reader, checks what states a tool's version against toolchains.json and what a
+    release states its own in."""
     environment = dict(os.environ)
     check_versions()
+    run("release versions", [sys.executable, str(RELEASE_CHECK)], environment)
     if node_modules_match_lockfile():
         print("\n== npm ci: node_modules matches package-lock.json", flush=True)
     else:
