@@ -8,7 +8,10 @@
                                            another project's folder, the scripted f1_smoke
                                            scene and demo runs, the demo played in headless Edge
                                            (skipped without Edge) and an actionlint pass
-                                           over .github/workflows
+                                           over .github/workflows and the sample rehearsal
+    python tools/verify.py --sample        the sample rehearsal alone: a game's own repository,
+                                           made from the demo, that fetches the engine
+                                           (tools/tests/sample_rehearsal.py)
     python tools/verify.py --preset NAME   one preset
 
 Every mode first checks that the stated engine versions agree and runs `npm ci` when node_modules does not match package-lock.json, then the
@@ -73,6 +76,7 @@ PAGE_HOOK_MARKERS = (b'get("sim")', b'get("replay")', b'get("report")')
 CLAY_MARKER = b"Clay attempted to allocate memory in its arena"
 RELEASE_CHECKS_TEST = REPO_ROOT / "tools" / "tests" / "check_release_checks.py"
 ENGINE_TOML_TEST = REPO_ROOT / "tools" / "tests" / "check_engine_toml.py"
+SAMPLE_REHEARSAL = REPO_ROOT / "tools" / "tests" / "sample_rehearsal.py"
 CONSUMER_CHECK = REPO_ROOT / "tools" / "tests" / "consumer_check.py"
 SHADER_REBUILD_CHECK = REPO_ROOT / "tools" / "tests" / "check_shader_rebuild.py"
 GENERATED_ASSETS_CHECK = REPO_ROOT / "tools" / "assets" / "gen_test_assets.py"
@@ -963,6 +967,11 @@ def run_full_checks(presets):
         run("scripted smoke", [sys.executable, str(SCRIPTED_SMOKE), "--preset", presets[0]],
             dict(os.environ))
     run_web_smoke(presets)
+    run_sample_rehearsal()
+
+
+def run_sample_rehearsal():
+    run("sample rehearsal", [sys.executable, str(SAMPLE_REHEARSAL)], dict(os.environ))
 
 
 def run_web_smoke(presets):
@@ -980,6 +989,8 @@ def run_web_smoke(presets):
 
 
 def presets_to_verify(arguments):
+    if arguments.sample:
+        return []
     if arguments.preset:
         return [arguments.preset]
     native_prefix = NATIVE_PRESET_PREFIXES.get(platform.system())
@@ -995,6 +1006,8 @@ def parse_arguments():
     scope = parser.add_mutually_exclusive_group()
     scope.add_argument("--quick", action="store_true", help="host native debug preset only")
     scope.add_argument("--full", action="store_true", help="also build and test the release presets")
+    scope.add_argument("--sample", action="store_true",
+                       help="only build a game that fetches the engine")
     scope.add_argument("--preset", help="verify one preset by name")
     return parser.parse_args()
 
@@ -1009,10 +1022,12 @@ def main():
             verify_preset(preset)
         if arguments.full:
             run_full_checks(presets)
+        if arguments.sample:
+            run_sample_rehearsal()
     except ToolError as error:
         print(f"\nverify: FAILED: {error}", file=sys.stderr)
         return 1
-    print(f"\nverify: ok ({', '.join(presets)}) in {time.monotonic() - started:.1f}s")
+    print(f"\nverify: ok ({', '.join(presets) or 'sample'}) in {time.monotonic() - started:.1f}s")
     return 0
 
 

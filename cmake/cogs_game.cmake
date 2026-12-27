@@ -89,8 +89,15 @@ function(cogs_add_game)
     file(GLOB_RECURSE script_tests CONFIGURE_DEPENDS "${game_dir}/src/*.test.ts"
         "${game_dir}/src/*.test.tsx")
 
+    set(optional_files "") # CMake warns about a keyword with an empty value
+    if(shell)
+        list(APPEND optional_files SHELL "${shell}")
+    endif()
+    if(debug_entry)
+        list(APPEND optional_files DEBUG_ENTRY "${debug_entry}")
+    endif()
     cogs_add_scripted_app(${name} PROJECT tsconfig.json ASSETS assets TITLE "${title}"
-        SHELL "${shell}" DEBUG_ENTRY "${debug_entry}" SOURCES ${main_source} MODULES ${modules})
+        ${optional_files} SOURCES ${main_source} MODULES ${modules})
 
     _cogs_add_game_script_check(${name}_typecheck typescript/bin/tsc --noEmit -p tsconfig.json)
     _cogs_add_game_script_check(${name}_lint eslint/bin/eslint.js --max-warnings 0 src)

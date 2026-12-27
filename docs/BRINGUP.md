@@ -16,7 +16,8 @@ Code and configuration that was written on Windows but only runs on macOS or in 
 - The engine's web shell (`_cogs_generate_shell` in `cmake/cogs_scripts.cmake`) and the page hooks that `cogs_dev` adds to an app's link (`engine/dev/CMakeLists.txt`): built and opened on Windows only. Emscripten on macOS and Linux is assumed to take the same options.
 
 - `cogs_add_game` on macOS (`cmake/cogs_game.cmake`): `<name>_smoke` opens a window on the real GPU there, as only Windows has a software adapter, and has not run. Check `demo_smoke` passes, on a CI runner too.
-- `templates/game/cmake/cogs_bootstrap.cmake` fetching the engine: it has fetched a commit of a local repository on Windows, not the tag `v<version>` from GitHub.
+- `templates/game/cmake/cogs_bootstrap.cmake` fetching the engine: it has fetched a commit of a local repository on Windows, not the tag `v<version>` from GitHub. `tools/tests/sample_rehearsal.py` fetches a branch of that name from a local repository.
+- `templates/game/CMakePresets.json` and `tools/tests/sample_rehearsal.py` on macOS: the presets are this repository's without the debug options, and neither has run there. Check `python tools/verify.py --sample` passes.
 
 ## CI
 

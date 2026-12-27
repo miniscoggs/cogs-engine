@@ -1,5 +1,5 @@
-# A game outside the engine's folder, built by tools/tests/consumer_check.py from a copy that has
-# cmake/cogs_bootstrap.cmake from templates/game.
+# A game outside the engine's folder and a program beside it, which tools/tests/consumer_check.py
+# builds from a copy that has the other files of templates/game.
 cmake_minimum_required(VERSION 3.28)
 
 # C is for SDL: enabled only in its subdirectory, the top level can fail to generate

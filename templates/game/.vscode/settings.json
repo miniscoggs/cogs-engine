@@ -1,0 +1,5 @@
+{
+  "typescript.tsdk": ".cogs/engine/node_modules/typescript/lib",
+  "typescript.enablePromptUseWorkspaceTsdk": true,
+  "eslint.nodePath": ".cogs/engine/node_modules"
+}

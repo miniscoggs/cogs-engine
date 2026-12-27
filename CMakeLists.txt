@@ -17,15 +17,19 @@ set(CMAKE_EXPORT_COMPILE_COMMANDS ON)
 option(COGS_BUILD_TESTS "Build the Cogs test executables" ${PROJECT_IS_TOP_LEVEL})
 option(COGS_BUILD_PLAYGROUND "Build the playground app" ${PROJECT_IS_TOP_LEVEL})
 option(COGS_BUILD_DEMO "Build the Cog Catcher demo game" ${PROJECT_IS_TOP_LEVEL})
-option(COGS_DEBUG_HOST "Build the debug host (cogs_debug) and script bridge (cogs_debug_script)" ON)
+# the engine's own presets set these four; a game's do not, and get them all in a debug build alone
+string(COMPARE EQUAL "${CMAKE_BUILD_TYPE}" "Debug" is_debug_build)
+option(COGS_DEBUG_HOST "Build the debug host (cogs_debug) and script bridge (cogs_debug_script)"
+    ${is_debug_build})
 include(CMakeDependentOption) # the rest are off without the host
 cmake_dependent_option(COGS_DEBUG_DISPLAYS
-    "Build the read-only displays (cogs_debug_perf, cogs_debug_view, cogs_debug_assets)" ON
+    "Build the read-only displays (cogs_debug_perf, cogs_debug_view, cogs_debug_assets)" ${is_debug_build}
     COGS_DEBUG_HOST OFF)
 cmake_dependent_option(COGS_DEBUG_WRITE_TOOLS
-    "Build the debug tools that change a game (cogs_debug_tools)" OFF COGS_DEBUG_HOST OFF)
-cmake_dependent_option(COGS_DEV_TOOLS "Build the development tools (cogs_dev: hot reload, replay, resume)" OFF
+    "Build the debug tools that change a game (cogs_debug_tools)" ${is_debug_build}
     COGS_DEBUG_HOST OFF)
+cmake_dependent_option(COGS_DEV_TOOLS "Build the development tools (cogs_dev: hot reload, replay, resume)"
+    ${is_debug_build} COGS_DEBUG_HOST OFF)
 
 list(APPEND CMAKE_MODULE_PATH "${CMAKE_CURRENT_SOURCE_DIR}/cmake")
 

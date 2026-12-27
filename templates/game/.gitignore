@@ -1,0 +1,8 @@
+# Build output
+/build/
+
+# The link to the engine that configuring makes, and generated scripts
+/.cogs/
+
+# Downloads: the engine and its dependencies
+/.cache/
