@@ -21,6 +21,7 @@
 #include <cinttypes>
 #include <cstdio>
 #include <optional>
+#include <span>
 #include <string_view>
 #include <utility>
 
@@ -30,6 +31,8 @@ namespace {
 
 constexpr std::string_view failure_lines[] = {
     "SOMETHING WENT WRONG", "THE GAME HAS TO CLOSE.", "PRESS ANY KEY OR TAP TO CLOSE IT."};
+constexpr std::string_view reported_failure_lines[] = {
+    failure_lines[0], failure_lines[1], "A REPORT WAS SAVED.", failure_lines[2]};
 constexpr float failure_letter_dp = 3.0f;
 // so that a press meant for the game does not close the message before it is seen
 constexpr std::uint64_t failure_least_frames = 20;
@@ -107,6 +110,7 @@ ScriptedApp::ScriptedApp(ScriptedAppConfig config)
 ScriptedApp::~ScriptedApp() = default;
 
 AppResult ScriptedApp::init() {
+    log_tail_.start();
     std::printf("Cogs %s (%s): %s\n", version(), render::backend_name(), name_.c_str());
     const CommandLine &command_line = config().command_line;
     render::RenderOptions options;
@@ -139,6 +143,7 @@ AppResult ScriptedApp::init() {
     runtime_options.storage_dir = command_line.storage_dir;
     runtime_options.use_player_folder = true;
     runtime_options.modules = app_config_.modules;
+    runtime_options.log_tail = &log_tail_;
     runtime_options.supports_fullscreen = supports_fullscreen();
     runtime_options.supports_quit = supports_quit();
     runtime_options.pause_on_error = debug_.enabled() && !command_line.no_error_pause;
@@ -344,9 +349,11 @@ void ScriptedApp::draw_failure() {
     ++failure_frames_;
     const render::Vec2 viewport = {static_cast<float>(renderer_.width()),
                                    static_cast<float>(renderer_.height())};
+    const auto lines = runtime_->final_report() ? std::span<const std::string_view>(reported_failure_lines)
+                                                : std::span<const std::string_view>(failure_lines);
     render::draw_message_screen(sprites_, renderer_.pass(), viewport,
                                 failure_letter_dp * runtime_->tree().pixels_per_dp(),
-                                failure_lines);
+                                lines);
 }
 
 void ScriptedApp::render(double /*alpha*/) {
@@ -420,6 +427,9 @@ void ScriptedApp::quit() {
             rungs += (rungs.size() > 1 ? "," : "") + std::to_string(rung);
         }
         error_holds = runtime_->error_holds();
+        if (runtime_->final_report()) {
+            summary_["report"] = runtime_->final_report()->name;
+        }
         if (runtime_->setup().tick_rate == 0) {
             ticks = 0; // a turn-based game's clock runs no ticks it uses
         }
@@ -477,6 +487,7 @@ void ScriptedApp::quit() {
         std::printf(",%s:%s", json_string(field).c_str(), json_string(value).c_str());
     }
     std::printf("}\n");
+    log_tail_.stop(); // before SDL quits
 }
 
 } // namespace cogs::game

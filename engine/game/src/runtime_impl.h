@@ -2,6 +2,7 @@
 
 // Private to engine/game: the state behind a GameRuntime, shared by the runtime and its natives.
 
+#include "cogs/game/black_box.h"
 #include "cogs/game/error_ladder.h"
 #include "cogs/game/game_runtime.h"
 #include "cogs/storage/storage.h"
@@ -133,6 +134,10 @@ struct RuntimeState {
                    : options.storage_dir;
     }
 
+    // The game's storage, opened on first use, or null (having logged) when it has no folder. Only
+    // once startGame has named the game.
+    storage::Storage *open_storage();
+
     assets::Assets &assets;
     audio::Audio &audio;
     GameRuntimeOptions options;
@@ -146,7 +151,7 @@ struct RuntimeState {
     std::vector<std::unique_ptr<RuntimeModule>> modules;
     bool loading = false; // inside load(), when startGame may configure the app
 
-    std::optional<storage::Storage> storage; // opened by the first storage native
+    std::optional<storage::Storage> storage; // from open_storage()
     bool storage_opened = false;             // or found to have no folder
 
     input::Input *input = nullptr;         // from connect_input()
@@ -179,6 +184,9 @@ struct RuntimeState {
     std::optional<std::string> carried_state; // from carry_state(), for app_carried_state()
     std::function<std::optional<std::string>()> carried_source; // from carry_state_from()
     std::string saved_text;                   // what the save function last returned
+
+    BlackBox black_box; // the script's game, as it last gave it
+    std::optional<SavedReport> final_report;
 
     ErrorLadder ladder;
     std::vector<int> recovery_rungs;

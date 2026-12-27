@@ -88,6 +88,17 @@ interface FakeFrame {
     events?: readonly FakeEvent[];
 }
 
+/** What the game gave the engine's black box, as text. */
+interface FakeBlackBox {
+    seed: string;
+    stateVersion: number;
+    realTime: boolean;
+    actions: string[];
+    devOnly: boolean;
+    ticks: number;
+    snapshot?: { state: string; ticks: number; logLength: number };
+}
+
 type FakeAssetState = "loading" | "ready" | "failed";
 
 /** The fake natives' state, and controls for the test. */
@@ -169,6 +180,8 @@ interface FakeNatives {
     flush(): void;
     /** Has that game write a report, as the debug host does; its storage name, or nothing when it was not written. */
     report: cogs_native.ReportFunction;
+    /** What the black box holds; nothing until a game starts. */
+    blackBox: FakeBlackBox | undefined;
     /** What app_carried_state answers. */
     carried: string | undefined;
     /** Whether the game asked to quit. */
@@ -321,6 +334,8 @@ function installFakeNatives(): FakeNatives {
         return handle;
     };
     const stateOf = (path: string): FakeAssetState => assetStates.get(path) ?? fake.defaultAssetState;
+
+    const blackBox = (): FakeBlackBox => fake.blackBox ?? error("fake natives: the black box has not begun", 2);
 
     const fakes: Record<string, unknown> = {
         node_root: (root: cogs_native.RootName) => (root === "world" ? worldRoot : screenRoot),
@@ -573,6 +588,20 @@ function installFakeNatives(): FakeNatives {
             return [...fake.files.keys()].filter((name) => name.endsWith(".json") && isInside(name)).sort();
         },
         storage_checksum: checksum,
+        black_box_begin: (seed: string, stateVersion: number, realTime: boolean) => {
+            fake.blackBox = { seed, stateVersion, realTime, actions: [], devOnly: false, ticks: 0 };
+        },
+        black_box_action: (entry: string, devOnly: boolean) => {
+            const box = blackBox();
+            box.actions.push(entry);
+            box.devOnly ||= devOnly;
+        },
+        black_box_ticks: (ticks: number) => {
+            blackBox().ticks = ticks;
+        },
+        black_box_snapshot: (state: string, ticks: number, logLength: number) => {
+            blackBox().snapshot = { state, ticks, logLength };
+        },
         debug_scene_stack: (ids: readonly string[]) => {
             fake.stacks.push([...ids]);
         },
@@ -692,6 +721,7 @@ function installFakeNatives(): FakeNatives {
         save: () => saveFunction?.() ?? "",
         flush: () => flushFunction?.(),
         report: (...args) => reportFunction?.(...args),
+        blackBox: undefined,
         carried: undefined,
         quit: false,
         restore: () => {
@@ -705,4 +735,4 @@ function installFakeNatives(): FakeNatives {
 }
 
 export { installFakeNatives };
-export type { FakeAssetState, FakeBox, FakeBoxStyle, FakeEvent, FakeFrame, FakeMetrics, FakeNatives, FakePlayedSound, FakeTween };
+export type { FakeAssetState, FakeBlackBox, FakeBox, FakeBoxStyle, FakeEvent, FakeFrame, FakeMetrics, FakeNatives, FakePlayedSound, FakeTween };

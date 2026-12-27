@@ -5,7 +5,7 @@ import type { GameLoggedAction, GameReplay } from "../game";
 import { extensionPrefix } from "../game/rebuild";
 import { playReplay } from "../game/replay";
 import type { Game, GameAction } from "../rules";
-import { parseReport } from "./report";
+import { checkedReplay, parseReport } from "./report";
 import type { GameReport, GameReportError } from "./report";
 
 /** Options for {@link replayFile}. */
@@ -108,7 +108,10 @@ function replayReport<State, Action extends GameAction, Event, Observation, Play
     if (!hasExtensions(game, replay.actions)) {
         return false;
     }
-    const { rejections, state } = runReplay(game, replay);
+    if (report.snapshot !== undefined) {
+        print(`checked where the engine last had the state, after ${tostring(report.snapshot.logLength)} actions`);
+    }
+    const { rejections, state } = runReplay(game, checkedReplay(report) as GameReplay<Action>);
     for (const rejection of rejections) {
         print(`replay: rejected ${rejection.action.type}: ${rejection.error}`);
     }

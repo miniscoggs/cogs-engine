@@ -1,4 +1,4 @@
-import { GameHost, serialisePlain, serialiseReplay } from "../game";
+import { GameHost, parsePlain, serialisePlain, serialiseReplay } from "../game";
 import type { GameFailure, GameReplay } from "../game";
 import { defineGame } from "../rules";
 import type { GameAction } from "../rules";
@@ -103,6 +103,20 @@ describe("replaying a file", () => {
         const altered = host.toReplay();
         altered.actions.pop();
         expect(replayFile(stairGame, reportText(altered, host.state))).toBe(false);
+    });
+
+    it("checks a report the engine wrote itself at its snapshot, not at its end", () => {
+        const { host } = play();
+        const replay = host.toReplay();
+        const report = parsePlain(reportText(replay, { height: 6, ticks: 3 })) as { data: GameReport };
+        const text = (logLength: number) => {
+            const data: GameReport = { ...report.data, snapshot: { state: { height: 6, ticks: 3 }, tick: 3, logLength } };
+            definePersisted({ kind: "report", name: "reports/test", schema: 1, defaults: data }).save(data);
+            return fake.files.get("reports/test.json") ?? "";
+        };
+        expect(replayFile(stairGame, reportText(replay, { height: 6, ticks: 3 }))).toBe(false);
+        expect(replayFile(stairGame, text(1))).toBe(true);
+        expect(replayFile(stairGame, text(2))).toBe(false); // the climb at the same tick came after it
     });
 
     it("tries the failing action where it failed, not where the report ends", () => {

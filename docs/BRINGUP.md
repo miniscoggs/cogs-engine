@@ -23,6 +23,7 @@ Code and configuration that was written on Windows but only runs on macOS or in 
 - `_cogs_stage_app` in `cmake/cogs_scripts.cmake` on macOS: a staged game looks for `libwebgpu_dawn.dylib` beside itself (`@executable_path`), which assumes the library's install name is `@rpath/libwebgpu_dawn.dylib`. Check `python tools/verify.py --preset macos-release` passes its moved copy smoke.
 - `cmake/cogs_private_paths.cmake` on macOS: `-ffile-prefix-map` is passed for C, C++ and Objective-C. Check Apple Clang takes it and the private paths check of `macos-release` finds nothing.
 - `python tools/tests/sample_rehearsal.py --preset web-release`, and a staged web page in a browser: the files in `dist/demo/` are only checked to be there and to name no folder. Check one opens from a local web server.
+- The report saved at the last rung (`run_errors_smoke` in `tools/verify.py`, runs `frames` and `writer`): it has run only on Windows. Check both pass on macOS, where the log lines the engine keeps come through another log output.
 
 ## CI
 
@@ -79,6 +80,7 @@ Code and configuration that was written on Windows but only runs on macOS or in 
 - `?debug` on the engine's page: only headless Edge has opened it. In Chrome check `debug_flag_app.html` of `web-debug` shows nothing on F1, and the performance window with `?debug`.
 - The debug runs of `tools/tests/smoke.py` (`smoke_debug_tools`) on macOS: they have run only on Windows. `demo_console.sim` types by simulated keys and `demo_time.sim` counts stepped ticks.
 - `python tools/tests/ui_shots.py --debug`: pictured only at one pixel per point on Windows.
+- The report saved at the last rung on web (`save_final_report` in `engine/game/src/game_runtime.cpp`): it compiles for web, but no page has reached that rung. In Chrome check one there is still in the page's storage after a reload.
 
 ## Resolved
 

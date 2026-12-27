@@ -85,6 +85,21 @@ interface GameHostListener<Action, Event> {
     ticked?: (this: void, ticks: number, events: GameStampedEvent<Event>[]) => void;
 }
 
+/**
+ * What {@link GameHost.record} calls, to keep a copy of the recording as it grows. Unlike a listener it
+ * gets no events, and what it is passed is the host's own: read it and keep none of it.
+ */
+interface GameHostRecorder<State, Action> {
+    /** Called at once, and when the recording was replaced or cut short: this is all of it. */
+    began: (this: void, replay: GameReplay<Action>, snapshot: GameSnapshot<State>) => void;
+    /** Called with each accepted action. */
+    logged: (this: void, entry: GameLoggedAction<Action>) => void;
+    /** Called after each tick, with the number run so far. */
+    ticked: (this: void, ticks: number) => void;
+    /** Called when a snapshot takes the last one's place. */
+    snapshotTaken: (this: void, snapshot: GameSnapshot<State>) => void;
+}
+
 const ERROR_PREFIX = "Error: "; // how a plain Error's text starts
 
 /**
@@ -120,6 +135,7 @@ class GameHost<State, Action extends GameAction, Event, Observation = State, Pla
     private lastSequence = 0;
     private readonly actionLog: GameLoggedAction<Action>[] = [];
     private readonly listeners: GameHostListener<Action, Event>[] = [];
+    private recorder: GameHostRecorder<State, Action> | undefined;
     private notifying = false;
     private readonly snapshotInterval: number;
     private snapshot: GameSnapshot<State>;
@@ -213,6 +229,7 @@ class GameHost<State, Action extends GameAction, Event, Observation = State, Pla
                 entry.tick = this.tickCount;
             }
             this.actionLog.push(entry);
+            this.recorder?.logged(entry);
             this.notify((listener) => {
                 listener.accepted?.(clonePlain(entry, "entry"), copyEvents(result.events));
             });
@@ -232,8 +249,9 @@ class GameHost<State, Action extends GameAction, Event, Observation = State, Pla
         const result = this.step(TICK_ACTION, TICK_ACTION);
         if (result.ok) {
             this.tickCount++;
+            this.recorder?.ticked(this.tickCount);
             if (this.tickCount % this.snapshotInterval === 0) {
-                this.snapshot = this.takeSnapshot();
+                this.replaceSnapshot(this.takeSnapshot());
             }
             this.notify((listener) => {
                 listener.ticked?.(this.tickCount, copyEvents(result.events));
@@ -303,6 +321,7 @@ class GameHost<State, Action extends GameAction, Event, Observation = State, Pla
             this.actionLog.push(entry);
         }
         this.snapshot = this.takeSnapshot();
+        this.recorder?.began(this.toReplay(), this.snapshot);
     }
 
     /**
@@ -326,6 +345,16 @@ class GameHost<State, Action extends GameAction, Event, Observation = State, Pla
     }
 
     /**
+     * Has a recorder follow the recording from now on, in place of any other.
+     *
+     * @param recorder - What to call.
+     */
+    record(recorder: GameHostRecorder<State, Action>): void {
+        this.recorder = recorder;
+        recorder.began(this.toReplay(), this.snapshot);
+    }
+
+    /**
      * Goes back to the last snapshot, forgetting the actions and ticks since: the state before the
      * last action, or in real time the state up to snapshotInterval ticks ago. Events already handed
      * out stay counted.
@@ -336,6 +365,17 @@ class GameHost<State, Action extends GameAction, Event, Observation = State, Pla
         this.currentState = clonePlain(state, "state");
         this.tickCount = ticks;
         this.actionLog.splice(logLength);
+        this.recorder?.began(this.toReplay(), this.snapshot);
+    }
+
+    /**
+     * Makes a snapshot the one a rollback goes back to.
+     *
+     * @param snapshot - The snapshot.
+     */
+    private replaceSnapshot(snapshot: GameSnapshot<State>): void {
+        this.snapshot = snapshot;
+        this.recorder?.snapshotTaken(snapshot);
     }
 
     /**
@@ -369,7 +409,7 @@ class GameHost<State, Action extends GameAction, Event, Observation = State, Pla
             return { ok: false, failure };
         }
         if (before !== undefined) {
-            this.snapshot = before;
+            this.replaceSnapshot(before);
         }
         const events: GameStampedEvent<Event>[] = [];
         for (const event of returned) {
@@ -432,4 +472,4 @@ function copyEvents<Event>(events: GameStampedEvent<Event>[]): GameStampedEvent<
 }
 
 export { GameHost };
-export type { GameFailure, GameHostListener, GameHostOptions, GameHostSaved, GameLoggedAction, GameReplay, GameStampedEvent, GameStepResult };
+export type { GameFailure, GameHostListener, GameHostOptions, GameHostRecorder, GameHostSaved, GameLoggedAction, GameReplay, GameStampedEvent, GameStepResult };

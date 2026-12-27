@@ -368,6 +368,70 @@ return { read = function() return native.storage_read("reports/one.json") end }
     CHECK(runtime.recovery_rungs().empty());
 }
 
+TEST_CASE("at the last rung a report is saved, from the black box when the script's writer fails") {
+    constexpr std::string_view script = R"lua(
+local native = cogs_native
+native.app_configure("last-rung", "", 1, 1, 0, "1.2.0", 3)
+native.black_box_begin("5", 3, false)
+native.black_box_action('{"action":{"type":"add"},"playTime":0.5}', false)
+native.black_box_snapshot('{"count":0}', 0, 0)
+local writes = true
+native.app_start(function() native.report_error("frame", "it broke", "line 3") end,
+    function() return "" end, nil, nil, function(reason, what, message)
+        if not writes then error("the writer broke too") end
+        native.storage_write("reports/script.json", reason .. "|" .. what .. "|" .. message)
+        return "reports/script.json"
+    end)
+return { breakWriter = function() writes = false end }
+)lua";
+    cogs::assets::Vfs vfs;
+    CpuTextureLoader loader;
+    cogs::assets::Assets assets{vfs, loader, {0}};
+    cogs::audio::Audio audio;
+    cogs::LogTail log_tail;
+    log_tail.add("the line before");
+    GameRuntimeOptions options;
+    options.storage_dir = std::string(COGS_TEST_STORAGE_DIR) + "/runtime_last_rung";
+    options.log_tail = &log_tail;
+    cogs::storage::Storage files(options.storage_dir);
+    for (const std::string &name : files.list("reports")) {
+        files.remove(name);
+    }
+    bool writer_breaks = false;
+    SUBCASE("the script writes it") {}
+    SUBCASE("the engine writes it") { writer_breaks = true; }
+    SUBCASE("none is saved where the error was shown") { options.pause_on_error = true; }
+
+    GameRuntime runtime(assets, audio, options);
+    REQUIRE(runtime.load(script, "last_rung.lua"));
+    if (writer_breaks) {
+        runtime.script().call("breakWriter", {});
+    }
+    for (int frame = 0; frame < 5; ++frame) {
+        CHECK_FALSE(runtime.final_report());
+        runtime.frame(tick_ns);
+        runtime.resume_from_error();
+    }
+    CHECK(runtime.failed());
+    if (options.pause_on_error) {
+        CHECK_FALSE(runtime.final_report());
+        CHECK(files.list("reports").empty());
+        return;
+    }
+    REQUIRE(runtime.final_report());
+    CHECK(files.list("reports") == std::vector<std::string>{runtime.final_report()->name});
+    const std::string text = files.read(runtime.final_report()->name).value_or("");
+    if (!writer_breaks) {
+        CHECK(text == "gave-up|frame|it broke");
+        return;
+    }
+    // the error that led here, not the writer's own
+    CHECK(contains(text, R"("error":{"message":"it broke","traceback":"line 3","what":"frame"})"));
+    CHECK(contains(text, R"("log":["the line before"],"reason":"gave-up")"));
+    CHECK(contains(text, R"("replay":{"actions":[{"action":{"type":"add"},"playTime":0.5}])"));
+    CHECK(contains(text, R"("gameId":"last-rung")"));
+}
+
 TEST_CASE("a script writes its files as the app goes to the background and when it closes") {
     constexpr std::string_view script = R"lua(
 local native = cogs_native

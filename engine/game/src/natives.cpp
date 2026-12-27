@@ -9,7 +9,6 @@
 #include "cogs/input/binding_names.h"
 
 #include <SDL3/SDL_log.h>
-#include <SDL3/SDL_platform.h>
 #include <SDL3/SDL_time.h>
 #include <SDL3/SDL_timer.h>
 
@@ -915,16 +914,7 @@ storage::Storage *open_storage(lua_State *state) {
     if (impl.setup.id.empty()) {
         luaL_error(state, "storage works only once startGame has named the game");
     }
-    if (!impl.storage_opened) {
-        impl.storage_opened = true;
-        const std::string folder = impl.storage_folder();
-        if (folder.empty()) {
-            SDL_Log("game: there is no storage folder, so nothing is kept");
-        } else {
-            impl.storage.emplace(folder);
-        }
-    }
-    return impl.storage ? &*impl.storage : nullptr;
+    return impl.open_storage();
 }
 
 std::string_view text_arg(lua_State *state, int index) {
@@ -1010,6 +1000,36 @@ int storage_checksum(lua_State *state) {
     const std::string digits = storage::checksum(text_arg(state, 1));
     lua_pushlstring(state, digits.data(), digits.size());
     return 1;
+}
+
+// ---- black_box
+
+// black_box_begin(seed, state_version, real_time)
+int black_box_begin(lua_State *state) {
+    const std::string_view seed = text_arg(state, 1);
+    const lua_Integer state_version = luaL_checkinteger(state, 2);
+    runtime(state).black_box.begin(seed, state_version, lua_toboolean(state, 3) != 0);
+    return 0;
+}
+
+// black_box_action(entry, dev_only)
+int black_box_action(lua_State *state) {
+    runtime(state).black_box.add_action(text_arg(state, 1), lua_toboolean(state, 2) != 0);
+    return 0;
+}
+
+int black_box_ticks(lua_State *state) {
+    runtime(state).black_box.set_ticks(luaL_checkinteger(state, 1));
+    return 0;
+}
+
+// black_box_snapshot(state, ticks, log_length)
+int black_box_snapshot(lua_State *state) {
+    const std::string_view text = text_arg(state, 1);
+    const lua_Integer ticks = luaL_checkinteger(state, 2);
+    const lua_Integer log_length = luaL_checkinteger(state, 3);
+    runtime(state).black_box.set_snapshot(text, ticks, log_length);
+    return 0;
 }
 
 // ---- app
@@ -1145,16 +1165,10 @@ int app_engine_version(lua_State *state) {
 // app_build_info(): a table naming the build that is running
 int app_build_info(lua_State *state) {
     const RuntimeState &impl = runtime(state);
-    const std::array<std::pair<const char *, const char *>, 5> fields = {{
-        {"engineVersion", version()},
-        {"gameVersion", impl.setup.version.c_str()},
-        {"configuration", COGS_CONFIGURATION},
-        {"platform", SDL_GetPlatform()},
-        {"scriptHash", impl.script_hash.c_str()},
-    }};
+    const auto fields = build_fields(impl.setup, impl.script_hash);
     lua_createtable(state, 0, static_cast<int>(fields.size()));
     for (const auto &[name, value] : fields) {
-        lua_pushstring(state, value);
+        lua_pushlstring(state, value.data(), value.size());
         lua_setfield(state, -2, name);
     }
     return 1;
@@ -1265,6 +1279,10 @@ constexpr luaL_Reg natives[] = {
     {"storage_remove", storage_remove},
     {"storage_list", storage_list},
     {"storage_checksum", storage_checksum},
+    {"black_box_begin", black_box_begin},
+    {"black_box_action", black_box_action},
+    {"black_box_ticks", black_box_ticks},
+    {"black_box_snapshot", black_box_snapshot},
     {"app_configure", app_configure},
     {"app_start", app_start},
     {"app_carried_state", app_carried_state},

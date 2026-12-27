@@ -1,4 +1,8 @@
-# Every frame throws until the engine gives up; a key then closes the app.
+# Every frame throws until the engine gives up and saves a report; a key then closes the app.
+# The third rung undoes the last add; the one after it is not in the snapshot.
 5 add
+6 add
+7 add
 10 break
+13 add
 60 key Return

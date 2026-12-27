@@ -5,6 +5,7 @@
 #include "cogs/assets/vfs.h"
 #include "cogs/audio/audio.h"
 #include "cogs/core/app.h"
+#include "cogs/core/log_tail.h"
 #include "cogs/debug/debug_host.h"
 #include "cogs/game/debug_library.h"
 #include "cogs/game/game_runtime.h"
@@ -39,7 +40,7 @@ struct ScriptedAppConfig {
 // --display-scale, --safe-area, --storage, --replay, --resume, --no-error-pause, --debug,
 // +command) and ends with an exit report whose last line is one JSON summary. A script error holds
 // the game under the debug host's error panel where that is built and on, and is recovered from as
-// GameRuntime does; once it cannot be, a message drawn without the script stays until the player
+// GameRuntime does; once it cannot be, a report is saved and a message drawn without the script stays until the player
 // closes the app, which then reports failure.
 class ScriptedApp : public App {
   public:
@@ -65,6 +66,7 @@ class ScriptedApp : public App {
     bool closes_failed_game(const SDL_Event &event) const;
     void draw_failure();
 
+    LogTail log_tail_; // first, so that it outlives all that logs
     ScriptedAppConfig app_config_;
     std::string name_; // the bundle's file name without .lua, which prefixes the report lines
     render::Renderer renderer_;

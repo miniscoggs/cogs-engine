@@ -2,9 +2,12 @@ import { beforeEach, describe, expect, fakeDev, installFakeNatives, it } from ".
 import type { FakeNatives } from "../../testing";
 
 import { appHooks } from "../../app/hooks";
+import { parseReport } from "../../app/report";
 import { startGame } from "../../app/start";
 import { defineApp } from "../../app/store";
+import { serialisePlain } from "../../game";
 import { defineGame } from "../../rules";
+import { definePersisted } from "../../storage/persisted";
 import { playReport } from "./replay_player";
 
 interface WalkState {
@@ -107,6 +110,19 @@ describe("the replay player", () => {
         fake.runFrame({ ticks: 1, events: [{ type: "pointerDown" }] });
         expect(app.host.ticks).toBe(6);
         expect(inputs).toEqual(["pointerDown"]);
+    });
+
+    it("plays a report the engine wrote itself to its end, checking it at its snapshot", () => {
+        const report = parseReport(record(walkGame));
+        const state: WalkState = { position: 15, ticks: 2 };
+        report.snapshot = { state, tick: 2, logLength: 1 };
+        report.stateHash = cogs_native.storage_checksum(serialisePlain(state));
+        definePersisted({ kind: "report", name: "engine", schema: 1, defaults: report }).save(report);
+        playReport(fake.files.get("engine.json") ?? "");
+        const { app } = launch(walkGame);
+        fake.runFrame({ ticks: 8 });
+        expect(app.host.ticks).toBe(5);
+        expect(fakeDev.replayMatched).toBe(true);
     });
 
     it("says when the state differs", () => {

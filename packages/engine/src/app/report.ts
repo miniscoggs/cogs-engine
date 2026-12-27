@@ -18,7 +18,16 @@ interface GameReportError extends CaughtError {
     logLength?: number;
 }
 
-/** What a report's file holds. */
+/** The game as it was at a point of a report's replay. */
+interface GameReportSnapshot {
+    state: unknown;
+    /** Ticks run by then; absent for a turn-based game. */
+    tick?: number;
+    /** How many of the replay's actions had been applied. */
+    logLength: number;
+}
+
+/** What a report's file holds. The engine writes one itself (black_box.cpp) when the script cannot. */
 interface GameReport {
     /** What asked for it, eg "command". */
     reason: string;
@@ -26,13 +35,17 @@ interface GameReport {
     replay: GameReplay<GameAction>;
     /** Ticks run by the end of the replay; absent for a turn-based game. */
     tick?: number;
-    /** The storage_checksum of the final state's text, which a replay must reach. */
+    /** The storage_checksum of the text of the final state, or of the snapshot's, which a replay must reach there. */
     stateHash: string;
     /** The app store's state, if the game has one. */
     app?: unknown;
     /** Whether the replay needs a build with the handlers of the game's extension actions. */
     devOnly: boolean;
     error?: GameReportError;
+    /** The last state the engine had, only in a report it wrote itself: the state at the end is not known. */
+    snapshot?: GameReportSnapshot;
+    /** The last lines logged, oldest first; only in a report the engine wrote itself. */
+    log?: string[];
 }
 
 const REPORT_KIND = "report";
@@ -140,5 +153,17 @@ function parseReport(text: string): GameReport {
     return decodePersisted(text, REPORT_KIND, REPORT_SCHEMA) as GameReport;
 }
 
-export { failureError, parseReport, saveReport };
-export type { GameReport, GameReportError };
+/**
+ * Returns the part of a report's replay that ends in the state its stateHash is of.
+ *
+ * @param report - The report.
+ */
+function checkedReplay({ replay, snapshot }: GameReport): GameReplay<GameAction> {
+    if (snapshot === undefined) {
+        return replay;
+    }
+    return { ...replay, actions: replay.actions.slice(0, snapshot.logLength), ticks: snapshot.tick };
+}
+
+export { checkedReplay, failureError, parseReport, saveReport };
+export type { GameReport, GameReportError, GameReportSnapshot };

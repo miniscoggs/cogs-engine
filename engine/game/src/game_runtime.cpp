@@ -5,9 +5,12 @@
 
 #include <SDL3/SDL_gamepad.h>
 #include <SDL3/SDL_iostream.h>
+#include <SDL3/SDL_filesystem.h>
 #include <SDL3/SDL_log.h>
 #include <SDL3/SDL_scancode.h>
 #include <SDL3/SDL_stdinc.h>
+#include <SDL3/SDL_time.h>
+#include <SDL3/SDL_timer.h>
 
 #include <lauxlib.h>
 #include <lua.h>
@@ -296,6 +299,77 @@ int report_entry(lua_State *state) {
     return 0;
 }
 
+// Has the script write a report; see GameRuntime::save_report().
+std::optional<SavedReport> script_report(RuntimeState &impl, std::string_view reason,
+                                         const script::ScriptError *error) {
+    if (impl.report_ref == LUA_NOREF) {
+        SDL_Log("game: the script cannot write a report");
+        return std::nullopt;
+    }
+    ReportCall call{impl, reason, error, {}};
+    lua_State *state = script::ScriptHostAccess::state(impl.script);
+    lua_pushcfunction(state, report_entry);
+    lua_pushlightuserdata(state, &call);
+    if (script::ScriptHostAccess::call(impl.script, "report", 1)) {
+        ++impl.errors_handled; // this one only, as others may be waiting for the frame's end
+        return std::nullopt;
+    }
+    if (call.name.empty() || !impl.storage) {
+        SDL_Log("game: the report was not written");
+        return std::nullopt;
+    }
+    std::string path = impl.storage->path(call.name);
+    return SavedReport{std::move(call.name), std::move(path)};
+}
+
+// Writes a report of the game in the black box, without the script. Nothing, having logged why, when
+// the box holds none or the file was not written.
+std::optional<SavedReport> engine_report(RuntimeState &impl, std::string_view reason,
+                                         const script::ScriptError *error) {
+    if (!impl.black_box.complete()) {
+        SDL_Log("game: there is no game to report");
+        return std::nullopt;
+    }
+    storage::Storage *files = impl.open_storage();
+    if (files == nullptr) {
+        return std::nullopt;
+    }
+    SDL_Time now = 0;
+    SDL_GetCurrentTime(&now);
+    const std::int64_t seconds = SDL_NS_TO_SECONDS(now);
+    const std::vector<std::string> taken = files->list("reports");
+    int number = 1;
+    while (std::find(taken.begin(), taken.end(), report_name(seconds, number)) != taken.end()) {
+        ++number;
+    }
+    std::string name = report_name(seconds, number);
+    const std::vector<std::string> log =
+        impl.options.log_tail != nullptr ? impl.options.log_tail->lines() : std::vector<std::string>();
+    const BlackBoxReport about{impl.setup, reason, impl.script_hash, error, log, seconds};
+    if (!files->write(name, black_box_report(impl.black_box, about))) {
+        return std::nullopt;
+    }
+    std::string path = files->path(name);
+    return SavedReport{std::move(name), std::move(path)};
+}
+
+// Saves what the last rung leaves behind, about the error that led to it.
+void save_final_report(RuntimeState &impl) {
+    constexpr std::string_view reason = "gave-up";
+    const std::optional<script::ScriptError> error = impl.script.last_error(); // a copy: the script may fail again
+    const script::ScriptError *about = error ? &*error : nullptr;
+    impl.final_report = script_report(impl, reason, about);
+    if (!impl.final_report) {
+        impl.final_report = engine_report(impl, reason, about);
+    }
+    if (impl.final_report) {
+        SDL_PathInfo info{};
+        SDL_GetPathInfo(impl.final_report->path.c_str(), &info);
+        SDL_Log("game: report saved %s (%llu bytes)", impl.final_report->name.c_str(),
+                static_cast<unsigned long long>(info.size));
+    }
+}
+
 void give_up(RuntimeState &impl) {
     impl.recovery_rungs.push_back(static_cast<int>(RecoveryRung::GiveUp));
     impl.failed = true;
@@ -305,6 +379,9 @@ void give_up(RuntimeState &impl) {
 void recover(RuntimeState &impl) {
     const RecoveryRung rung = impl.ladder.climb();
     if (rung == RecoveryRung::GiveUp) {
+        if (!impl.options.pause_on_error) {
+            save_final_report(impl);
+        }
         give_up(impl);
         return;
     }
@@ -418,6 +495,19 @@ input::ActionMap build_action_map(const RuntimeState &impl) {
 }
 
 } // namespace
+
+storage::Storage *RuntimeState::open_storage() {
+    if (!storage_opened) {
+        storage_opened = true;
+        const std::string folder = storage_folder();
+        if (folder.empty()) {
+            SDL_Log("game: there is no storage folder, so nothing is kept");
+        } else {
+            storage.emplace(folder);
+        }
+    }
+    return storage ? &*storage : nullptr;
+}
 
 void update_debug_pause(RuntimeState &impl) {
     if (impl.held_by_error || impl.held_by_tools) {
@@ -574,25 +664,7 @@ std::optional<std::string> GameRuntime::save_state() {
 
 std::optional<SavedReport> GameRuntime::save_report(std::string_view reason,
                                                     const script::ScriptError *error) {
-    RuntimeState &impl = *impl_;
-    if (impl.report_ref == LUA_NOREF) {
-        SDL_Log("game: the script cannot write a report");
-        return std::nullopt;
-    }
-    ReportCall call{impl, reason, error, {}};
-    lua_State *state = script::ScriptHostAccess::state(impl.script);
-    lua_pushcfunction(state, report_entry);
-    lua_pushlightuserdata(state, &call);
-    if (script::ScriptHostAccess::call(impl.script, "report", 1)) {
-        ++impl.errors_handled; // this one only, as others may be waiting for the frame's end
-        return std::nullopt;
-    }
-    if (call.name.empty() || !impl.storage) {
-        SDL_Log("game: the report was not written");
-        return std::nullopt;
-    }
-    std::string path = impl.storage->path(call.name);
-    return SavedReport{std::move(call.name), std::move(path)};
+    return script_report(*impl_, reason, error);
 }
 
 void GameRuntime::carry_state(std::string text) { impl_->carried_state = std::move(text); }
@@ -802,6 +874,7 @@ void GameRuntime::hold_for_tools(bool held) {
     update_debug_pause(*impl_);
 }
 
+const std::optional<SavedReport> &GameRuntime::final_report() const { return impl_->final_report; }
 bool GameRuntime::failed() const { return impl_->failed; }
 const std::vector<int> &GameRuntime::recovery_rungs() const { return impl_->recovery_rungs; }
 std::uint64_t GameRuntime::error_holds() const { return impl_->error_holds; }

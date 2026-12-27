@@ -7,7 +7,7 @@
 
 import { appHooks } from "../../app/hooks";
 import type { AppHooksGame } from "../../app/hooks";
-import { parseReport } from "../../app/report";
+import { checkedReplay, parseReport } from "../../app/report";
 import type { GameReport } from "../../app/report";
 import { serialisePlain } from "../../game/plain_text";
 import { replaySteps } from "../../game/replay";
@@ -18,17 +18,25 @@ requireLibrary("dev/replay_player", "dev", "dev_replay_text");
 const SECONDS_AN_ACTION = 0.3; // in a turn-based game, to be followed by eye
 
 /**
- * Ends a replay: holds the game as it is, for a developer to look at, and says whether its state is
- * the report's.
+ * Returns whether a game's state is a report's.
  *
  * @param app - The game.
  * @param report - The report.
  */
-function finish(app: AppHooksGame, report: GameReport): void {
+function stateMatches(app: AppHooksGame, report: GameReport): boolean {
+    return cogs_native.storage_checksum(serialisePlain(app.state, "state")) === report.stateHash;
+}
+
+/**
+ * Ends a replay: holds the game as it is, for a developer to look at, and says whether its state was
+ * the report's.
+ *
+ * @param matches - Whether it was.
+ */
+function finish(matches: boolean): void {
     appHooks.drive = undefined;
     appHooks.inputOpen = undefined;
     cogs_native.clock_pause("debug");
-    const matches = cogs_native.storage_checksum(serialisePlain(app.state, "state")) === report.stateHash;
     cogs_native.log(`cogs-debug: replay finished: state ${matches ? "matches" : "differs"}`);
     cogs_native.dev_replay_finished(matches);
 }
@@ -72,6 +80,14 @@ function follow(app: AppHooksGame, report: GameReport): void {
     const steps = replaySteps(replay, { ticks: host.ticks, actions: host.log.length });
     let next = steps.next();
     let waited = 0;
+    const checked = checkedReplay(report); // may end before the replay does
+    let matches = false;
+    const check = (): void => {
+        if (host.log.length === checked.actions.length && host.ticks === (checked.ticks ?? 0)) {
+            matches = stateMatches(app, report);
+        }
+    };
+    check();
     appHooks.inputOpen = () => false;
     appHooks.drive = (_app, batch) => {
         let ticksLeft = batch.ticks;
@@ -96,9 +112,10 @@ function follow(app: AppHooksGame, report: GameReport): void {
                 }
                 app.dispatch(step.action);
             }
+            check();
             next = steps.next();
         }
-        finish(app, report);
+        finish(matches);
     };
 }
 

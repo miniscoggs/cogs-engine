@@ -146,7 +146,10 @@ ERRORS_RUNS = {
     "rules": ("rules", 40, 0, [1]),
     "render": ("render", 50, 0, [1, 2, 3]),
     "frames": ("frames", 200, 1, [1, 2, 3, 4, 5]),
+    "writer": ("writer", 200, 1, [1, 2, 3, 4, 5]),
 }
+FINAL_REPORT_TEXT = "game: report saved "  # the engine's own, at the last rung
+ERRORS_REPLAY = "errors_report"  # the CTest test whose bundle replays the failing game's reports
 # debug builds without --no-error-pause: held at the error, then resumed from the panel
 ERRORS_HOLD_RUNS = {
     "hold": ("handler", 40, 0, []),
@@ -586,12 +589,12 @@ def fnv1a64(data):
     return f"{value:016x}"
 
 
-def saved_reports(label, storage, output, reasons):
+def saved_reports(label, storage, output, reasons, saved_text=REPORT_SAVED_TEXT):
     """The data of each report in a storage folder, oldest first. There must be one for each of the
-    reasons, whole, with a matching checksum, and logged with its name and size."""
+    reasons, whole, with a matching checksum, and logged after saved_text with its name and size."""
     paths = sorted((storage / "reports").glob("*"))
-    logged = logged_lines(output, REPORT_SAVED_TEXT)
-    expected = [f"{REPORT_SAVED_TEXT}reports/{path.name} ({path.stat().st_size} bytes)"
+    logged = logged_lines(output, saved_text)
+    expected = [f"{saved_text}reports/{path.name} ({path.stat().st_size} bytes)"
                 for path in paths]
     if sorted(logged) != expected:
         raise VerifyError(f"{label}: logged {logged}, but the reports are {expected}")
@@ -762,6 +765,33 @@ def check_rules_reports(label, reports):
             raise VerifyError(f"{label}: a report's error is {error}")
 
 
+def check_final_report(preset, environment, label, storage, output, summary, is_engines):
+    """The one report of a run that reached the last rung: named in the log and the summary, about the
+    error that led there, written by the script or, is_engines, by the engine, and replaying to the
+    state it holds."""
+    report, = saved_reports(label, storage, output, ["gave-up"], FINAL_REPORT_TEXT)
+    path, = (storage / "reports").glob("*")
+    failures = []
+    if summary.get("report") != f"reports/{path.name}":
+        failures.append(f"the summary names the report {summary.get('report')}, not {path.name}")
+    if "the frame failed on purpose" not in report.get("error", {}).get("message", ""):
+        failures.append(f"the report's error is {report.get('error')}")
+    if len(report["replay"]["actions"]) != 3:
+        failures.append(f"the report's replay is {report['replay']}")
+    # the engine's snapshot is from before the last action
+    snapshot = {"logLength": 2, "state": {"count": 2, "poisoned": False}} if is_engines else None
+    if report.get("snapshot") != snapshot or bool(report.get("log")) != is_engines:
+        failures.append(f"the report has the snapshot {report.get('snapshot')} and "
+                        f"{len(report.get('log', []))} log lines")
+    if failures:
+        raise VerifyError(f"{label}: " + "; ".join(failures))
+    replayed = run(f"{label} replay", [str(app_binary(preset, "cogs_headless")), "replay",
+                                       str(script_bundle(preset, ERRORS_REPLAY)), str(path)],
+                   environment, SMOKE_TIMEOUT_SECONDS, capture_output=True)
+    if "state matches" not in replayed:
+        raise VerifyError(f"{label}: the replayed report's state does not match")
+
+
 def run_errors_smoke(preset, environment, app_dir):
     """Runs the game that throws on request: what it throws must reach the expected rungs of the
     engine's error ladder and leave its state alone, and hold a build with the debug host under its panel."""
@@ -782,9 +812,12 @@ def run_errors_smoke(preset, environment, app_dir):
         output = run(label, command, environment, SMOKE_TIMEOUT_SECONDS, capture_output=True,
                      exit_code=exit_code)
         summary = json_summary(label, output)
-        # only the rules' errors are reported, and only by the developer tools
-        saved = ["rules error"] if has_debug_tools(preset) and name == "rules" else []
-        check_rules_reports(label, saved_reports(label, storage, output, saved))
+        # short of the last rung only the rules' errors are, and only by the developer tools
+        if 5 in rungs:
+            check_final_report(preset, environment, label, storage, output, summary, name == "writer")
+        else:
+            saved = ["rules error"] if has_debug_tools(preset) and name == "rules" else []
+            check_rules_reports(label, saved_reports(label, storage, output, saved))
         logged = logged_lines(output, ERRORS_LOG)
         states = [line for line in logged if line != ERRORS_MENU_LINE]
         failures = []
@@ -797,7 +830,7 @@ def run_errors_smoke(preset, environment, app_dir):
                 (summary.get("paused_frames", 0) > 0) != holds:
             failures.append("was not held under the error panel" if holds else "was held")
         # reports made while held are never seen
-        if len(states) != {"frames": 0, "hold": 1}.get(name, 2) or len(set(states)) > 1:
+        if len(states) != {"frames": 0, "writer": 0, "hold": 1}.get(name, 2) or len(set(states)) > 1:
             failures.append(f"logged {logged}, not the same state before and after")
         if (ERRORS_MENU_LINE in logged) != (4 in rungs):
             failures.append("called the recover hook at the wrong time")

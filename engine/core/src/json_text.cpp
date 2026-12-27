@@ -10,7 +10,13 @@ std::string json_string(std::string_view text) {
         if (character == '"' || character == '\\') {
             quoted += '\\';
             quoted += character;
-        } else if (static_cast<unsigned char>(character) < 0x20) {
+        } else if (character == '\n') {
+            quoted += "\\n";
+        } else if (character == '\r') {
+            quoted += "\\r";
+        } else if (character == '\t') {
+            quoted += "\\t";
+        } else if (static_cast<unsigned char>(character) < 0x20 || character == 0x7F) {
             char escaped[8];
             std::snprintf(escaped, sizeof(escaped), "\\u%04x", character);
             quoted += escaped;

@@ -1,6 +1,6 @@
 configure_file(src/version.cpp.in generated/version.cpp @ONLY)
 add_library(cogs_core STATIC src/app.cpp src/arena.cpp src/command_line.cpp src/game_clock.cpp
-    src/input_script.cpp src/json_text.cpp src/memory.cpp src/slot_map.cpp src/time.cpp
+    src/input_script.cpp src/json_text.cpp src/log_tail.cpp src/memory.cpp src/slot_map.cpp src/time.cpp
     "${CMAKE_CURRENT_BINARY_DIR}/generated/version.cpp")
 target_include_directories(cogs_core PUBLIC include)
 # public because app_main.h, included by every executable, includes SDL's headers, and app.h

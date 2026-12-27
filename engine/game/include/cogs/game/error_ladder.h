@@ -10,7 +10,7 @@ enum class RecoveryRung : int {
     RebuildScene,    // the top scene's view is built again from the game's state
     RollBack,        // the game goes back to its last snapshot
     ReturnToMenu,    // files are saved and the game's own recover hook goes to its menu
-    GiveUp,          // the engine says so without the script, and the app closes
+    GiveUp,          // a report is saved, the engine says so without the script, and the app closes
 };
 
 // Which rung an error calls for: the next one when it comes soon after the last, the first after a

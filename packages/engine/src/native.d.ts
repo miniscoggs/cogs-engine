@@ -365,6 +365,18 @@ declare namespace cogs_native {
     /** The FNV-1a 64-bit hash of the text, as 16 hex digits. */
     function storage_checksum(text: string): string;
 
+    // black_box: the engine's own copy of the running game, as plain-data text, from which it writes a
+    // report when the script cannot. It must hold what GameHost.toReplay() returns, and the last snapshot.
+
+    /** Forgets the game it held and starts on one with no actions and no snapshot. The seed is text. */
+    function black_box_begin(seed: string, stateVersion: number, realTime: boolean): void;
+    /** Adds an entry of the action log. */
+    function black_box_action(entry: string, devOnly: boolean): void;
+    /** The number of ticks run so far. */
+    function black_box_ticks(ticks: number): void;
+    /** Replaces the snapshot; ticks and logLength say where in the recording it is. */
+    function black_box_snapshot(state: string, ticks: number, logLength: number): void;
+
     // app
 
     /** Only while startGame runs. The id names the player's folder. A tick rate of 0 is a turn-based game. The version is the game's, "0.0.0" by default. The state version is that of the rules' state. */

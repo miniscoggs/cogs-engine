@@ -19,6 +19,7 @@ import { connectStores } from "../ui/stores";
 import type { UiStore } from "../ui/stores";
 import type { ViewMetrics } from "../view";
 import { finishTweens } from "../view/tween";
+import { feedBlackBox } from "./black_box";
 import { appHooks, inputOpen } from "./hooks";
 import type { AppHooksGame } from "./hooks";
 import { checkInputLabels, endCapture, installControls } from "./input";
@@ -528,6 +529,7 @@ function startGame<State, Action extends GameAction, Event, Observation, Player,
     const seed = appHooks.seed?.() ?? config.seed ?? math.random(1, 2147483646);
     const carried = readCarried<State, Action>();
     const host = carried === undefined ? new GameHost(config.game, seed) : carriedHost(config.game, carried.host, seed);
+    feedBlackBox(host);
     const appState = carried === undefined ? appHooks.appState?.() : carried.app;
     if (appState !== undefined) {
         config.app?.restore(appState);

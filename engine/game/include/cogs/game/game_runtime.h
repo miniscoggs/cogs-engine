@@ -3,6 +3,7 @@
 #include "cogs/assets/assets.h"
 #include "cogs/audio/audio.h"
 #include "cogs/core/game_clock.h"
+#include "cogs/core/log_tail.h"
 #include "cogs/game/runtime_module.h"
 #include "cogs/input/input.h"
 #include "cogs/script/script_host.h"
@@ -42,6 +43,7 @@ struct GameRuntimeOptions {
     bool supports_quit = false;
     // Development: after a script error, stand still until resume_from_error() and only then recover.
     bool pause_on_error = false;
+    const LogTail *log_tail = nullptr; // whose lines go into a report the script could not write
     std::vector<RuntimeModuleFactory> modules; // eg ui::make_ui_module; each runtime makes its own
 };
 
@@ -172,6 +174,9 @@ class GameRuntime {
     // is lifted once neither holds it.
     bool held_by_tools() const;
     void hold_for_tools(bool held);
+    // The report saved as the last rung was reached, by the script or, when that failed, from the
+    // engine's own copy of the game (black_box.h). With pause_on_error none is: the error was shown.
+    const std::optional<SavedReport> &final_report() const;
     // Past recovery: the last rung was reached, or load() failed. The script is not called again.
     bool failed() const;
     const std::vector<int> &recovery_rungs() const; // every rung used, in order, reloads included

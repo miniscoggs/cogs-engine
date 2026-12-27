@@ -11,7 +11,7 @@ export type { FakeDev } from "./fake_dev";
 export { fakeDisplays } from "./fake_displays";
 export type { FakeDisplay, FakeDisplays, FakeDrawnItem } from "./fake_displays";
 export { installFakeNatives } from "./fake_natives";
-export type { FakeAssetState, FakeBox, FakeBoxStyle, FakeEvent, FakeFrame, FakeNatives, FakePlayedSound, FakeTween } from "./fake_natives";
+export type { FakeAssetState, FakeBlackBox, FakeBox, FakeBoxStyle, FakeEvent, FakeFrame, FakeNatives, FakePlayedSound, FakeTween } from "./fake_natives";
 import "./fake_tools";
 export { beforeEach, describe, it, nextFailure, runTests } from "./registry";
 export type { TestingHook } from "./registry";

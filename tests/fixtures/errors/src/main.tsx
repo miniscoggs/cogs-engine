@@ -43,8 +43,8 @@ startGame({
     title: "Errors",
     designSize: { width: 1280, height: 720 },
     controls: defineControls({
-        contexts: { play: ["add", "report", "poison", "refuse", "break"] },
-        presets: { keyboard: [{ id: "standard", bindings: { add: ["A"], report: ["R"], poison: ["P"], refuse: ["F"], break: ["B"] } }] },
+        contexts: { play: ["add", "report", "poison", "refuse", "break", "jam"] },
+        presets: { keyboard: [{ id: "standard", bindings: { add: ["A"], report: ["R"], poison: ["P"], refuse: ["F"], break: ["B"], jam: ["J"] } }] },
     }),
     game: faultyGame,
     seed: 1,
@@ -58,6 +58,11 @@ startGame({
             log(`faulty: state ${cogs_native.storage_checksum(serialisePlain(app.state, "state"))}`);
         } else if (event.action === "break") {
             everyFrame = true;
+        } else if (event.action === "jam") {
+            // what the script names its reports by
+            (cogs_native as { storage_list: unknown }).storage_list = () => {
+                throw new Error("the report's writer failed on purpose");
+            };
         } else if (event.action === "refuse") {
             app.dispatch({ type: "refuse", parts: ["bolt", "nut"] });
         } else if (event.action === "add" || event.action === "poison") {
