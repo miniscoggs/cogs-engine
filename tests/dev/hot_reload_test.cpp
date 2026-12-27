@@ -86,7 +86,7 @@ struct ReloadFixture {
     std::filesystem::path directory =
         std::filesystem::path(COGS_TEST_BUILD_DIR) / "hot_reload_test";
     std::string bundle_path = (directory / "game.lua").string();
-    cogs::assets::Vfs vfs;
+    cogs::assets::Vfs vfs{{0}}; // no threads, as the tests count frames without waiting
     CpuTextureLoader loader;
     cogs::assets::Assets assets{vfs, loader, {0}}; // decoded inside pump()
     cogs::audio::Audio audio;
