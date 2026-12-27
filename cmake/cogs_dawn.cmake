@@ -124,9 +124,10 @@ function(cogs_copy_runtime_dlls target)
         set(runtime_dlls "$<TARGET_RUNTIME_DLLS:${target}>")
         set(links_dawn "$<IN_LIST:$<TARGET_FILE:cogs::webgpu>,${runtime_dlls}>")
         set(shader_compiler "$<TARGET_FILE_DIR:cogs::webgpu>/${COGS_DAWN_FXC_DLL}")
-        add_custom_command(TARGET ${target} POST_BUILD
-            COMMAND ${CMAKE_COMMAND} -E copy_if_different -t $<TARGET_FILE_DIR:${target}>
-                "${runtime_dlls}" "$<${links_dawn}:${shader_compiler}>"
+        set(copied "${runtime_dlls};$<${links_dawn}:${shader_compiler}>")
+        set(copy "copy_if_different;${copied};$<TARGET_FILE_DIR:${target}>")
+        add_custom_command(TARGET ${target} POST_BUILD # copying nothing is an error
+            COMMAND ${CMAKE_COMMAND} -E "$<IF:$<BOOL:${runtime_dlls}>,${copy},true>"
             COMMAND_EXPAND_LISTS)
     endif()
 endfunction()

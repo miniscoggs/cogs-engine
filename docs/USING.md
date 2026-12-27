@@ -74,6 +74,7 @@ The layout is by convention; nothing configures it.
 | --- | --- |
 | `engine.toml` | the game's name, engine version and targets |
 | `CMakeLists.txt`, `CMakePresets.json`, `cmake/cogs_bootstrap.cmake` | from the template, the same in every game |
+| `.github/workflows/ci.yml` | from the template; see [CI on GitHub](#ci-on-github) |
 | `tsconfig.json`, `eslint.config.mjs`, `.vscode/` | from the template; they point at the engine through `.cogs/engine` |
 | `src/main.ts` | the entry, which calls `startGame` |
 | `src/rules/` | the game's rules: deterministic, no imports from `src/view/` or `src/control/` |
@@ -152,6 +153,12 @@ This builds the game, starts it and reloads it each time its TypeScript changes,
 
 Tests import `describe`, `it` and `expect` from `@cogs/engine/testing`; see [Script tests](../README.md#script-tests). The input script format of `smoke.sim` is under [Build and test](../README.md#build-and-test).
 
+## CI on GitHub
+
+The template's `.github/workflows/ci.yml` builds and tests the `debug` and `release` presets of Windows, macOS and web on every push and pull request, and uploads each release's staged folder. If the game does not support a target, take it out of the workflow's matrix.
+
+The engine's `setup-cogs` action installs the tools. The tag it is used at is the engine version again, so change it together with `version` in `engine.toml`; `make_game_repo.py` writes it for a new game.
+
 ## Reports
 
 A [report](../README.md#reports) is a file that holds a whole game, so that it can be played again. They are saved in `reports/` in the game's folder for the player, named by the `id` given to `startGame`:
@@ -169,6 +176,6 @@ Reports in `tests/` are not run by `ctest`.
 ## Not there yet
 
 - `@cogs/engine` is not published to a package registry. It comes with the engine the build uses.
-- There is no command-line tool to create a game or move it to another version. To move, change `version` in `engine.toml`, read that section of the [changelog](../CHANGELOG.md) and copy over any changes to the template's files.
+- There is no command-line tool to create a game or move it to another version. To move, change `version` in `engine.toml` and the tag in `.github/workflows/ci.yml`, read that section of the [changelog](../CHANGELOG.md) and copy over any changes to the template's files.
 
 The [changelog](../CHANGELOG.md) lists the other known limits.

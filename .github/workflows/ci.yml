@@ -84,7 +84,7 @@ jobs:
             build/shots/*.png
           if-no-files-found: warn
 
-  release-sizes:
+  optimised:
     name: ${{ matrix.preset }}
     runs-on: ${{ matrix.os }}
     strategy:
@@ -92,9 +92,15 @@ jobs:
       matrix:
         include:
           - os: windows-latest
+            preset: windows-msvc-diagnostic
+          - os: windows-latest
             preset: windows-msvc-release
           - os: macos-latest
+            preset: macos-diagnostic
+          - os: macos-latest
             preset: macos-release
+          - os: ubuntu-latest
+            preset: web-diagnostic
           - os: ubuntu-latest
             preset: web-release
     steps:
@@ -111,3 +117,26 @@ jobs:
       - name: Size summary
         shell: bash
         run: python tools/report_sizes.py --preset ${{ matrix.preset }} >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Upload the demo's staged folder
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: demo-${{ matrix.preset }}
+          path: build/${{ matrix.preset }}/dist/demo
+          if-no-files-found: error
+
+  sample:
+    name: sample rehearsal
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - uses: ./.github/actions/setup-cogs
+        with:
+          web: true
+
+      - name: Build a game that fetches the engine
+        shell: bash
+        env:
+          COGS_REHEARSAL_DIR: ${{ runner.temp }}/cogs
+        run: python tools/verify.py --sample

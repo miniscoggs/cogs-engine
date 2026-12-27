@@ -1,5 +1,5 @@
 name: Set up Cogs
-description: Python, Node, Ninja, the CPM and Dawn caches and, for web presets, the Emscripten SDK, at the versions in toolchains.json
+description: Python, Node, Ninja, the MSVC environment on Windows, the CPM and Dawn caches and, for web presets, the Emscripten SDK, at the versions in toolchains.json
 
 inputs:
   web:
@@ -24,8 +24,8 @@ runs:
     - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
       with:
         node-version: ${{ fromJSON(steps.toolchains.outputs.json).node }}
-        cache: npm
-        cache-dependency-path: package-lock.json
+        # a game has no lock file, and its engine's node_modules are in the CPM cache
+        cache: ${{ hashFiles('package-lock.json') != '' && 'npm' || '' }}
 
     - name: Install Ninja
       shell: bash
@@ -33,18 +33,23 @@ runs:
         NINJA_VERSION: ${{ fromJSON(steps.toolchains.outputs.json).ninja }}
       run: python -m pip install "ninja==$NINJA_VERSION"
 
+    - name: Put the MSVC environment into the job
+      if: runner.os == 'Windows'
+      shell: bash
+      run: python "$GITHUB_ACTION_PATH/../../../tools/toolchain_env.py" --github
+
     - name: Cache CPM sources
       uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
       with:
-        path: .cache/cpm
-        key: cpm-${{ runner.os }}-${{ hashFiles('cmake/*.cmake', '**/CMakeLists.txt') }}
+        path: ${{ env.COGS_CACHE_DIR || '.cache' }}/cpm
+        key: cpm-${{ runner.os }}-${{ hashFiles('engine.toml', 'cmake/*.cmake', '**/CMakeLists.txt') }}
         restore-keys: cpm-${{ runner.os }}-
 
     - name: Cache Dawn packages
       uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
       with:
-        path: .cache/dawn
-        key: dawn-${{ runner.os }}-${{ hashFiles('cmake/dawn_version.cmake', 'toolchains.json') }}
+        path: ${{ env.COGS_CACHE_DIR || '.cache' }}/dawn
+        key: dawn-${{ runner.os }}-${{ fromJSON(steps.toolchains.outputs.json).dawn.release }}
 
     - name: Install Emscripten ${{ fromJSON(steps.toolchains.outputs.json).emscripten }}
       if: inputs.web == 'true'
@@ -52,7 +57,8 @@ runs:
       env:
         EMSCRIPTEN_VERSION: ${{ fromJSON(steps.toolchains.outputs.json).emscripten }}
       run: |
-        git clone --depth 1 https://github.com/emscripten-core/emsdk.git "$RUNNER_TEMP/emsdk"
-        "$RUNNER_TEMP/emsdk/emsdk" install "$EMSCRIPTEN_VERSION"
-        "$RUNNER_TEMP/emsdk/emsdk" activate "$EMSCRIPTEN_VERSION"
-        echo "EMSDK=$RUNNER_TEMP/emsdk" >> "$GITHUB_ENV"
+        emsdk="${RUNNER_TEMP//\\//}/emsdk" # the presets put it in a CMake path
+        git clone --depth 1 https://github.com/emscripten-core/emsdk.git "$emsdk"
+        "$emsdk/emsdk" install "$EMSCRIPTEN_VERSION"
+        "$emsdk/emsdk" activate "$EMSCRIPTEN_VERSION"
+        echo "EMSDK=$emsdk" >> "$GITHUB_ENV"

@@ -1,12 +1,17 @@
 """Finds the MSVC and Emscripten toolchains and returns their shell environments.
 
 Shared by the scripts in tools/ so each works from a plain shell.
+
+    python tools/toolchain_env.py --github    puts MSVC's into the later steps of a GitHub Actions job
 """
 
+import argparse
 import functools
+import itertools
 import os
 import platform
 import subprocess
+import sys
 from pathlib import Path
 
 IS_WINDOWS = platform.system() == "Windows"
@@ -38,6 +43,8 @@ def environment_after(script_command):
 
 @functools.lru_cache(maxsize=None)
 def msvc_environment():
+    if os.environ.get("VSCMD_ARG_TGT_ARCH") == "x64":  # vcvars64 has run in this shell
+        return dict(os.environ)
     vswhere = (
         Path(os.environ.get("ProgramFiles(x86)", "C:/Program Files (x86)"))
         / "Microsoft Visual Studio/Installer/vswhere.exe"
@@ -71,3 +78,39 @@ def emscripten_environment():
     if IS_WINDOWS:
         return environment_after(f'"{Path(emsdk_root) / "emsdk_env.bat"}"')
     return environment_after(f'source "{Path(emsdk_root) / "emsdk_env.sh"}"')
+
+
+def github_job_lines(before, after):
+    """What to append to GITHUB_ENV and to GITHUB_PATH to turn the environment before into after."""
+    before = {name.upper(): value for name, value in before.items()}  # Windows ignores their case
+    after = {name.upper(): value for name, value in after.items()}
+    old_folders = before["PATH"].split(os.pathsep)
+    # not what is put after the old ones: Visual Studio's own CMake and Ninja
+    new_folders = list(itertools.takewhile(lambda folder: folder not in old_folders,
+                                           after.pop("PATH").split(os.pathsep)))
+    variables = [f"{name}={value}" for name, value in after.items() if before.get(name) != value]
+    return variables, new_folders[::-1]  # the runner puts each line in front of the ones before
+
+
+def export_to_github_job():
+    variables, folders = github_job_lines(os.environ, msvc_environment())
+    for file_variable, lines in (("GITHUB_ENV", variables), ("GITHUB_PATH", folders)):
+        with open(os.environ[file_variable], "a", encoding="utf-8") as file:
+            file.writelines(f"{line}\n" for line in lines)
+
+
+def main():
+    parser = argparse.ArgumentParser(description="Export the MSVC environment.")
+    parser.add_argument("--github", action="store_true", required=True,
+                        help="append it to GITHUB_ENV and GITHUB_PATH")
+    parser.parse_args()
+    try:
+        export_to_github_job()
+    except ToolError as error:
+        print(f"toolchain_env: {error}", file=sys.stderr)
+        return 1
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

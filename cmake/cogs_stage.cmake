@@ -1,6 +1,7 @@
 # cmake -DFROM=<folder> -DTO=<folder> -P cogs_stage.cmake
 # Makes TO hold the files of FROM and nothing else, without the font sources and notes that
 # cogs_preload_directory leaves out of a web build. TO is a folder even when nothing is left.
+cmake_policy(VERSION 3.28) # a script run with -P has none set
 file(MAKE_DIRECTORY "${TO}")
 foreach(folder IN ITEMS FROM TO)
     file(GLOB_RECURSE ${folder}_files LIST_DIRECTORIES false RELATIVE "${${folder}}"

@@ -8,7 +8,7 @@
                                            built from another project's folder, the scripted f1_smoke
                                            scene and demo runs, the demo played in headless Edge
                                            (skipped without Edge) and an actionlint pass
-                                           over .github/workflows and the sample rehearsal
+                                           over the workflows and the sample rehearsal
     python tools/verify.py --sample        the sample rehearsal alone: a game's own repository,
                                            made from the demo, that fetches the engine
                                            (tools/tests/sample_rehearsal.py)

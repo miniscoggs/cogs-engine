@@ -51,6 +51,8 @@ endif()
 
 # ---- script mode: cmake -DSHADER_DIR=... -DOUTPUT_DIR=... -P cogs_shaders.cmake ----
 
+cmake_policy(VERSION 3.28) # a script run with -P has none set
+
 set(raw_delimiter "cogs_wgsl")
 set(raw_chunk_size 4000) # MSVC caps one string literal at 16380 bytes; adjacent ones concatenate
 

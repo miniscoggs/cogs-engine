@@ -8,16 +8,17 @@ stands in for the engine's repository on GitHub: this working tree's files, comm
 left out, with v<version> naming the commit. `sample` is the game tools/make_game_repo.py makes of
 apps/demo. The sample fetches the engine from `engine`, then builds and runs its tests with each
 preset, by default the host's native debug one and web-debug. Afterwards every file of the sample
-must be the template's or the demo's, .cogs/engine must lead to the fetched engine, the bundles must
-name no folder of this machine, and configuring again with COGS_ENGINE_DIR must lead .cogs/engine to
-this repository. With an optimised preset the sample's staged folder must name no folder
-of this machine either and, natively, a copy of it must run from elsewhere. It builds a whole second
-engine for each preset, which takes minutes.
+must be the template's or the demo's, its CI must use the setup action at the engine version's tag,
+.cogs/engine must lead to the fetched engine, the bundles must name no folder of this machine, and
+configuring again with COGS_ENGINE_DIR must lead .cogs/engine to this repository. With an optimised
+preset the sample's staged folder must name no folder of this machine either and, natively, a copy
+of it must run from elsewhere. It builds a whole second engine for each preset, which takes minutes.
 """
 
 import argparse
 import os
 import platform
+import re
 import shutil
 import subprocess
 import sys
@@ -27,7 +28,7 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 from build_paths import REPO_ROOT, cache_dir, empty_rehearsal_dir, remove_tree  # noqa: E402
 from game_checks import check_bundles, check_tests, run  # noqa: E402
-from make_game_repo import game_files, make_game_repo  # noqa: E402
+from make_game_repo import CI_WORKFLOW, game_files, make_game_repo  # noqa: E402
 from toolchain_env import ToolError  # noqa: E402
 from verify import (NATIVE_PRESET_PREFIXES, check_staged_game, engine_version,  # noqa: E402
                     is_web, preset_environment)
@@ -93,10 +94,21 @@ def check_files(sample):
     if found != set(expected):
         raise ToolError("the sample's files differ from the template's and the game's: "
                         f"{sorted(map(str, found ^ set(expected)))}")
-    for path, source in expected.items():
-        if (sample / path).read_bytes() != source.read_bytes():
+    for path, contents in expected.items():
+        if (sample / path).read_bytes() != contents:
             raise ToolError(f"building changed the sample's {path}")
     print(f"\n== the sample is {len(found)} files of the template and the game", flush=True)
+
+
+def check_ci_tag(sample):
+    """The sample's CI must use the setup action of the engine version that engine.toml names."""
+    engine = tomllib.loads((sample / "engine.toml").read_text(encoding="utf-8"))["engine"]
+    workflow = (sample / CI_WORKFLOW).read_text(encoding="utf-8")
+    tags = re.findall(r"uses: \S+/setup-cogs@(\S+)", workflow)
+    if tags != [f"v{engine['version']}"]:
+        raise ToolError(f"engine.toml asks for {engine['version']}, but {CI_WORKFLOW.as_posix()} "
+                        f"uses the setup action at {tags}")
+    print(f"\n== the sample's CI uses the setup action at {tags[0]}", flush=True)
 
 
 def configure(sample, preset, environment, *settings):
@@ -109,6 +121,7 @@ def rehearse(presets):
     forget_fetched_engine(repository)
     sample = empty_rehearsal_dir("sample")
     make_game_repo(GAME_SOURCE, sample)
+    check_ci_tag(sample)
 
     environments = {}
     for preset in presets:

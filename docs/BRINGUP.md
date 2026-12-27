@@ -30,6 +30,20 @@ Code and configuration that was written on Windows but only runs on macOS or in 
 
 ## CI
 
+- `release.yml`: it has never run. Dispatch it on `main` first and check that `check` and all six `sample` jobs pass and `publish` is skipped.
+- `release.yml` dry run: the tag made in the job's checkout is assumed to be fetchable by CPM from that shallow checkout by path, on Windows too.
+- `release.yml` at a real tag: CPM is assumed to find `v<version>` on GitHub as soon as the push starts the run, and `gh release create --verify-tag` to need only `contents: write`.
+- The sample in the runner's temporary folder on Windows: the engine's `node_modules` and the fetched sources are assumed to stay under 260 characters there, and in a game's own CI under its workspace.
+- `setup-cogs` from another repository (`miniscoggs/cogs-engine/.github/actions/setup-cogs@v<version>`): the runner is assumed to download the whole engine at the tag, so that `toolchains.json` and `tools/toolchain_env.py` are found through `$GITHUB_ACTION_PATH`.
+- `setup-cogs` in a game: `actions/setup-node` is assumed to take an empty `cache` as no cache, as a game has no `package-lock.json`.
+- `setup-cogs` on Windows: the MSVC environment written by `tools/toolchain_env.py --github` was applied by hand to a shell here, not by a runner. Check that a game's plain `cmake --preset windows-msvc-debug` finds `cl`, and that `verify.py` still builds in a step with `shell: bash`.
+- `setup-cogs` caches: `env.COGS_CACHE_DIR` is assumed to be readable in a composite action's steps. Check that a game's second run restores `.cache/cpm`, the fetched engine and its `node_modules` included, and does not fetch the engine again.
+- The template's CI on web: only `EMSDK` is set there, not the rest of `emsdk_env`. On Windows that is enough to configure, build and test.
+- The template's CI on Windows and macOS: `<name>_smoke` opens a window on a hosted runner in debug and release.
+- `ci.yml` diagnostic jobs: `web-diagnostic` and `macos-diagnostic` are new there. Check their time, as each also builds its control apps.
+- `ci.yml` `sample` job: `setup-cogs` with `web: true` has not run on Windows. Check that emsdk installs and activates under Git Bash, and that `verify.py --sample` passes with the rehearsal in the runner's temporary folder.
+- CMake older than 4 (`cmake.minimum` in `toolchains.json` is 3.28): only 3.31 has built a game, on Windows, by hand. No job uses an old one, so check which CMake each runner has.
+- Artifacts of staged folders: a zip from `actions/upload-artifact` drops the executable bit, so a downloaded macOS game needs `chmod +x`.
 - `ci.yml` `macos-release`: the job is new and has not run yet. Check it passes, its release checks included: they configure `macos-debug` in the same job and build `scripted_fixture_app` there as their control.
 - The release checks on `ubuntu-latest` (`web-release`) build the `web-debug` control apps in the same job, which has only run on Windows. Check the job's time stays reasonable.
 - `engine/input/src/input.cpp` at a pixel density above 1: pointer positions are SDL's window coordinates times `SDL_GetWindowPixelDensity` (mouse) or the normalised finger position times the window's pixel size (touch). A click lands exactly under the pointer on a Retina Mac (see Resolved), but no window asks for `SDL_WINDOW_HIGH_PIXEL_DENSITY`, so the window there is 1280x720 pixels at density 1 and the scaling has still only run at 1. Check it once a window is created at a higher density. On a touch screen in Chrome, check one tap prints `confirm pressed 1 times` in the playground (the browser's compatibility mouse events must arrive as SDL's `SDL_TOUCH_MOUSEID` mouse, which `Input` drops, or not at all).

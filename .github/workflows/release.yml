@@ -1,0 +1,102 @@
+name: Release
+
+# On a pushed v* tag: checks what states the version, builds a game that fetches the engine at the
+# tag, then creates the GitHub release. Run by hand it is a dry run, which publishes nothing.
+on:
+  push:
+    tags: ["v*"]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.13"
+
+      - name: Check the versions and the tag
+        run: |
+          if [ "$GITHUB_REF_TYPE" = tag ]; then
+            python tools/check_release.py --tag "$GITHUB_REF_NAME"
+          else
+            python tools/check_release.py
+          fi
+
+      - name: Show the release notes
+        run: python tools/release_notes.py >> "$GITHUB_STEP_SUMMARY"
+
+  sample:
+    name: sample ${{ matrix.target }}-${{ matrix.build }}
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        target: [windows-msvc, macos, web]
+        build: [debug, release]
+        include:
+          - target: windows-msvc
+            os: windows-latest
+          - target: macos
+            os: macos-latest
+          - target: web
+            os: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - uses: ./.github/actions/setup-cogs
+        with:
+          web: ${{ matrix.target == 'web' }}
+
+      - name: Make the sample game
+        run: python tools/make_game_repo.py --game apps/demo --out "${{ runner.temp }}/sample"
+
+      # the tag is made in this job's checkout alone, which the sample then fetches from
+      - name: Stand in for the tag in a dry run
+        if: github.ref_type != 'tag'
+        shell: bash
+        run: |
+          git tag "v$(python -c "import json; print(json.load(open('toolchains.json'))['engine'])")"
+          echo "SAMPLE_SETTINGS=-DCOGS_ENGINE_REPOSITORY=${GITHUB_WORKSPACE//\\//}" >> "$GITHUB_ENV"
+
+      # its .cache is its own, so the engine and everything else is fetched as on a new machine
+      - name: Configure
+        working-directory: ${{ runner.temp }}/sample
+        run: cmake --preset ${{ matrix.target }}-${{ matrix.build }} ${{ env.SAMPLE_SETTINGS }}
+
+      - name: Build
+        working-directory: ${{ runner.temp }}/sample
+        run: cmake --build --preset ${{ matrix.target }}-${{ matrix.build }}
+
+      - name: Test
+        working-directory: ${{ runner.temp }}/sample
+        run: ctest --preset ${{ matrix.target }}-${{ matrix.build }} --no-tests=error
+
+  publish:
+    if: github.event_name == 'push'
+    needs: [check, sample]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.13"
+
+      - name: Create the release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          python tools/release_notes.py "$GITHUB_REF_NAME" > "$RUNNER_TEMP/notes.md"
+          gh release create "$GITHUB_REF_NAME" --verify-tag --title "$GITHUB_REF_NAME" --notes-file "$RUNNER_TEMP/notes.md"

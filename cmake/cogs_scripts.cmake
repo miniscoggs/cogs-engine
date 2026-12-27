@@ -35,6 +35,11 @@ endif()
 function(_cogs_linked_dir out_var link)
     set(linked_dir "")
     if(EXISTS "${link}")
+        if(CMAKE_HOST_WIN32 AND IS_SYMLINK "${link}")
+            file(READ_SYMLINK "${link}" link) # REAL_PATH follows no junction before CMake 4
+            string(REGEX REPLACE [[^\\\?\?\\]] "" link "${link}") # \??\C:\engine
+            file(TO_CMAKE_PATH "${link}" link)
+        endif()
         file(REAL_PATH "${link}" linked_dir)
     endif()
     set(${out_var} "${linked_dir}" PARENT_SCOPE)

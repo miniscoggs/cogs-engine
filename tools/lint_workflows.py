@@ -4,7 +4,7 @@
     python tools/lint_workflows.py
 
 Downloads rhysd/actionlint's release binary for this host into .cache/tools/ once, checks its
-SHA-256, and runs it over .github/workflows/. tools/verify.py --full runs this.
+SHA-256, and runs it over .github/workflows/ here and in templates/game. tools/verify.py --full runs this.
 """
 
 import hashlib
@@ -30,7 +30,8 @@ ACTIONLINT_SHA256 = {
     "linux_amd64": "8aca8db96f1b94770f1b0d72b6dddcb1ebb8123cb3712530b08cc387b349a3d8",
 }
 TOOLS_DIR = cache_dir() / "tools" / f"actionlint-{ACTIONLINT_VERSION}"
-WORKFLOWS_DIR = REPO_ROOT / ".github" / "workflows"
+WORKFLOW_DIRS = [root / ".github" / "workflows"
+                 for root in (REPO_ROOT, REPO_ROOT / "templates" / "game")]
 
 
 def host_asset():
@@ -69,11 +70,14 @@ def fetch_actionlint():
 
 
 def lint():
-    workflows = sorted(WORKFLOWS_DIR.glob("*.yml"))
-    if not workflows:
-        raise ToolError(f"no workflows found in {WORKFLOWS_DIR}")
+    workflows = []
+    for folder in WORKFLOW_DIRS:
+        found = sorted(folder.glob("*.yml"))
+        if not found:
+            raise ToolError(f"no workflows found in {folder}")
+        workflows += found
     command = [str(fetch_actionlint()), *[str(path) for path in workflows]]
-    print(f"== actionlint: {' '.join(path.name for path in workflows)}", flush=True)
+    print(f"== actionlint: {' '.join(path.relative_to(REPO_ROOT).as_posix() for path in workflows)}", flush=True)
     if subprocess.run(command, cwd=REPO_ROOT).returncode != 0:
         raise ToolError("actionlint reported errors")
     print("== actionlint: ok", flush=True)
