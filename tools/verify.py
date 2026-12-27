@@ -13,7 +13,7 @@
 
 Every mode first checks that the stated engine versions agree and runs `npm ci` when node_modules does not match package-lock.json, then the
 script checks: typecheck, ESLint and the lint rules' own tests, then the release checks' own
-test. Every preset checks that no app's script bundle holds a test or the testing library. A
+test and the engine.toml reader's. Every preset checks that no app's script bundle holds a test or the testing library. A
 release preset ends with the release checks: no debug code in any app's binary or script bundle, no
 test hooks in the web demo's page and no Clay in an app without the ui module. They build the debug
 twin's control app and the demo's bundle, which must hold what they search for. Exits non-zero on
@@ -32,6 +32,7 @@ import struct
 import subprocess
 import sys
 import time
+import tomllib
 from pathlib import Path
 
 from toolchain_env import IS_WINDOWS, ToolError, emscripten_environment, msvc_environment
@@ -71,6 +72,7 @@ PAGE_HOOK_MARKERS = (b'get("sim")', b'get("replay")', b'get("report")')
 # an error message of the layout solver's, in any binary with the ui module
 CLAY_MARKER = b"Clay attempted to allocate memory in its arena"
 RELEASE_CHECKS_TEST = REPO_ROOT / "tools" / "tests" / "check_release_checks.py"
+ENGINE_TOML_TEST = REPO_ROOT / "tools" / "tests" / "check_engine_toml.py"
 CONSUMER_CHECK = REPO_ROOT / "tools" / "tests" / "consumer_check.py"
 SHADER_REBUILD_CHECK = REPO_ROOT / "tools" / "tests" / "check_shader_rebuild.py"
 GENERATED_ASSETS_CHECK = REPO_ROOT / "tools" / "assets" / "gen_test_assets.py"
@@ -144,7 +146,7 @@ APP_DIRS = {
     ERRORS_APP: "tests/errors",
 }
 BUNDLED_APPS = (SCRIPTED_APP, DEBUG_TOOLS_APP, DEMO_APP, GALLERY_APP, ERRORS_APP)  # those of APP_DIRS with scripts
-TESTS_BUNDLE = "demo_script_tests"  # holds the demo's tests and the testing library
+TESTS_BUNDLE = "demo_rules"  # holds the demo's tests and the testing library
 DEBUG_ENTRY = "src.debug.main"  # after any prefix
 DEMO_BUNDLE_TARGET = "demo_scripts_demo"  # the CMake target of the demo's bundle alone
 SCRIPTED_SMOKE = REPO_ROOT / "tools" / "tests" / "smoke.py"
@@ -156,6 +158,7 @@ VERSION_FILE = REPO_ROOT / "cmake" / "cogs_version.cmake"
 VERSION_TEST = REPO_ROOT / "tests" / "core" / "version_test.cpp"
 ENGINE_PACKAGE = REPO_ROOT / "packages" / "engine" / "package.json"
 PACKAGE_LOCK = REPO_ROOT / "package-lock.json"
+ENGINE_TOMLS = [REPO_ROOT / folder / "engine.toml" for folder in ("apps/demo", "tests/consumer")]
 INSTALLED_LOCK = REPO_ROOT / "node_modules" / ".package-lock.json"  # npm's record of the install
 
 
@@ -763,6 +766,8 @@ def check_versions():
     tested = re.search(r'version\(\)\) == "(.+?)"', VERSION_TEST.read_text(encoding="utf-8"))
     stated = {ENGINE_PACKAGE: package["version"], PACKAGE_LOCK: locked["version"],
               VERSION_TEST: tested and tested.group(1)}
+    for path in ENGINE_TOMLS:
+        stated[path] = tomllib.loads(path.read_text(encoding="utf-8"))["engine"]["version"]
     for path, found in stated.items():
         if found != version:
             raise VerifyError(f"version check: {path} has {found}, but {VERSION_FILE.name} sets "
@@ -786,7 +791,8 @@ def node_modules_match_lockfile():
 
 def run_script_checks():
     """Compares the stated versions, installs the npm workspace if it is out of date, then
-    type-checks and lints the scripts and tests the lint rules and the release checks."""
+    type-checks and lints the scripts and tests the lint rules, the release checks and the
+    engine.toml reader."""
     environment = dict(os.environ)
     check_versions()
     if node_modules_match_lockfile():
@@ -797,6 +803,7 @@ def run_script_checks():
     run("script lint", ["npm", "run", "lint"], environment)
     run("lint rule tests", ["npm", "run", "test:lint-rules"], environment)
     run("release checks test", [sys.executable, str(RELEASE_CHECKS_TEST)], environment)
+    run("engine.toml test", [sys.executable, str(ENGINE_TOML_TEST)], environment)
 
 
 def verify_preset(preset):

@@ -1,5 +1,5 @@
-# Input for the Cog Catcher demo by keys, played by `demo --simulate` (tools/tests/smoke.py and
-# web_smoke.py). A line is `frame action` (press and release a key bound to the action),
+# Input for the Cog Catcher demo by keys, played by `demo --simulate` (tools/tests/smoke.py, and
+# the test demo_smoke for its first 120 frames). A line is `frame action` (press and release a key bound to the action),
 # `frame key name` or `frame pointer x y` (a left click at window pixels x, y), frames counted from 0.
 # skip the splash
 20 confirm

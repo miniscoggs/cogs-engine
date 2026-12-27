@@ -13,7 +13,7 @@ the scripted confirm, applied the scripted pointer press, drawn in at most the g
 with no GPU errors, and written the capture.
 
 demo: the demo several times over nine scripts, each run stopping at a different frame and writing
-its last frame and output as build/demo_<run>.png and .log. tests/fixtures/demo.sim plays by keys:
+its last frame and output as build/demo_<run>.png and .log. apps/demo/tests/smoke.sim plays by keys:
 splash, menu, gameplay, pause menu, menu, gameplay, then confirm once a second, which starts a new
 game whenever one is over. demo_pointer.sim does the same by pointer, and demo_unplug.sim unplugs
 the controller during play. demo_rebind.sim changes the UI scale and rebinds pause to another key
@@ -77,7 +77,7 @@ AUDIO_DRIVER_TEXT = "playground: audio dummy"
 EXPECTED_COUNTS = {"confirms": 1, "voices_played": 1, "pointer_moves": 1, "gpu_errors": 0}
 
 FIXTURES = REPO_ROOT / "tests" / "fixtures"
-DEMO_KEYS = FIXTURES / "demo.sim"
+DEMO_KEYS = REPO_ROOT / "apps" / "demo" / "tests" / "smoke.sim"
 DEMO_POINTER = FIXTURES / "demo_pointer.sim"
 DEMO_UNPLUG = FIXTURES / "demo_unplug.sim"
 DEMO_REBIND = FIXTURES / "demo_rebind.sim"
@@ -90,7 +90,7 @@ DEMO_FLOW_STOPS = {
     "end": (320, ["menu"]),
 }
 DEMO_WINDOW = ["--size", "1280x720", "--display-scale", "1"]  # what the pointer positions are for
-DEMO_CONFIRM_FRAME = 20  # demo.sim's confirm that skips the splash
+DEMO_CONFIRM_FRAME = 20  # smoke.sim's confirm that skips the splash
 DEMO_PAUSE_FRAMES = (180, 240)  # its pause press and the key that plays again from the menu
 # frames between the pause press and the overlay holding the clock, at most
 DEMO_PAUSE_LATENCY = 30

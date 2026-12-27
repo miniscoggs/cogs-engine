@@ -145,9 +145,6 @@ cogs_add_script_tests(game_fixture_tests PROJECT fixtures/games/tsconfig.json)
 cogs_add_script_replay_test(game_fixture_replay PROJECT fixtures/games/tsconfig.json
     REPLAY fixtures/games/replays/runner.json HASH ae2df7d7a3070f06)
 
-# the demo game's rules, bot and settings pages, on the headless runner only
-cogs_add_script_tests(demo_script_tests PROJECT ../apps/demo/tsconfig.json)
-
 # saved reports played again: the demo's ends in the state it holds, and a copy with one action
 # altered does not
 cogs_add_script_report_test(demo_report PROJECT ../apps/demo/tsconfig.json ENTRY src/headless.ts

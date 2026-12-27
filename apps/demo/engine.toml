@@ -1,0 +1,15 @@
+[game]
+name = "demo"
+title = "Cog Catcher"
+
+[engine]
+version = "0.0.1"
+modules = ["ui"]
+
+[targets.windows]
+debug = "flag"
+
+[targets.macos]
+debug = "flag"
+
+[targets.web]

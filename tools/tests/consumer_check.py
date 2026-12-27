@@ -1,14 +1,14 @@
 #!/usr/bin/env python3
-"""Check that another CMake project can add the engine, link it and run.
+"""Check that a game outside the repository can add the engine, build and pass its own tests.
 
     python tools/tests/consumer_check.py
 
 Copies tests/consumer out of the repository, to the folder `consumer` under COGS_REHEARSAL_DIR (by
 default `cogs` in the system's temporary folder), configures it there with this checkout as the
-engine, builds it and runs it: it must print the engine's version. The engine must bring its
-headless runner and leave out its own tests and apps. The consumer's scripts must type-check and lint
-through its own configs, its tests must pass, and its bundles must name no file by where this machine
-keeps it.
+engine, through the bootstrap of templates/game, and builds it. The engine must bring its headless
+runner and leave out its own tests and apps. The tests cogs_add_game registers (type-check, lint,
+script tests and a smoke run) must all be there and pass, the game's bundles must name no file by
+where this machine keeps it, and a program beside the game must print the engine's version.
 """
 
 import json
@@ -24,6 +24,9 @@ from toolchain_env import IS_WINDOWS, ToolError, msvc_environment  # noqa: E402
 from verify import bundle_modules, engine_version  # noqa: E402
 
 CONSUMER_SOURCE = REPO_ROOT / "tests" / "consumer"
+BOOTSTRAP = REPO_ROOT / "templates" / "game" / "cmake" / "cogs_bootstrap.cmake"
+GAME = "consumer_game"
+GAME_TESTS = {f"{GAME}_{check}" for check in ("typecheck", "lint", "rules", "smoke")}
 RUN_TIMEOUT_SECONDS = 60
 EXE_SUFFIX = ".exe" if IS_WINDOWS else ""
 GAME_ENTRY = "src.main"
@@ -33,10 +36,10 @@ MODULE_PREFIXES = ("src.", "_cogs.")
 SOURCE_FOLDERS = ("src", ".cogs")
 
 
-def run(command, environment, folder=None):
+def run(command, environment):
     print(f"\n== consumer check: {' '.join(command)}", flush=True)
     # shell on Windows so PATH lookups honour the imported environment
-    completed = subprocess.run(command, cwd=folder, env=environment, shell=IS_WINDOWS)
+    completed = subprocess.run(command, env=environment, shell=IS_WINDOWS)
     if completed.returncode != 0:
         raise ToolError(f"{' '.join(command[:2])} failed with exit code {completed.returncode}")
 
@@ -66,14 +69,19 @@ def check_bundle(source_dir, bundle):
     print(f"\n== consumer check: {bundle.name} names nothing outside the game", flush=True)
 
 
-def check_scripts(source_dir, build_dir, environment):
-    tools = REPO_ROOT / "node_modules"
-    run(["node", str(tools / "typescript" / "bin" / "tsc"), "--noEmit", "-p", "tsconfig.json"],
-        environment, source_dir)
-    run(["node", str(tools / "eslint" / "bin" / "eslint.js"), "--max-warnings", "0", "src"],
-        environment, source_dir)
+def check_tests(build_dir, environment):
+    command = ["ctest", "--test-dir", str(build_dir)]
+    listed = subprocess.run([*command, "--show-only=json-v1"], env=environment, shell=IS_WINDOWS,
+                            capture_output=True, check=True).stdout
+    names = {test["name"] for test in json.loads(listed)["tests"]}
+    if names != GAME_TESTS:
+        raise ToolError(f"the game has the tests {sorted(names)}, not {sorted(GAME_TESTS)}")
+    run([*command, "--output-on-failure"], environment)
+
+
+def check_bundles(source_dir, build_dir):
     game, tests = (build_dir / "scripts" / name / f"{name}.lua"
-                   for name in ("consumer_game", "consumer_script_tests"))
+                   for name in (GAME, f"{GAME}_rules"))
     if GAME_ENTRY not in bundle_modules(game):
         raise ToolError(f"{game.name} has no module {GAME_ENTRY}")
     check_bundle(source_dir, game)
@@ -84,15 +92,16 @@ def check_consumer():
     environment = msvc_environment() if IS_WINDOWS else dict(os.environ)
     source_dir = empty_rehearsal_dir("consumer")
     shutil.copytree(CONSUMER_SOURCE, source_dir, dirs_exist_ok=True)
+    (source_dir / "cmake").mkdir()
+    shutil.copy(BOOTSTRAP, source_dir / "cmake")
     build_dir = source_dir / "build"
     compilers = ["-DCMAKE_C_COMPILER=cl", "-DCMAKE_CXX_COMPILER=cl"] if IS_WINDOWS else []
     run(["cmake", "-S", str(source_dir), "-B", str(build_dir), "-G", "Ninja",
          "-DCMAKE_BUILD_TYPE=Debug", f"-DCOGS_ENGINE_DIR={REPO_ROOT.as_posix()}",
          f"-DCOGS_CACHE_DIR={cache_dir().as_posix()}", *compilers], environment)
     run(["cmake", "--build", str(build_dir)], environment)
-    run(["ctest", "--test-dir", str(build_dir), "--output-on-failure", "--no-tests=error"],
-        environment)
-    check_scripts(source_dir, build_dir, environment)
+    check_tests(build_dir, environment)
+    check_bundles(source_dir, build_dir)
 
     engine_build = build_dir / "cogs-engine"
     if not (engine_build / "apps" / "headless" / f"cogs_headless{EXE_SUFFIX}").is_file():

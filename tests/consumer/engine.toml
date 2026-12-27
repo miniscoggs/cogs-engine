@@ -1,0 +1,10 @@
+[game]
+name = "consumer_game"
+title = "Cogs consumer"
+
+[engine]
+version = "0.0.1"
+
+[targets.windows]
+[targets.macos]
+[targets.web]

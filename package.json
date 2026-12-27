@@ -3,8 +3,7 @@
   "private": true,
   "description": "The TypeScript side of Cogs: the engine runtime, games and the script tooling",
   "workspaces": [
-    "packages/*",
-    "apps/demo"
+    "packages/*"
   ],
   "scripts": {
     "typecheck": "node tools/typecheck.mjs",

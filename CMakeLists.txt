@@ -47,6 +47,7 @@ include(cogs_shaders)
 include(cogs_preload)
 include(cogs_debug)
 include(cogs_scripts)
+include(cogs_game)
 include(cogs_lua)
 include(cogs_clay)
 if(COGS_DEBUG_HOST)
@@ -69,6 +70,10 @@ if(COGS_DEV_TOOLS)
     add_subdirectory(engine/dev)
 endif()
 
+if(COGS_BUILD_TESTS) # before the demo, which has tests of its own
+    enable_testing()
+endif()
+
 add_subdirectory(apps/headless)
 
 if(COGS_BUILD_PLAYGROUND)
@@ -80,6 +85,5 @@ if(COGS_BUILD_DEMO)
 endif()
 
 if(COGS_BUILD_TESTS)
-    enable_testing()
     add_subdirectory(tests)
 endif()

@@ -10,10 +10,13 @@ Code and configuration that was written on Windows but only runs on macOS or in 
 - `engine/render/src/surface_sdl.cpp` (macOS branch): the window draws and keeps drawing through resizes (see Resolved). Still to check: moving it to a display with another scale factor; the Mac it ran on has only its built-in display.
 - `engine/debug` at a pixel density above 1 and in Chrome: `imgui_impl_sdl3` has run only at pixel density 1 (the Mac's window is at density 1 too; see the `input.cpp` line), and on web the overlay has been linked but not confirmed drawn. In Chrome check `--overlay` or F1 shows a sharp panel, and that F1 reaches the page rather than opening the browser's help.
 - `cogs_native.app_build_info()` on macOS and web: its `platform` is what `SDL_GetPlatform()` answers, assumed to be `macOS` and `Emscripten`. Only `Windows` has been read.
-- `tools/tests/consumer_check.py` on macOS: it configures with the default compiler and no deployment target, for the host's architecture alone, and `consumer` is assumed to start without `libwebgpu_dawn.dylib` beside it, through the build rpath.
+- `tools/tests/consumer_check.py` on macOS: it configures with the default compiler and no deployment target, for the host's architecture alone, and `consumer` and `consumer_game` are assumed to start without `libwebgpu_dawn.dylib` beside it, through the build rpath.
 - `.cogs/engine` on macOS (`cmake/cogs_scripts.cmake`): the link is a symbolic one there, and only a Windows junction has been bundled, type-checked and linted through. TypeScript and TypeScriptToLua are assumed to keep the link's path in module names and maps, as they do for a junction; `consumer_check.py` fails if not.
 - `npm ci` at configure on macOS: `find_program` is assumed to find `npm` on the `PATH` CMake was started with.
 - The engine's web shell (`_cogs_generate_shell` in `cmake/cogs_scripts.cmake`) and the page hooks that `cogs_dev` adds to an app's link (`engine/dev/CMakeLists.txt`): built and opened on Windows only. Emscripten on macOS and Linux is assumed to take the same options.
+
+- `cogs_add_game` on macOS (`cmake/cogs_game.cmake`): `<name>_smoke` opens a window on the real GPU there, as only Windows has a software adapter, and has not run. Check `demo_smoke` passes, on a CI runner too.
+- `templates/game/cmake/cogs_bootstrap.cmake` fetching the engine: it has fetched a commit of a local repository on Windows, not the tag `v<version>` from GitHub.
 
 ## CI
 
