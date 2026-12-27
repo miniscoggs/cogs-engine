@@ -1,4 +1,4 @@
-# Development tools, only when COGS_DEV_TOOLS is on: never in a release build.
+# Development tools, only when COGS_DEV_TOOLS is on: never in an optimised build.
 add_library(cogs_dev STATIC src/dev_tools.cpp src/replay.cpp src/resume.cpp)
 if(NOT EMSCRIPTEN) # a page has no files to watch
     target_sources(cogs_dev PRIVATE src/hot_reload.cpp)

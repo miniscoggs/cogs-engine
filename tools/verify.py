@@ -3,9 +3,9 @@
 
     python tools/verify.py                 host native debug preset and web-debug
     python tools/verify.py --quick         host native debug preset only
-    python tools/verify.py --full          also the release presets, the shader rebuild check,
-                                           the generated assets check, the engine built from
-                                           another project's folder, the scripted f1_smoke
+    python tools/verify.py --full          also the diagnostic and release presets, the shader
+                                           rebuild check, the generated assets check, the engine
+                                           built from another project's folder, the scripted f1_smoke
                                            scene and demo runs, the demo played in headless Edge
                                            (skipped without Edge) and an actionlint pass
                                            over .github/workflows and the sample rehearsal
@@ -19,8 +19,9 @@ script checks: typecheck, ESLint and the lint rules' own tests, then the release
 test and the engine.toml reader's. Every preset checks that no app's script bundle holds a test or the testing library. A
 release preset ends with the release checks: no debug code in any app's binary or script bundle, no
 test hooks in the web demo's page and no Clay in an app without the ui module. They build the debug
-twin's control app and the demo's bundle, which must hold what they search for. Exits non-zero on
-the first failure.
+twin's control app and the demo's bundle, which must hold what they search for. A diagnostic preset
+ends with its own: the debug host and every display in, and nothing of the debug tools. Exits non-zero
+on the first failure.
 Works from a plain shell: the MSVC and Emscripten environments are found and imported by
 toolchain_env.py.
 """
@@ -65,6 +66,13 @@ LOG_HEADER_PATTERN = re.compile(r"^\d{4}-\d\d-\d\d \d\d:\d\d:\d\d\.\d+ \S+\[\d+:
 # what debug code leaves in a binary, in lower case: Dear ImGui names itself (eg
 # "imgui_impl_sdl3"), and every debug and developer library logs a line with its prefix
 DEBUG_MARKERS = (b"imgui", b"cogs-debug:", b"cogs-dev:")
+# what the write tools and the developer tools log, which no optimised build may have
+TOOL_MARKERS = (b"cogs-debug: tools", b"cogs-dev:")
+# what the host and each display log, which a diagnostic build must have
+DISPLAY_MARKERS = (b"cogs-debug: host", b"cogs-debug: perf", b"cogs-debug: view",
+                   b"cogs-debug: assets", b"cogs-debug: script")
+# a command that may change the game, as `list` prints it
+DEV_COMMAND_PATTERN = re.compile(r"cogs-debug: > (\S+) \(dev\): ")
 # what debug code leaves in a script bundle, besides its modules
 BUNDLE_DEBUG_MARKERS = (b"imgui", b"cogs-debug")
 # a module of a script bundle, named by its path with dots for slashes: from the repository's root,
@@ -152,6 +160,9 @@ APP_DIRS = {
 BUNDLED_APPS = (SCRIPTED_APP, DEBUG_TOOLS_APP, DEMO_APP, GALLERY_APP, ERRORS_APP)  # those of APP_DIRS with scripts
 TESTS_BUNDLE = "demo_rules"  # holds the demo's tests and the testing library
 DEBUG_ENTRY = "src.debug.main"  # after any prefix
+DISPLAY_ENTRY = "src.debug.displays"
+# the parts of a debug/ folder, the engine's or a game's, that hold the debug tools
+TOOL_MODULE_PATTERN = re.compile(r"(^|\.)debug\.(tools|dev|actions)(\.|$)")
 DEMO_BUNDLE_TARGET = "demo_scripts_demo"  # the CMake target of the demo's bundle alone
 SCRIPTED_SMOKE = REPO_ROOT / "tools" / "tests" / "smoke.py"
 WEB_SMOKE = REPO_ROOT / "tools" / "tests" / "web_smoke.py"
@@ -172,6 +183,15 @@ class VerifyError(ToolError):
 
 def is_web(preset):
     return preset.startswith(WEB_PRESET_PREFIX + "-")
+
+
+def has_debug_host(preset):
+    return preset.endswith(("-debug", "-diagnostic"))
+
+
+def has_debug_tools(preset):
+    """The write tools and the developer tools."""
+    return preset.endswith("-debug")
 
 
 def preset_environment(preset):
@@ -278,7 +298,7 @@ def run_capture_smoke(preset, executable, environment):
 
 
 def run_overlay_smoke(preset, executable, environment):
-    # debug presets build the overlay (COGS_DEBUG_HOST=ON); --overlay starts it shown
+    # debug and diagnostic presets build the overlay (COGS_DEBUG_HOST=ON); --overlay starts it shown
     command = [str(executable), "--frames", "30", "--exit", "--overlay"]
     output = run_playground(f"{preset} overlay smoke", command, environment)
     overlay = OVERLAY_PATTERN.search(output)
@@ -365,11 +385,11 @@ def run_window_flags_smoke(preset, environment, app, app_dir):
 
 
 def run_debug_input_smoke(preset, environment, app_dir):
-    """Plays keys and presses at the scripted fixture, which logs those that reach it: a debug build
-    keeps F1, the grave key and presses on its stats from the game, a release build nothing."""
+    """Plays keys and presses at the scripted fixture, which logs those that reach it: a build with
+    the debug host keeps F1, the grave key and presses on its stats from the game, one without nothing."""
     beside, on_stats = "fixture: pointerDown 0 100,300", "fixture: pointerDown 0 850,40"
     probe = "fixture: actionPressed probe"
-    expected = ([beside, on_stats] if preset.endswith("-debug")
+    expected = ([beside, on_stats] if has_debug_host(preset)
                 else [probe, probe, on_stats, beside, probe, probe, on_stats])
     run_scripted_app_smoke(preset, environment, SCRIPTED_APP, app_dir, "debug input smoke",
                            ["--size", GALLERY_WINDOW, "--display-scale", "1", "--simulate",
@@ -378,9 +398,9 @@ def run_debug_input_smoke(preset, environment, app_dir):
 
 
 def run_debug_commands_smoke(preset, environment, app_dir):
-    """Runs console commands at launch and from an input script: a debug build logs what each
-    prints, a release build only that it has none."""
-    if preset.endswith("-debug"):
+    """Runs console commands at launch and from an input script: a build with the debug host
+    logs what each prints, one without only that it has none."""
+    if has_debug_host(preset):
         prefix = "cogs-debug: > "
         expected = ["perf shown", "list shows every command, help <command> says how to use one",
                     "perf hidden", "show: 'nothing' is not one of its choices for <display>",
@@ -399,7 +419,9 @@ def run_debug_libraries_smoke(preset, environment, app_dir):
     built with DEBUG none must log only the host."""
     prefixes = ("cogs-debug: ", "cogs-dev: tools")
     libraries = ["cogs-debug: perf", "cogs-debug: view", "cogs-debug: assets",
-                 "cogs-debug: script", "cogs-debug: tools", "cogs-dev: tools"]
+                 "cogs-debug: script"]
+    if has_debug_tools(preset):
+        libraries += ["cogs-debug: tools", "cogs-dev: tools"]
     run_scripted_app_smoke(preset, environment, SCRIPTED_APP, app_dir, "debug stats smoke",
                            ["+stat", "fps", "+stat", "calls"], log_prefix=prefixes,
                            expected_log=[*libraries, "cogs-debug: > fps on",
@@ -422,6 +444,28 @@ def run_debug_tools_smoke(preset, environment, app_dir):
     if summary.get("paused_frames") != 0 or summary.get("recovery_rungs") != [] or \
             summary.get("ticks", 0) < DEBUG_TOOLS_FRAMES // 4:
         raise VerifyError(f"{preset} debug tools smoke: the game did not run on: {summary}")
+
+
+def dev_commands(output):
+    """The names of the commands that may change the game, in what `list` printed."""
+    return DEV_COMMAND_PATTERN.findall(output)
+
+
+def run_command_tiers_smoke(preset, environment, build_dir):
+    """Lists the console's commands in the demo and in the debug tools fixture, which defines one that
+    changes the game: only a build with the debug tools may have any of those."""
+    for app in (DEMO_APP, DEBUG_TOOLS_APP):
+        label = f"{preset} {app} command tiers smoke"
+        executable = build_dir / APP_DIRS[app] / (f"{app}.exe" if IS_WINDOWS else app)
+        storage = REPO_ROOT / "build" / preset / "smoke" / "storage" / f"{app}_tiers"
+        command = [str(executable), "--frames", "20", "--exit", *SOFTWARE_FLAGS, "--storage",
+                   str(storage), "+list"]
+        output = run(label, command, environment, SMOKE_TIMEOUT_SECONDS, capture_output=True)
+        if "cogs-debug: > list (display): " not in output:
+            raise VerifyError(f"{label}: the commands were not listed")
+        found = dev_commands(output)
+        if bool(found) != has_debug_tools(preset):
+            raise VerifyError(f"{label}: listed the dev commands {found}")
 
 
 def run_debug_step_smoke(preset, environment, app_dir):
@@ -457,8 +501,10 @@ def run_debug_displays_smoke(preset, environment, app_dir):
 def run_debug_windows_smoke(preset, environment, app_dir):
     """Opens every display over the demo, those written in TypeScript too, whose last frame must
     have them all."""
-    # as registered, the demo's own last
-    displays = ["perf", "view", "assets", "state", "log", "timeline", "cogs"]
+    # as registered: the demo's displays, then its tools
+    displays = ["perf", "view", "assets", "state", "log", "cogs"]
+    if has_debug_tools(preset):
+        displays.append("timeline")
     flags = [flag for display in displays for flag in ("+show", display)]
     summary = run_scripted_app_smoke(preset, environment, DEMO_APP, app_dir, "debug windows smoke",
                                      flags)
@@ -517,11 +563,12 @@ def saved_reports(label, storage, output, reasons):
 
 def run_report_smoke(preset, environment, build_dir):
     """Asks for a report in the console of the scripted fixture, then by the error panel's button in
-    the game that throws on request, whose debug build has by then saved one by itself."""
+    the game that throws on request, which with the developer tools has by then saved one by itself."""
+    by_itself = ["rules error"] if has_debug_tools(preset) else []
     runs = [
         (SCRIPTED_APP, build_dir / "tests" / "scripted_app", DEBUG_REPORT_SCRIPT, ["command"]),
         (ERRORS_APP, build_dir / "tests" / "errors", ERRORS_SCRIPTS / "report.sim",
-         ["rules error", "error panel"]),
+         [*by_itself, "error panel"]),
     ]
     for app, app_dir, script, reasons in runs:
         label = f"{preset} {app} report smoke"
@@ -667,17 +714,17 @@ def check_rules_reports(label, reports):
 
 def run_errors_smoke(preset, environment, app_dir):
     """Runs the game that throws on request: what it throws must reach the expected rungs of the
-    engine's error ladder and leave its state alone, and hold a debug build under its panel."""
+    engine's error ladder and leave its state alone, and hold a build with the debug host under its panel."""
     executable = app_dir / (f"{ERRORS_APP}.exe" if IS_WINDOWS else ERRORS_APP)
-    is_debug = preset.endswith("-debug")
+    has_panel = has_debug_host(preset)
     runs = [(name, *expected, False) for name, expected in ERRORS_RUNS.items()]
-    if is_debug:
+    if has_panel:
         runs += [(name, *expected, True) for name, expected in ERRORS_HOLD_RUNS.items()]
     for name, script, frames, exit_code, rungs, holds in runs:
         label = f"{preset} errors {name} smoke"
         storage = REPO_ROOT / "build" / preset / "smoke" / "storage" / f"{ERRORS_APP}_{name}"
         shutil.rmtree(storage, ignore_errors=True)
-        flags = ["--no-error-pause"] if is_debug and not holds else []  # release never holds
+        flags = ["--no-error-pause"] if has_panel and not holds else []  # release never holds
         command = [str(executable), "--frames", str(frames), "--exit", *SOFTWARE_FLAGS, "--size",
                    "1280x720", "--display-scale", "1", "--storage", str(storage), "--simulate",
                    str(ERRORS_SCRIPTS / f"{script}.sim"), "--capture",
@@ -685,8 +732,8 @@ def run_errors_smoke(preset, environment, app_dir):
         output = run(label, command, environment, SMOKE_TIMEOUT_SECONDS, capture_output=True,
                      exit_code=exit_code)
         summary = json_summary(label, output)
-        # only the rules' errors are reported, and only by a debug build
-        saved = ["rules error"] if is_debug and name == "rules" else []
+        # only the rules' errors are reported, and only by the developer tools
+        saved = ["rules error"] if has_debug_tools(preset) and name == "rules" else []
         check_rules_reports(label, saved_reports(label, storage, output, saved))
         logged = logged_lines(output, ERRORS_LOG)
         states = [line for line in logged if line != ERRORS_MENU_LINE]
@@ -731,14 +778,16 @@ def run_smoke_checks(preset, environment):
     run_window_flags_smoke(preset, environment, SCRIPTED_APP, build_dir / "tests" / "scripted_app")
     run_debug_input_smoke(preset, environment, build_dir / "tests" / "scripted_app")
     run_debug_commands_smoke(preset, environment, build_dir / "tests" / "scripted_app")
-    if preset.endswith("-debug"):
+    if has_debug_host(preset):
         run_debug_libraries_smoke(preset, environment, build_dir / "tests" / "scripted_app")
-        run_debug_tools_smoke(preset, environment, build_dir / "tests" / "debug_tools")
-        run_debug_step_smoke(preset, environment, build_dir / "tests" / "debug_tools")
+        run_command_tiers_smoke(preset, environment, build_dir)
         run_debug_displays_smoke(preset, environment, build_dir / "tests" / "debug_tools")
         run_debug_windows_smoke(preset, environment, build_dir / "apps" / "demo")
         run_console_smoke(preset, environment, build_dir / "tests" / "scripted_app")
         run_report_smoke(preset, environment, build_dir)
+    if has_debug_tools(preset):
+        run_debug_tools_smoke(preset, environment, build_dir / "tests" / "debug_tools")
+        run_debug_step_smoke(preset, environment, build_dir / "tests" / "debug_tools")
         run_replay_smoke(preset, environment, build_dir / "apps" / "demo")
         run_set_smoke(preset, environment, build_dir)
         run_demo_commands_smoke(preset, environment, build_dir)
@@ -749,7 +798,7 @@ def run_smoke_checks(preset, environment):
     command = [str(executable), "--frames", "120", "--exit"]
     run_playground(f"{preset} smoke", command, environment)
     run_capture_smoke(preset, executable, environment)
-    if preset.endswith("-debug"):
+    if has_debug_host(preset):
         run_overlay_smoke(preset, executable, environment)
 
 
@@ -818,11 +867,13 @@ def verify_preset(preset):
     test_command = ["ctest", "--preset", preset, "--output-on-failure", "--no-tests=error"]
     run(f"{preset} test", test_command, environment)
     check_no_tests_in_bundles(preset)
-    if preset.endswith("-debug"):
+    if has_debug_host(preset):
         check_demo_debug_entry(preset)
     run_smoke_checks(preset, environment)
     if preset.endswith("-release"):
         run_release_checks(preset, environment)
+    if preset.endswith("-diagnostic"):
+        run_diagnostic_checks(preset, environment)
 
 
 def app_binary(preset, app):
@@ -837,7 +888,7 @@ def script_bundle(preset, name):
 def app_bundles(preset):
     """The script bundle of every app the preset builds."""
     apps = [app for app in BUNDLED_APPS if app != ERRORS_APP or not is_web(preset)]
-    if preset.endswith("-debug") and not is_web(preset):
+    if has_debug_host(preset) and not is_web(preset):
         apps.append(HOST_ONLY_APP)
     return [script_bundle(preset, app) for app in apps]
 
@@ -869,6 +920,14 @@ def is_debug_entry(module):
     return f".{module}".endswith(f".{DEBUG_ENTRY}")
 
 
+def is_display_entry(module):
+    return f".{module}".endswith(f".{DISPLAY_ENTRY}")
+
+
+def is_debug_tool(module):
+    return TOOL_MODULE_PATTERN.search(module) is not None
+
+
 def check_modules_absent(label, is_unwanted, control, paths):
     """No bundle in paths may hold a module is_unwanted picks; control must hold one, which proves
     the search finds it."""
@@ -888,11 +947,20 @@ def check_no_tests_in_bundles(preset):
     check_modules_absent(f"{preset} bundled testing library check", is_in_testing, control, bundles)
 
 
+def check_module_present(label, is_wanted, name, bundle):
+    if not any(is_wanted(module) for module in bundle_modules(bundle)):
+        raise VerifyError(f"{label}: {bundle} has no {name}")
+    print(f"\n== {label}: {bundle.name} has {name}", flush=True)
+
+
 def check_demo_debug_entry(preset):
-    bundle = script_bundle(preset, DEMO_APP)
-    if not any(is_debug_entry(module) for module in bundle_modules(bundle)):
-        raise VerifyError(f"{preset} debug entry check: {bundle} has no {DEBUG_ENTRY}")
-    print(f"\n== {preset} debug entry check: {bundle.name} has {DEBUG_ENTRY}", flush=True)
+    """The demo's bundle must hold its debug entry or, without the debug tools, its displays."""
+    wanted = [(is_display_entry, DISPLAY_ENTRY)]
+    if has_debug_tools(preset):
+        wanted.append((is_debug_entry, DEBUG_ENTRY))
+    for is_wanted, name in wanted:
+        check_module_present(f"{preset} debug entry check", is_wanted, name,
+                             script_bundle(preset, DEMO_APP))
 
 
 def markers_in(path, markers):
@@ -917,29 +985,63 @@ def check_markers_absent(label, markers, control, paths):
     print(f"\n== {label}: none in {', '.join(path.name for path in paths)}", flush=True)
 
 
-def run_release_checks(preset, environment):
-    """Checks a built release preset for debug code, test hooks and Clay where it is not linked."""
-    debug_preset = preset.removesuffix("-release") + "-debug"
+def check_markers_present(label, markers, path):
+    held = markers_in(path, markers)
+    for marker in markers:
+        if marker not in held:
+            raise VerifyError(f"{label}: {path} has no '{marker.decode()}'")
+    print(f"\n== {label}: all in {path.name}", flush=True)
+
+
+def build_controls(preset, environment):
+    """Builds what the checks of an optimised preset compare it with; returns the debug preset."""
+    debug_preset = f"{preset.rpartition('-')[0]}-debug"
     # the page's hooks are in a web app's own output; elsewhere its bundle is enough
     controls = [SCRIPTED_APP, DEMO_APP if is_web(preset) else DEMO_BUNDLE_TARGET]
     run(f"{debug_preset} control configure", ["cmake", "--preset", debug_preset], environment)
     run(f"{debug_preset} control build",
         ["cmake", "--build", "--preset", debug_preset, "--target", *controls], environment)
-    apps = [app for app in APP_DIRS if app != ERRORS_APP or not is_web(preset)]
+    return debug_preset
+
+
+def built_apps(preset):
+    return [app for app in APP_DIRS if app != ERRORS_APP or not is_web(preset)]
+
+
+def check_no_page_hooks(preset, debug_preset):
+    pages = [app_binary(preset, app) for app in built_apps(preset) if app in BUNDLED_APPS]
+    check_markers_absent(f"{preset} page hooks check", PAGE_HOOK_MARKERS,
+                         app_binary(debug_preset, DEMO_APP).with_suffix(".js"),
+                         [page.with_suffix(suffix) for page in pages for suffix in (".html", ".js")])
+
+
+def run_diagnostic_checks(preset, environment):
+    """Checks a built diagnostic preset: the debug host and every display in, no debug tools."""
+    debug_preset = build_controls(preset, environment)
+    check_markers_present(f"{preset} displays check", DISPLAY_MARKERS,
+                          app_binary(preset, SCRIPTED_APP))
+    check_markers_absent(f"{preset} debug tools check", TOOL_MARKERS,
+                         app_binary(debug_preset, SCRIPTED_APP),
+                         [app_binary(preset, app) for app in built_apps(preset)])
+    check_modules_absent(f"{preset} bundled debug tools check", is_debug_tool,
+                         script_bundle(debug_preset, DEMO_APP), app_bundles(preset))
+    if is_web(preset):
+        check_no_page_hooks(preset, debug_preset)
+
+
+def run_release_checks(preset, environment):
+    """Checks a built release preset for debug code, test hooks and Clay where it is not linked."""
+    debug_preset = build_controls(preset, environment)
     check_markers_absent(f"{preset} debug code check", DEBUG_MARKERS,
                          app_binary(debug_preset, SCRIPTED_APP),
-                         [app_binary(preset, app) for app in apps])
+                         [app_binary(preset, app) for app in built_apps(preset)])
     bundles = app_bundles(preset)
     check_modules_absent(f"{preset} bundled debug modules check", is_in_debug,
                          script_bundle(debug_preset, DEMO_APP), bundles)
     check_markers_absent(f"{preset} bundled debug text check", BUNDLE_DEBUG_MARKERS,
                          app_binary(debug_preset, SCRIPTED_APP), bundles)
     if is_web(preset):
-        pages = [app_binary(preset, app) for app in apps if app in BUNDLED_APPS]
-        check_markers_absent(f"{preset} page hooks check", PAGE_HOOK_MARKERS,
-                             app_binary(debug_preset, DEMO_APP).with_suffix(".js"),
-                             [page.with_suffix(suffix) for page in pages
-                              for suffix in (".html", ".js")])
+        check_no_page_hooks(preset, debug_preset)
     check_no_clay_without_ui_module(preset)
 
 
@@ -997,7 +1099,7 @@ def presets_to_verify(arguments):
     prefixes = [native_prefix] if native_prefix else []
     if not arguments.quick or not native_prefix:
         prefixes.append(WEB_PRESET_PREFIX)
-    configurations = ["debug", "release"] if arguments.full else ["debug"]
+    configurations = ["debug", "diagnostic", "release"] if arguments.full else ["debug"]
     return [f"{prefix}-{configuration}" for prefix in prefixes for configuration in configurations]
 
 
@@ -1005,7 +1107,7 @@ def parse_arguments():
     parser = argparse.ArgumentParser(description="Configure, build and test Cogs presets.")
     scope = parser.add_mutually_exclusive_group()
     scope.add_argument("--quick", action="store_true", help="host native debug preset only")
-    scope.add_argument("--full", action="store_true", help="also build and test the release presets")
+    scope.add_argument("--full", action="store_true", help="also build and test the diagnostic and release presets")
     scope.add_argument("--sample", action="store_true",
                        help="only build a game that fetches the engine")
     scope.add_argument("--preset", help="verify one preset by name")

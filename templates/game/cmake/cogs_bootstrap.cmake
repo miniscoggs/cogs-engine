@@ -57,4 +57,6 @@ if(NOT COGS_VERSION STREQUAL cogs_wanted_version)
     message(${cogs_version_mismatch} "${cogs_engine_toml} asks for Cogs ${cogs_wanted_version}, but "
         "${cogs_engine_dir} is ${COGS_VERSION}")
 endif()
+include("${cogs_engine_dir}/cmake/cogs_engine_toml.cmake")
+cogs_read_game_debug() # what engine.toml has the engine compile in, with COGS_PROFILE
 add_subdirectory("${cogs_engine_dir}" cogs-engine)

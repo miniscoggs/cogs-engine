@@ -13,7 +13,8 @@
 
     [targets.windows]      # one table for each target the game supports
     debug = "flag"         # what a release build includes: "none" (default) or "flag"
-    displays = ["perf"]    # of perf, view, assets and script, by default all
+    displays = ["perf"]    # of perf, view, assets and script, by default all;
+                           # a debug build has them all anyway
 
 Prints {"name", "title", "version", "modules", "debug", "displays"}, the last two being the
 target's. Anything else in the file, in any target's table, is an error: exits 1 naming the file, the

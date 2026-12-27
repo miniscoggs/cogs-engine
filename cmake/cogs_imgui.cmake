@@ -1,5 +1,5 @@
 # Dear ImGui and ImPlot for engine/debug, compiled as one static library, cogs_imgui, with the
-# SDL3 and WebGPU backends. Only included when COGS_DEBUG_HOST is ON, so a Release build never
+# SDL3 and WebGPU backends. Only included when COGS_DEBUG_HOST is ON, so a release build without it never
 # downloads or compiles them.
 set(COGS_IMGUI_TAG "v1.93.0")
 set(COGS_IMPLOT_TAG "v1.1")

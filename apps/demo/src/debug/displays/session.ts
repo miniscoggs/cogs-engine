@@ -1,9 +1,9 @@
-// The running game, for Cog Catcher's commands and display.
+// The running game, for Cog Catcher's display and debug tools.
 
 import { appHooks } from "@cogs/engine/app/hooks";
 import type { AppHooksGame } from "@cogs/engine/app/hooks";
 
-import type { CogCatcherState } from "../rules/cog_catcher";
+import type { CogCatcherState } from "../../rules/cog_catcher";
 
 let running: AppHooksGame | undefined;
 

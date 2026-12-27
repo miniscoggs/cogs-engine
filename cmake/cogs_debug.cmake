@@ -16,7 +16,7 @@ function(cogs_link_debug target)
         else()
             set(library_target cogs_debug_${library})
         endif()
-        if(NOT TARGET ${library_target}) # left out of this build by its option
+        if(NOT TARGET ${library_target}) # left out by the build's profile
             continue()
         endif()
         target_link_libraries(${target} PRIVATE ${library_target})

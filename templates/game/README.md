@@ -8,4 +8,4 @@ cmake --build --preset windows-msvc-debug
 ctest --preset windows-msvc-debug
 ```
 
-`CMakePresets.json` lists the other presets. On Windows, run these from a Visual Studio developer prompt. The first configure downloads the engine and makes `.cogs/engine`, the link the editor and the linter need.
+`CMakePresets.json` lists the other presets: `-debug` has every debug tool, `-diagnostic` is optimised and has the debug displays, and `-release` is what players get. On Windows, run these from a Visual Studio developer prompt. The first configure downloads the engine and makes `.cogs/engine`, the link the editor and the linter need.

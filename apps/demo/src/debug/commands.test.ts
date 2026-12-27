@@ -7,7 +7,7 @@ import { installDebugActions } from "@cogs/engine/debug/actions";
 import { screens } from "../control/app";
 import { cogCatcherGame } from "../rules/cog_catcher";
 import { removeCog, spawnCog } from "./actions";
-import "./cogs_display";
+import "./cogs_tools";
 import "./commands";
 
 /** Runs a game that the debug code acts on, leaving the screens on the menu. */

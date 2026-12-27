@@ -140,7 +140,7 @@ The `f1_smoke` scene opens a 1280x720 window titled "Cogs playground".
 
 ## Debug tools
 
-A debug build has a console and debug windows; a release build has none of them. Try them in `build\windows-msvc-debug\apps\demo\demo.exe --storage build\demo-by-hand`, during a game. [README.md](./README.md#debug-console) says what each command and window does in full.
+A debug build has a console and debug windows; a diagnostic build (`windows-msvc-diagnostic`), which is optimised, has them without whatever changes a game (`pause`, `set`, `timeline`, the buttons of `cogs` and so on); a release build has none of them. Try them in `build\windows-msvc-debug\apps\demo\demo.exe --storage build\demo-by-hand`, during a game. [README.md](./README.md#debug-console) says what each command and window does in full.
 
 ### The console
 

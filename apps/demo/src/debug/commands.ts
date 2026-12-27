@@ -9,7 +9,7 @@ import { screens } from "../control/app";
 import type { DemoScreen, DemoScreensAction } from "../control/app";
 import { LANES } from "../rules/cog_catcher";
 import { removeCog, spawnCog } from "./actions";
-import { gameState } from "./session";
+import { gameState } from "./displays/session";
 
 /** The screens that can be gone to: nothing leads back to the splash. */
 type GotoScreen = Exclude<DemoScreen, "splash">;

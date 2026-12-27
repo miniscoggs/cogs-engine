@@ -11,12 +11,17 @@
         {
             "name": "debug",
             "hidden": true,
-            "cacheVariables": { "CMAKE_BUILD_TYPE": "Debug" }
+            "cacheVariables": { "CMAKE_BUILD_TYPE": "Debug", "COGS_PROFILE": "development" }
+        },
+        {
+            "name": "diagnostic",
+            "hidden": true,
+            "cacheVariables": { "CMAKE_BUILD_TYPE": "Release", "COGS_PROFILE": "diagnostic" }
         },
         {
             "name": "release",
             "hidden": true,
-            "cacheVariables": { "CMAKE_BUILD_TYPE": "Release" }
+            "cacheVariables": { "CMAKE_BUILD_TYPE": "Release", "COGS_PROFILE": "release" }
         },
         {
             "name": "windows-msvc",
@@ -42,18 +47,24 @@
             "toolchainFile": "$env{EMSDK}/upstream/emscripten/cmake/Modules/Platform/Emscripten.cmake"
         },
         { "name": "windows-msvc-debug", "inherits": ["windows-msvc", "debug"] },
+        { "name": "windows-msvc-diagnostic", "inherits": ["windows-msvc", "diagnostic"] },
         { "name": "windows-msvc-release", "inherits": ["windows-msvc", "release"] },
         { "name": "macos-debug", "inherits": ["macos", "debug"] },
+        { "name": "macos-diagnostic", "inherits": ["macos", "diagnostic"] },
         { "name": "macos-release", "inherits": ["macos", "release"] },
         { "name": "web-debug", "inherits": ["web", "debug"] },
+        { "name": "web-diagnostic", "inherits": ["web", "diagnostic"] },
         { "name": "web-release", "inherits": ["web", "release"] }
     ],
     "buildPresets": [
         { "name": "windows-msvc-debug", "configurePreset": "windows-msvc-debug" },
+        { "name": "windows-msvc-diagnostic", "configurePreset": "windows-msvc-diagnostic" },
         { "name": "windows-msvc-release", "configurePreset": "windows-msvc-release" },
         { "name": "macos-debug", "configurePreset": "macos-debug" },
+        { "name": "macos-diagnostic", "configurePreset": "macos-diagnostic" },
         { "name": "macos-release", "configurePreset": "macos-release" },
         { "name": "web-debug", "configurePreset": "web-debug" },
+        { "name": "web-diagnostic", "configurePreset": "web-diagnostic" },
         { "name": "web-release", "configurePreset": "web-release" }
     ],
     "testPresets": [
@@ -68,13 +79,20 @@
             "configurePreset": "windows-msvc-debug"
         },
         {
+            "name": "windows-msvc-diagnostic",
+            "inherits": "test-base",
+            "configurePreset": "windows-msvc-diagnostic"
+        },
+        {
             "name": "windows-msvc-release",
             "inherits": "test-base",
             "configurePreset": "windows-msvc-release"
         },
         { "name": "macos-debug", "inherits": "test-base", "configurePreset": "macos-debug" },
+        { "name": "macos-diagnostic", "inherits": "test-base", "configurePreset": "macos-diagnostic" },
         { "name": "macos-release", "inherits": "test-base", "configurePreset": "macos-release" },
         { "name": "web-debug", "inherits": "test-base", "configurePreset": "web-debug" },
+        { "name": "web-diagnostic", "inherits": "test-base", "configurePreset": "web-diagnostic" },
         { "name": "web-release", "inherits": "test-base", "configurePreset": "web-release" }
     ]
 }

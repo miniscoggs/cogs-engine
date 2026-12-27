@@ -4,7 +4,7 @@
 import requireLibrary from "./require_library";
 
 // Console commands written in TypeScript. A game's debug entry imports the files that define its own
-// before the game's entry; nothing else may, so a release build has none of them.
+// before the game's entry; nothing else may, so a build without the debug host has none of them.
 
 interface CommandArgumentBase {
     /** What the command's usage calls it, and its name in the values `run` is given. */
