@@ -11,7 +11,7 @@ Exact versions of the tools Cogs is built with. Update this file whenever a tool
 | Cogs | `engine` | `0.0.1` | the version this list is for |
 | CMake, minimum | `cmake.minimum` | `3.28` | an older one is an error |
 | Ninja | `ninja` | `1.13.0` | another minor version is a warning |
-| Python, minimum | `python.minimum` | `3.11` | not checked |
+| Python, minimum | `python.minimum` | `3.11` | an older one is an error |
 | Python on CI | `python.ci` | `3.13` | not checked |
 | Node | `node` | `24` | another major version is a warning |
 | Emscripten | `emscripten` | `5.0.6` | on web, any other is an error |

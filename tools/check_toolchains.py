@@ -5,8 +5,9 @@
     python tools/check_toolchains.py --self-test    that a planted mismatch is found
 
 The places: the table in docs/TOOLCHAINS.md, package.json's compiler versions, the setup action,
-which must read its versions from the file, COGS_VERSION, and the minimum CMake and macOS versions
-the CMake files state. verify.py's script checks run both forms.
+which must read its versions from the file, the Python and Ninja versions the workflows state
+themselves, COGS_VERSION, and the minimum CMake, Python and macOS versions the CMake files state.
+verify.py's script checks run both forms.
 """
 
 import argparse
@@ -25,7 +26,11 @@ ACTION = ".github/actions/setup-cogs/action.yml"
 VERSION = "cmake/cogs_version.cmake"
 CMAKE_LISTS = ("CMakeLists.txt", "templates/game/CMakeLists.txt")
 PRESETS = ("CMakePresets.json", "templates/game/CMakePresets.json")
-FILES = (TOOLCHAINS, DOCUMENT, PACKAGE, ACTION, VERSION, *CMAKE_LISTS, *PRESETS)
+ENGINE_TOML_READER = "cmake/cogs_engine_toml.cmake"
+WORKFLOWS_DIR = ".github/workflows"
+DAWN_WORKFLOW = f"{WORKFLOWS_DIR}/dawn.yml"
+FILES = (TOOLCHAINS, DOCUMENT, PACKAGE, ACTION, VERSION, *CMAKE_LISTS, *PRESETS,
+         ENGINE_TOML_READER)
 
 # a row of the document's table: | tool | `key.in.the.file` | version |
 ROW_PATTERN = re.compile(r"^\|[^|]*\| `([a-z_.-]+)` \| `([^`]+)` \|", re.MULTILINE)
@@ -35,6 +40,11 @@ ACTION_SETTINGS = {
     r"node-version:\s*(.+)": "${{ fromJSON(steps.toolchains.outputs.json).node }}",
     r"NINJA_VERSION:\s*(.+)": "${{ fromJSON(steps.toolchains.outputs.json).ninja }}",
     r"EMSCRIPTEN_VERSION:\s*(.+)": "${{ fromJSON(steps.toolchains.outputs.json).emscripten }}",
+}
+# what a workflow that installs a tool itself states, and the key it must equal
+WORKFLOW_SETTINGS = {
+    r'python-version:\s*"?([^"\s]+)': "python.ci",
+    r"ninja==(\S+)": "ninja",
 }
 
 
@@ -78,6 +88,15 @@ def problems(root):
             found.append(f"{ACTION} must take {pattern.split(':')[0]} from {TOOLCHAINS} as "
                          f"{expression}, it has {stated}")
 
+    for workflow in sorted((root / WORKFLOWS_DIR).glob("*.yml")):
+        path = workflow.relative_to(root).as_posix()
+        for pattern, key in WORKFLOW_SETTINGS.items():
+            for stated in sorted(set(re.findall(pattern, read(path)))):
+                compare(key, path, stated)
+
+    python_minimum = re.search(r"find_package\(Python3 ([0-9.]+)", read(ENGINE_TOML_READER))
+    compare("python.minimum", ENGINE_TOML_READER, python_minimum and python_minimum.group(1))
+
     version = re.search(r'^set\(COGS_VERSION "(.+?)"\)', read(VERSION), re.MULTILINE)
     compare("engine", VERSION, version and version.group(1))
 
@@ -102,11 +121,15 @@ def self_test():
         PACKAGE: ('"typescript": "', '"typescript": "9.'),
         ACTION: ("node-version: ", 'node-version: "9" # '),
         VERSION: ('set(COGS_VERSION "', 'set(COGS_VERSION "9.'),
+        DAWN_WORKFLOW: ("ninja==", "ninja==9."),
+        ENGINE_TOML_READER: ("find_package(Python3 ", "find_package(Python3 9."),
     }
+    workflows = [path.relative_to(REPO_ROOT).as_posix()
+                 for path in (REPO_ROOT / WORKFLOWS_DIR).glob("*.yml")]
     for path, (text, replacement) in plants.items():
         with tempfile.TemporaryDirectory() as folder:
             root = Path(folder)
-            for name in FILES:
+            for name in (*FILES, *workflows):
                 (root / name).parent.mkdir(parents=True, exist_ok=True)
                 shutil.copyfile(REPO_ROOT / name, root / name)
             if problems(root):

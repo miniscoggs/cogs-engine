@@ -294,6 +294,18 @@ build\windows-msvc-release\tests\crash\crash_app.exe --storage build\crash-by-ha
 
 Press **M** (bad memory access), **B** (abort) or **E** (uncaught exception). About a second later at most the process dies, leaving `build\crash-by-hand\crash.pending`. Run the same command again: the log says `game: crash report saved reports/<name>.json (<size> bytes)` and then `crash: the last run left reports/<name>.json`, `crash.pending` is gone and the game starts as usual. Replay it with `cogs_headless.exe replay` as above, using `scripts\crash_report\crash_report.lua`.
 
+### The toolchain list and the release check
+
+```
+python tools/check_toolchains.py
+python tools/check_release.py --tag v0.0.1
+python tools/release_notes.py
+```
+
+The first two print `ok`. The third prints what the GitHub release will say: the changelog's `0.0.1` section, then the table of tools.
+
+To see them fail, change `ninja` in [toolchains.json](./toolchains.json) to `1.12.0`. `check_toolchains.py` then names `docs/TOOLCHAINS.md` and `.github/workflows/dawn.yml`, which still say `1.13.0`, and configuring the sample above again (`cmake --preset windows-msvc-release` in `C:\cogs-sample`) warns `Cogs: Ninja 1.12.0 is wanted (toolchains.json), found` and your version. Put it back afterwards. A wrong Emscripten or compiler stops configure instead of warning. `python tools/check_release.py --tag v0.0.2` fails and says the tag must be `v0.0.1`.
+
 ### Only after publishing
 
 These need the engine on GitHub and hardware that is not here:
