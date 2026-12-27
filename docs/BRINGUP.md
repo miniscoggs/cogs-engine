@@ -133,3 +133,5 @@ Code and configuration that was written on Windows but only runs on macOS or in 
 - `shaders/box.wgsl` on Metal: the demo and the widget gallery draw their boxes on `macos-latest` and report no WebGPU error.
 - `tests/ui_gallery` on macOS: the gallery smoke passes on `macos-latest` by pointer, keys and controller. Its display is 1024x768 at one pixel per point, so a 1600x900 window was shrunk to 1024x645 and the pointer missed; the smoke's window is now 1000x600. macOS logs a time and the process before each line, which `verify.py` now drops before it matches them.
 - The errors smoke on macOS: all six runs pass on `macos-latest`, Resume pressed in the error panel included, in a 1280x720 window shrunk to 1024x645.
+- `cmake/cogs_toolchains.cmake` on macOS: configure passes with AppleClang, gives no Node or Ninja warning on `macos-latest` with the setup action, and an Xcode older than 26 (14.2 on macOS 12) links the Dawn package.
+- `.github/actions/setup-cogs`: the step that reads `toolchains.json` through `$GITHUB_ACTION_PATH` works on all three runners, Windows included, and `fromJSON` gives each setup step its version.

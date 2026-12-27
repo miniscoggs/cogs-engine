@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
-"""Helpers for .github/workflows/dawn.yml and ci.yml, all reading cmake/dawn_version.cmake.
+"""Helpers for .github/workflows/dawn.yml and ci.yml, all reading cmake/dawn_version.cmake and
+toolchains.json.
 
     python tools/dawn/release.py pins                  dawn_tag, emdawnwebgpu_release, emscripten_version
     python tools/dawn/release.py toolchain             msvc_major (Windows) or xcode_major (macOS)
@@ -8,8 +9,8 @@
     python tools/dawn/release.py sums DIR --tag TAG --repository OWNER/REPO
 
 Values print as name=value lines, ready to append to $GITHUB_OUTPUT. `sums` writes DIR/SHA256SUMS
-for every zip in DIR and prints, as markdown, the cmake/dawn_version.cmake lines that switch
-builds to the release.
+for every zip in DIR and prints, as markdown, what to set in cmake/dawn_version.cmake and
+toolchains.json to switch builds to the release.
 """
 
 import argparse
@@ -75,7 +76,7 @@ def fetch_web(directory):
 
 
 def sums(directory, tag, repository):
-    """Writes SHA256SUMS and returns the markdown that pins the release in dawn_version.cmake."""
+    """Writes SHA256SUMS and returns the markdown that pins the release."""
     pin = read_pin()
     expected = [package_file_name(pin["COGS_DAWN_TAG"], target)
                 for target in (WINDOWS_TARGET, MACOS_TARGET)]
@@ -87,12 +88,12 @@ def sums(directory, tag, repository):
                for name in expected}
     (directory / "SHA256SUMS").write_text(
         "".join(f"{digest}  {name}\n" for name, digest in digests.items()), encoding="utf-8")
-    pin_lines = [f'set(COGS_DAWN_RELEASE_REPOSITORY "{repository}")',
-                 f'set(COGS_DAWN_RELEASE_TAG "{tag}")']
+    pin_lines = [f'set(COGS_DAWN_RELEASE_REPOSITORY "{repository}")']
     for target, name in zip((WINDOWS_TARGET, MACOS_TARGET), expected):
         pin_lines.append(f'set({package_hash_variable(target)} "{digests[name]}")')
     return "\n".join([f"### Dawn release `{tag}`", "",
-                      "Set these in `cmake/dawn_version.cmake`:", "", "```cmake", *pin_lines,
+                      f'Set `dawn.release` in `toolchains.json` to `"{tag}"`, and these in '
+                      "`cmake/dawn_version.cmake`:", "", "```cmake", *pin_lines,
                       "```"])
 
 

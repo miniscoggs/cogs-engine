@@ -6,10 +6,11 @@
     python tools/dawn/build.py --package           also zip the install into .cache/dawn/packages
     python tools/dawn/build.py --check PREFIX      only check an install's layout
 
-The revision comes from cmake/dawn_version.cmake. Windows and macOS only.
+The revision comes from cmake/dawn_version.cmake and toolchains.json. Windows and macOS only.
 """
 
 import argparse
+import json
 import hashlib
 import os
 import platform
@@ -27,6 +28,7 @@ from toolchain_env import IS_WINDOWS, ToolError, msvc_environment  # noqa: E402
 
 REPO_ROOT = Path(__file__).resolve().parent.parent.parent
 VERSION_FILE = REPO_ROOT / "cmake" / "dawn_version.cmake"
+TOOLCHAINS_FILE = REPO_ROOT / "toolchains.json"
 DAWN_CACHE = cache_dir() / "dawn"
 SOURCE_DIR = DAWN_CACHE / "src"
 BUILD_DIR = DAWN_CACHE / "build"
@@ -82,9 +84,11 @@ def expected_install_files():
 
 def read_pin():
     pin = dict(re.findall(r'set\((\w+)\s+"([^"]*)"\)', VERSION_FILE.read_text(encoding="utf-8")))
-    for name in ("COGS_DAWN_TAG", "COGS_DAWN_COMMIT"):
-        if not pin.get(name):
-            raise ToolError(f"{name} is not set in {VERSION_FILE}")
+    if not pin.get("COGS_DAWN_COMMIT"):
+        raise ToolError(f"COGS_DAWN_COMMIT is not set in {VERSION_FILE}")
+    toolchains = json.loads(TOOLCHAINS_FILE.read_text(encoding="utf-8"))
+    pin["COGS_DAWN_TAG"] = toolchains["dawn"]["tag"]
+    pin["COGS_EMSCRIPTEN_VERSION"] = toolchains["emscripten"]
     return pin
 
 

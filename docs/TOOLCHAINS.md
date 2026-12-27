@@ -2,6 +2,27 @@
 
 Exact versions of the tools Cogs is built with. Update this file whenever a tool or a pinned dependency changes.
 
+## Required versions
+
+[toolchains.json](../toolchains.json) lists what this engine version needs. CMake and the setup action read it, and `tools/check_toolchains.py` fails when this table or anything else disagrees with it.
+
+| Tool | Key | Version | At configure |
+| --- | --- | --- | --- |
+| Cogs | `engine` | `0.0.1` | the version this list is for |
+| CMake, minimum | `cmake.minimum` | `3.28` | an older one is an error |
+| Ninja | `ninja` | `1.13.0` | another minor version is a warning |
+| Python, minimum | `python.minimum` | `3.11` | not checked |
+| Python on CI | `python.ci` | `3.13` | not checked |
+| Node | `node` | `24` | another major version is a warning |
+| Emscripten | `emscripten` | `5.0.6` | on web, any other is an error |
+| MSVC toolset | `msvc.toolset` | `v143` | on Windows, an older one, one that is not 14.x or another compiler is an error |
+| macOS deployment target | `macos.deployment_target` | `12.0` | set by the presets |
+| Xcode the Dawn package is built with | `macos.xcode` | `26` | not checked; on macOS a compiler that is not AppleClang is an error |
+| Dawn, file-safe branch | `dawn.tag` | `chromium-8158` | names the package |
+| Dawn release | `dawn.release` | `dawn-chromium-8158-msvc14-xcode26-em5.0.6` | the package downloaded |
+| TypeScript | `typescript` | `6.0.2` | installed from `package-lock.json` |
+| TypeScriptToLua | `typescript-to-lua` | `1.37.5` | installed from `package-lock.json` |
+
 ## Windows (primary dev machine, Windows 11 Pro)
 
 Recorded 2026-11-14.
@@ -16,7 +37,7 @@ Recorded 2026-11-14.
 | Python | 3.13.17 | `winget install Python.Python.3.13` | Per-user install, first on `PATH` ahead of the Microsoft Store alias |
 | Node | 26.15.0, npm 11.21.3 | Already installed (24.12.0 when first recorded) | Runs the web test build (`node cogs_tests.js`), the npm workspace and the script build. CI pins Node 24 |
 | Emscripten SDK (emsdk) | commit `708dcbc` (2026-11-12) | `git clone` to `C:\emsdk` | `emsdk install 5.0.6`, `emsdk activate 5.0.6` (not `--permanent`) |
-| Emscripten | 5.0.6 | emsdk | Pinned to the release Dawn's emdawnwebgpu package is tested against (`COGS_EMSCRIPTEN_VERSION` in `cmake/dawn_version.cmake`). 7.0.0 was installed first and replaced on 2026-11-14; emsdk keeps one `upstream/` directory, so installing a version replaces the previous one. Brings its own Node 24.19.0 and Python 3.13.3, used only inside the emsdk environment |
+| Emscripten | 5.0.6 | emsdk | Pinned to the release Dawn's emdawnwebgpu package is tested against (`emscripten` in `toolchains.json`). 7.0.0 was installed first and replaced on 2026-11-14; emsdk keeps one `upstream/` directory, so installing a version replaces the previous one. Brings its own Node 24.19.0 and Python 3.13.3, used only inside the emsdk environment |
 | Git | 2.39.2.windows.1 | Already installed | `core.longpaths` is `true` globally |
 | Microsoft Edge | 157.0.4341.46 | Already installed | Optional; used headless to rasterise SVG diagrams |
 | actionlint | 1.7.12 | `python tools/lint_workflows.py` (run by `verify.py --full`) into `.cache/tools/actionlint-1.7.12/` (not committed) | rhysd/actionlint GitHub release `v1.7.12`; the Windows, macOS and Linux amd64/arm64 archives' SHA-256 values from the release's checksums file are pinned in the script |
@@ -26,7 +47,7 @@ Machine settings: Windows long paths are enabled (`LongPathsEnabled` = 1).
 
 ## macOS and CI
 
-Not set up yet. Their versions are recorded here once they are. The workflows pin what they install themselves:
+No Mac has built Cogs yet, and the workflows have not run. `.github/actions/setup-cogs`, which `.github/workflows/ci.yml` uses on the `windows-latest`, `macos-latest` and `ubuntu-latest` runners, installs Python, Node and Ninja and, for web presets, the Emscripten SDK (`git clone` of emsdk, then `install` and `activate`), each at its version in the table above. It caches the CPM sources and the Dawn packages. CMake and the compiler are the runner image's own.
 
 | Pin | Version | Where |
 | --- | --- | --- |
@@ -36,8 +57,7 @@ Not set up yet. Their versions are recorded here once they are. The workflows pi
 | `actions/cache` | v6.1.0, `55cc8345863c7cc4c66a329aec7e433d2d1c52a9` | `.github/actions/setup-cogs` |
 | `actions/upload-artifact` | v7.0.2, `cf430e030ddbb5b0abf93d22962f4752f3646cd9` | `.github/workflows/*.yml` |
 | `actions/download-artifact` | v8.0.2, `9000827ccba6bdab643e8b6fd33ac0654aef8333` | `dawn.yml` |
-| Ninja (PyPI `ninja`) | 1.13.0 | `.github/actions/setup-cogs`, `dawn.yml` |
-| Emscripten | `COGS_EMSCRIPTEN_VERSION` (5.0.6) | read from `cmake/dawn_version.cmake` by `.github/actions/setup-cogs` |
+| Ninja (PyPI `ninja`) | 1.13.0 | `dawn.yml` (the setup action reads `toolchains.json`) |
 
 ## Pinned dependencies
 
@@ -47,7 +67,7 @@ Each dependency is added here with its tag when a step pins it.
 | --- | --- | --- | --- |
 | CPM.cmake | v0.43.2 | `cmake/CPM.cmake` (the release file, committed) and `templates/game/cmake/cogs_bootstrap.cmake` (downloaded by a game that fetches the engine) | SHA-256 `49a3bef91ceb65bb66d57255e12d1ffd22abc2f6408fa9fe4534c544a2f232aa` |
 | doctest | v2.5.3 | `tests/CMakeLists.txt` | Fetched by CPM into `.cache/cpm` |
-| Dawn | branch `chromium/8158`, commit `e327e2a60b08179ee8a04056f58dad8ca4b69b5f` | `cmake/dawn_version.cmake` | Downloaded from this repository's release `dawn-chromium-8158-msvc14-xcode26-em5.0.6`, which `.github/workflows/dawn.yml` built with MSVC 19.52 and Apple Clang 21; `tools/dawn/build.py` builds it locally. The same revision as google/dawn's GitHub release `v20261111.144539`, whose `emdawnwebgpu_pkg` the web build uses. On Windows the install also carries `d3dcompiler_47.dll` from Windows SDK 10.0.26100.0, which Dawn loads from beside its DLL to compile shaders |
+| Dawn | branch `chromium/8158`, commit `e327e2a60b08179ee8a04056f58dad8ca4b69b5f` | `cmake/dawn_version.cmake`, `toolchains.json` | Downloaded from this repository's release `dawn-chromium-8158-msvc14-xcode26-em5.0.6`, which `.github/workflows/dawn.yml` built with MSVC 19.52 and Apple Clang 21; `tools/dawn/build.py` builds it locally. The same revision as google/dawn's GitHub release `v20261111.144539`, whose `emdawnwebgpu_pkg` the web build uses. On Windows the install also carries `d3dcompiler_47.dll` from Windows SDK 10.0.26100.0, which Dawn loads from beside its DLL to compile shaders |
 | Emdawnwebgpu | `emdawnwebgpu_pkg-v20261111.144539.zip` | `cmake/dawn_version.cmake` (`COGS_EMDAWNWEBGPU_RELEASE`, `COGS_EMDAWNWEBGPU_SHA256`) | Public asset of google/dawn release `v20261111.144539`, downloaded and hash-checked by `cmake/cogs_dawn.cmake` into `.cache/dawn/`. SHA-256 `6bf198adf90e16c3e67acce310bb48be2716fbd8cd9a4309f7c265358126481b`, the digest GitHub lists for the asset |
 | SDL3 | `release-3.4.20` | `cmake/cogs_sdl.cmake` (`COGS_SDL_TAG`) | Built from source by CPM as a static library on every platform, web included (Emscripten 5.0.6's own `--use-port=sdl3` is 3.4.2 and marked experimental). Trimmed to the audio, video and gamepad subsystems (events come with video), with HIDAPI natively for PlayStation and Switch pads and for the virtual pad the tests use; GPU, render, camera, haptic, power, sensor, dialog, tray, OpenGL, OpenGL ES and Vulkan are off |
 | stb_image | v2.32, nothings/stb commit `9600522de53973336fa033a289858a4354cbb04c` | `third_party/stb/stb_image.h` (committed) | Decodes PNG textures in `engine/assets` (built with `STBI_ONLY_PNG` and `STBI_NO_STDIO`). Compiled in `cogs_stb` beside stb_image_write. SHA-256 `deb4f18c9ca21b751a1323019031c94c0bf5ca1d2929ef5913cc56f00aab6e91`; public domain or MIT, the licence is at the end of the file |

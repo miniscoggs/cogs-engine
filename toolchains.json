@@ -1,0 +1,16 @@
+{
+  "engine": "0.0.1",
+  "cmake": { "minimum": "3.28" },
+  "ninja": "1.13.0",
+  "python": { "minimum": "3.11", "ci": "3.13" },
+  "node": "24",
+  "emscripten": "5.0.6",
+  "msvc": { "toolset": "v143" },
+  "macos": { "deployment_target": "12.0", "xcode": "26" },
+  "dawn": {
+    "tag": "chromium-8158",
+    "release": "dawn-chromium-8158-msvc14-xcode26-em5.0.6"
+  },
+  "typescript": "6.0.2",
+  "typescript-to-lua": "1.37.5"
+}

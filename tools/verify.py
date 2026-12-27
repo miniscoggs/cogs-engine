@@ -16,7 +16,8 @@
 
 Every mode first checks that the stated engine versions agree and runs `npm ci` when node_modules does not match package-lock.json, then the
 script checks: typecheck, ESLint and the lint rules' own tests, then the release checks' own
-test and the engine.toml reader's. Every preset checks that no app's script bundle holds a test or
+test, the engine.toml reader's and the check of what states a tool's version against
+toolchains.json. Every preset checks that no app's script bundle holds a test or
 the testing library. A diagnostic or release preset searches the demo's staged folder for this
 machine's folders and, natively, runs a copy of it from elsewhere. A release preset ends with the
 release checks: no debug code in any app's binary or script bundle, no test hooks in the web demo's
@@ -87,6 +88,7 @@ PAGE_HOOK_MARKERS = (b'get("sim")', b'get("replay")', b'get("report")')
 CLAY_MARKER = b"Clay attempted to allocate memory in its arena"
 RELEASE_CHECKS_TEST = REPO_ROOT / "tools" / "tests" / "check_release_checks.py"
 ENGINE_TOML_TEST = REPO_ROOT / "tools" / "tests" / "check_engine_toml.py"
+TOOLCHAINS_CHECK = REPO_ROOT / "tools" / "check_toolchains.py"
 SAMPLE_REHEARSAL = REPO_ROOT / "tools" / "tests" / "sample_rehearsal.py"
 CONSUMER_CHECK = REPO_ROOT / "tools" / "tests" / "consumer_check.py"
 SHADER_REBUILD_CHECK = REPO_ROOT / "tools" / "tests" / "check_shader_rebuild.py"
@@ -1042,8 +1044,8 @@ def node_modules_match_lockfile():
 
 def run_script_checks():
     """Compares the stated versions, installs the npm workspace if it is out of date, then
-    type-checks and lints the scripts and tests the lint rules, the release checks and the
-    engine.toml reader."""
+    type-checks and lints the scripts, tests the lint rules, the release checks and the
+    engine.toml reader, and checks what states a tool's version against toolchains.json."""
     environment = dict(os.environ)
     check_versions()
     if node_modules_match_lockfile():
@@ -1055,6 +1057,8 @@ def run_script_checks():
     run("lint rule tests", ["npm", "run", "test:lint-rules"], environment)
     run("release checks test", [sys.executable, str(RELEASE_CHECKS_TEST)], environment)
     run("engine.toml test", [sys.executable, str(ENGINE_TOML_TEST)], environment)
+    run("toolchain list", [sys.executable, str(TOOLCHAINS_CHECK)], environment)
+    run("toolchain list test", [sys.executable, str(TOOLCHAINS_CHECK), "--self-test"], environment)
 
 
 def verify_preset(preset):
