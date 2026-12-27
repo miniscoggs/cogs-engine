@@ -92,6 +92,12 @@ AppResult ScriptedApp::init() {
         return AppResult::Failure;
     }
     audio_.init(); // a machine with no playback device runs silent
+    if (app_config_.needs_debug_flag && !command_line.debug) {
+        debug_.disable();
+    }
+    if (command_line.debug && !debug::debug_host_built) {
+        SDL_Log("%s: '--debug': not in this build", name_.c_str());
+    }
     replay_path_ = command_line.replay_path;
     resume_ = command_line.resume;
     for (const DebugRegistration register_library : app_config_.debug_libraries) {
@@ -111,7 +117,7 @@ AppResult ScriptedApp::init() {
     runtime_options.modules = app_config_.modules;
     runtime_options.supports_fullscreen = supports_fullscreen();
     runtime_options.supports_quit = supports_quit();
-    runtime_options.pause_on_error = debug::debug_host_built && !command_line.no_error_pause;
+    runtime_options.pause_on_error = debug_.enabled() && !command_line.no_error_pause;
     runtime_ = std::make_unique<GameRuntime>(assets_, audio_, runtime_options);
     runtime_->connect_input(input_source());
     update_metrics(); // start() may place things by them
@@ -127,7 +133,7 @@ AppResult ScriptedApp::init() {
         return AppResult::Continue; // to say so on screen
     }
     adopt_setup();
-    if (debug::debug_host_built) {
+    if (debug_.enabled()) {
         debug_.use_storage(runtime_->storage_folder());
         debug_.set_reporter([this](std::string_view reason, const debug::ErrorReport *error) {
             return save_report(reason, error);

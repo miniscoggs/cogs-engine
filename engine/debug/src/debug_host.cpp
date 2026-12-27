@@ -430,6 +430,9 @@ DebugHost::~DebugHost() { shutdown(); }
 
 bool DebugHost::init(SDL_Window *window, render::Renderer &renderer) {
     shutdown();
+    if (!enabled_) {
+        return true;
+    }
     const render::Renderer::NativeDevice native = renderer.native_device();
     if (native.device == nullptr) {
         SDL_Log("cogs: debug: the overlay needs a ready renderer");
@@ -582,11 +585,20 @@ void DebugHost::on_frame(std::function<void(const StepResult &)> listener) {
 const render::Renderer *DebugHost::renderer() const { return impl_->renderer; }
 
 bool DebugHost::run_command(std::string_view line) {
-    commands_.run(line);
+    if (enabled_) {
+        commands_.run(line);
+    } else if (!std::exchange(refusal_logged_, true)) {
+        SDL_Log("cogs-debug: '%.*s' was not run: debug is off, start with --debug to turn it on",
+                static_cast<int>(line.size()), line.data());
+    }
     return true;
 }
 
-void DebugHost::use_storage(std::string_view folder) { impl_->console.use_storage(folder); }
+void DebugHost::use_storage(std::string_view folder) {
+    if (enabled_) {
+        impl_->console.use_storage(folder);
+    }
+}
 
 ConsoleState &DebugHost::console() { return impl_->console; }
 
@@ -608,6 +620,9 @@ std::string DebugHost::save_report(std::string_view reason, const ErrorReport *e
 }
 
 bool DebugHost::claims_input(const SDL_Event &event) {
+    if (!enabled_) {
+        return false;
+    }
     switch (event.type) {
     case SDL_EVENT_KEY_DOWN:
     case SDL_EVENT_KEY_UP:
@@ -634,6 +649,9 @@ bool DebugHost::claims_input(const SDL_Event &event) {
 }
 
 bool DebugHost::process_event(const SDL_Event &event) {
+    if (!enabled_) {
+        return false;
+    }
     if (event.type == SDL_EVENT_KEY_DOWN) {
         impl_->grave_typing = event.key.scancode == SDL_SCANCODE_GRAVE;
         if (impl_->grave_typing) {
@@ -677,6 +695,9 @@ void DebugHost::hide_error() {
 bool DebugHost::take_resume() { return std::exchange(impl_->resume_pressed, false); }
 
 bool DebugHost::begin_frame(const StepResult &step) {
+    if (!enabled_) {
+        return false;
+    }
     Impl &impl = *impl_;
     for (const auto &listener : impl.frame_listeners) {
         listener(step);

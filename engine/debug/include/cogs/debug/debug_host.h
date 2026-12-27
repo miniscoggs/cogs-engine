@@ -90,6 +90,12 @@ class DebugHost {
     DebugHost(const DebugHost &) = delete;
     DebugHost &operator=(const DebugHost &) = delete;
 
+    // Before init(), for an app whose player did not ask for debug: windows, stats and commands can
+    // still be registered, but nothing is drawn, no command runs, no input is taken and init()
+    // starts nothing. For good.
+    void disable() { enabled_ = false; }
+    bool enabled() const { return enabled_; }
+
     // The renderer must be Ready and outlive the host; window is null for an offscreen renderer,
     // which then has no input. false, having logged why, when ImGui could not start.
     bool init(SDL_Window *window, render::Renderer &renderer);
@@ -117,7 +123,8 @@ class DebugHost {
     const render::Renderer *renderer() const; // null until init()
 
     CommandRegistry &commands() { return commands_; }
-    // For App::command(): runs the line; false only in a build without the host.
+    // For App::command(): runs the line or, when disabled, logs once that debug is off; false only in
+    // a build without the host.
     bool run_command(std::string_view line);
     // The console's history and key binds, kept in this folder from now on; in memory until then,
     // or for an empty name.
@@ -158,6 +165,8 @@ class DebugHost {
     struct Impl;
     std::unique_ptr<Impl> impl_;
     CommandRegistry commands_;
+    bool enabled_ = true;
+    bool refusal_logged_ = false; // while disabled
 };
 
 #else
@@ -167,6 +176,8 @@ inline constexpr bool debug_host_built = false;
 // COGS_DEBUG_HOST=OFF (Release): the same calls, doing nothing, so no ImGui is built or linked.
 class DebugHost {
   public:
+    void disable() {}
+    bool enabled() const { return false; }
     bool init(SDL_Window *, render::Renderer &) { return true; }
     void shutdown() {}
     bool initialised() const { return false; }

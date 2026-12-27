@@ -204,6 +204,10 @@ Typing on a real keyboard (the grave key on your layout, dead keys included), dr
 
 `python tools/tests/ui_shots.py --debug` writes a picture of each window to `build/shots/`.
 
+## Debug behind a flag
+
+`build\windows-msvc-debug\tests\debug_tools\debug_flag_app.exe --storage build\flag-by-hand` is a game whose debug is off until asked for, as in a release build with `debug = "flag"`. F1 and the grave key open nothing, and each logs `fixture: actionPressed probe`, as the game gets them. Start it again with `--debug`: F1 shows the performance window, the grave key opens the console, and neither is logged.
+
 ## The scripted runs and pictures
 
 `python tools/verify.py --full` ends by running `python tools/tests/smoke.py` and `python tools/tests/web_smoke.py`. You can run them on their own once `windows-msvc-debug` (and `web-debug`) are built. All play an input script with no one at the keyboard.
@@ -213,6 +217,7 @@ Typing on a real keyboard (the grave key on your layout, dead keys included), dr
 - **demo, one input at a time:** `demo_flow_mouse.sim`, `demo_flow_keyboard.sim`, `demo_flow_controller.sim` and `demo_flow_touch.sim` each walk the whole flow, and are stopped on the Controls page, on the pause menu and at the end.
 - **debug tools:** on a debug preset the smoke script also shows every debug window, types into the console, saves and replays a report, steps a paused game, sets state, rewinds and resumes. When the release preset is built, its demo plays the same commands and must refuse each as `not in this build`.
 - **web demo:** `web_smoke.py` opens the `web-debug` demo in headless Edge, plays the keyboard flow, raises the UI scale and plays games for 3,000 frames, then loads the page again in the same browser profile, where the scale and the best score must have come back from IndexedDB. In a second profile it runs console commands, saves a report and carries that game on with `--resume`. It takes a minute or two. A run in which no game scores fails, which by chance should happen about once in a thousand; run it again.
+- **web `?debug`:** `web_smoke.py` ends by opening `debug_flag_app.html`, whose debug is off until asked for, with `?debug`: the performance window and the console must be drawn.
 - **UI pictures:** `python tools/tests/ui_shots.py` (`--only TEXT` for some of them) takes every screen and dialog of the demo and the gallery at a phone's and a desktop's size and writes them to `build/shots/`, each with its script and log. Nothing should be clipped, overlapping, off-centre or unreadable. Nothing compares them: look at them.
 - Each preset's plain capture smoke also leaves `build/<preset>/smoke/frame.png`, and the errors game one `errors_<run>.png` each.
 

@@ -5,7 +5,8 @@
 // cogs_add_scripted_app (in cmake/cogs_scripts.cmake) generates for an app with no SOURCES does. It
 // defines COGS_APP_BUNDLE and COGS_APP_ASSETS_DIR for the file, COGS_APP_ENGINE_ASSETS_DIR, the
 // engine's own assets, which the macro adds after the game's, COGS_APP_MODULE_<NAME> for each of its
-// MODULES and COGS_APP_DEBUG_<NAME> for each debug library.
+// MODULES, COGS_APP_DEBUG_<NAME> for each debug library and, with DEBUG_FLAG,
+// COGS_APP_NEEDS_DEBUG_FLAG.
 
 #include "cogs/core/app_main.h"
 #include "cogs/game/scripted_app.h"
@@ -100,6 +101,12 @@ inline std::vector<DebugRegistration> linked_debug_libraries() {
     return libraries;
 }
 
+#ifdef COGS_APP_NEEDS_DEBUG_FLAG
+inline constexpr bool needs_debug_flag = true;
+#else
+inline constexpr bool needs_debug_flag = false;
+#endif
+
 } // namespace cogs::game
 
 #define COGS_SCRIPTED_APP_MAIN(bundle_path, assets_dir)                                            \
@@ -110,7 +117,8 @@ inline std::vector<DebugRegistration> linked_debug_libraries() {
             : ScriptedApp({bundle_path,                                                            \
                            {assets_dir, COGS_APP_ENGINE_ASSETS_DIR},                               \
                            cogs::game::linked_modules(),                                           \
-                           cogs::game::linked_debug_libraries()}) {}                               \
+                           cogs::game::linked_debug_libraries(),                                   \
+                           cogs::game::needs_debug_flag}) {}                                       \
     };                                                                                             \
     }                                                                                              \
     COGS_APP_MAIN(CogsScriptedMain)

@@ -84,6 +84,14 @@ TEST_CASE("--resume is off unless given") {
     CHECK_FALSE(parse({}).resume);
 }
 
+TEST_CASE("--debug is off unless given") {
+    const cogs::CommandLine command_line = parse({"--debug", "+show", "perf", "--exit"});
+    CHECK(command_line.debug);
+    CHECK(command_line.ignored.empty());
+    CHECK(command_line.startup_commands == std::vector<std::string>{"show perf"});
+    CHECK_FALSE(parse({}).debug);
+}
+
 TEST_CASE("--overlay is the startup command that shows the stats") {
     CHECK(parse({"--overlay", "--frames", "5", "--exit"}).startup_commands ==
           std::vector<std::string>{"show perf"});

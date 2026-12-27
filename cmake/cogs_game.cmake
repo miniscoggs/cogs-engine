@@ -7,9 +7,9 @@
 #   src/**/*.test.ts                                   script tests
 #   tests/smoke.sim                                    the input the smoke run plays
 #   main.cpp, web/shell.html                           in place of the engine's own
-# The target is the game's name, added with cogs_add_scripted_app. It registers the CTest tests
-# <name>_typecheck, <name>_lint, <name>_rules when there are script tests and, natively,
-# <name>_smoke; the project must call enable_testing() first.
+# The target is the game's name, added with cogs_add_scripted_app, with DEBUG_FLAG in a release build
+# whose debug is "flag". It registers the CTest tests <name>_typecheck, <name>_lint, <name>_rules when
+# there are script tests and, natively, <name>_smoke; the project must call enable_testing() first.
 
 # Registers a CTest test that runs a tool of the engine's node_modules in the game's folder.
 function(_cogs_add_game_script_check name tool)
@@ -37,6 +37,7 @@ function(cogs_add_game)
     _cogs_read_engine_toml(game_json)
     string(JSON name GET "${game_json}" name)
     string(JSON title GET "${game_json}" title)
+    string(JSON debug GET "${game_json}" debug)
     _cogs_json_list(modules "${game_json}" modules)
 
     set(game_dir "${CMAKE_CURRENT_SOURCE_DIR}")
@@ -54,18 +55,22 @@ function(cogs_add_game)
     file(GLOB_RECURSE script_tests CONFIGURE_DEPENDS "${game_dir}/src/*.test.ts"
         "${game_dir}/src/*.test.tsx")
 
-    set(optional_files "") # CMake warns about a keyword with an empty value
+    set(optional_arguments "") # CMake warns about a keyword with an empty value
+    get_property(profile GLOBAL PROPERTY COGS_PROFILE)
+    if(profile STREQUAL "release" AND debug STREQUAL "flag")
+        list(APPEND optional_arguments DEBUG_FLAG)
+    endif()
     if(shell)
-        list(APPEND optional_files SHELL "${shell}")
+        list(APPEND optional_arguments SHELL "${shell}")
     endif()
     if(debug_entry)
-        list(APPEND optional_files DEBUG_ENTRY "${debug_entry}")
+        list(APPEND optional_arguments DEBUG_ENTRY "${debug_entry}")
     endif()
     if(display_entry)
-        list(APPEND optional_files DISPLAY_ENTRY "${display_entry}")
+        list(APPEND optional_arguments DISPLAY_ENTRY "${display_entry}")
     endif()
     cogs_add_scripted_app(${name} PROJECT tsconfig.json ASSETS assets TITLE "${title}"
-        ${optional_files} SOURCES ${main_source} MODULES ${modules})
+        ${optional_arguments} SOURCES ${main_source} MODULES ${modules})
 
     _cogs_add_game_script_check(${name}_typecheck typescript/bin/tsc --noEmit -p tsconfig.json)
     _cogs_add_game_script_check(${name}_lint eslint/bin/eslint.js --max-warnings 0 src)

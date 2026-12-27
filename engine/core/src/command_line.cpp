@@ -110,6 +110,8 @@ CommandLine parse_command_line(int argc, const char *const *argv) {
             command_line.software = true;
         } else if (argument == "--overlay") {
             command_line.startup_commands.emplace_back("show perf");
+        } else if (argument == "--debug") {
+            command_line.debug = true;
         } else if (argument == "--no-error-pause") {
             command_line.no_error_pause = true;
         } else if (argument == "--resume") {

@@ -13,11 +13,12 @@
     <!-- SDL3 binds its window to the element with id "canvas" -->
     <canvas id="canvas" oncontextmenu="event.preventDefault()" tabindex="-1"></canvas>
     <script>
-        // launch arguments, eg ?args=--frames%20360%20--exit
+        // launch arguments, eg ?args=--frames%20360%20--exit; ?debug is --debug
         var query = new URLSearchParams(location.search);
         var Module = {
             canvas: document.getElementById("canvas"),
-            arguments: (query.get("args") || "").split(" ").filter(Boolean)
+            arguments: (query.has("debug") ? ["--debug"] : [])
+                .concat((query.get("args") || "").split(" ").filter(Boolean))
         };
     </script>
     {{{ SCRIPT }}}

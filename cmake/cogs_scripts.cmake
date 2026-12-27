@@ -472,7 +472,7 @@ endfunction()
 
 # cogs_add_scripted_app(<target> PROJECT <tsconfig> ASSETS <dir> [SOURCES <main.cpp>...]
 # [TITLE <title>] [SHELL <shell.html>] [MODULES <module>...] [DEBUG <library>...|none]
-# [DEBUG_ENTRY <file>] [DISPLAY_ENTRY <file>]) adds a game executable: the sources (one file with
+# [DEBUG_FLAG] [DEBUG_ENTRY <file>] [DISPLAY_ENTRY <file>]) adds a game executable: the sources (one file with
 # COGS_SCRIPTED_APP_MAIN, generated when none are given), linked with ScriptedApp, and the project's
 # bundle as
 # ${CMAKE_BINARY_DIR}/scripts/<target>/<target>.lua. It defines COGS_APP_BUNDLE, COGS_APP_ASSETS_DIR
@@ -484,13 +484,14 @@ endfunction()
 # the project, the bundle and the executable. MODULES names the optional engine parts to link, of
 # which there is one: ui, the layout of nodes with a layout style. DEBUG names the debug libraries
 # to link beside the debug host (see cogs_link_debug), all of them by default and with none no other;
-# those the build leaves out (see cogs_profile.cmake) are passed over. DEBUG_ENTRY and DISPLAY_ENTRY
-# are paths from the project's folder. When the write tools are built, DEBUG_ENTRY is bundled instead
+# those the build leaves out (see cogs_profile.cmake) are passed over. With
+# DEBUG_FLAG what is linked stays off until the app is started with --debug, which the engine's shell
+# passes on for ?debug. DEBUG_ENTRY and DISPLAY_ENTRY are paths from the project's folder. When the write tools are built, DEBUG_ENTRY is bundled instead
 # of the project's entry: it imports the game's debug code, then the entry. Otherwise, when the script
 # bridge is built, DISPLAY_ENTRY, which imports only what may be in an optimised build, is loaded
 # before the project's entry.
 function(cogs_add_scripted_app target)
-    cmake_parse_arguments(PARSE_ARGV 1 arg "" "PROJECT;ASSETS;TITLE;SHELL;DEBUG_ENTRY;DISPLAY_ENTRY"
+    cmake_parse_arguments(PARSE_ARGV 1 arg "DEBUG_FLAG" "PROJECT;ASSETS;TITLE;SHELL;DEBUG_ENTRY;DISPLAY_ENTRY"
         "SOURCES;MODULES;DEBUG")
     if(NOT arg_PROJECT OR NOT arg_ASSETS)
         message(FATAL_ERROR "cogs_add_scripted_app(${target}) needs PROJECT and ASSETS")
@@ -517,6 +518,9 @@ function(cogs_add_scripted_app target)
         set(arg_DEBUG "")
     endif()
     cogs_link_debug(${target} ${arg_DEBUG})
+    if(arg_DEBUG_FLAG)
+        target_compile_definitions(${target} PRIVATE COGS_APP_NEEDS_DEBUG_FLAG)
+    endif()
     cmake_path(IS_PREFIX COGS_ENGINE_ROOT "${CMAKE_CURRENT_SOURCE_DIR}" is_engine_app)
     if(is_engine_app) # a game elsewhere picks its own warnings
         cogs_target_warnings(${target})

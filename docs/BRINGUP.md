@@ -19,6 +19,7 @@ Code and configuration that was written on Windows but only runs on macOS or in 
 - `templates/game/cmake/cogs_bootstrap.cmake` fetching the engine: it has fetched a commit of a local repository on Windows, not the tag `v<version>` from GitHub. `tools/tests/sample_rehearsal.py` fetches a branch of that name from a local repository.
 - `templates/game/CMakePresets.json` and `tools/tests/sample_rehearsal.py` on macOS: the presets are this repository's, and neither has run there. Check `python tools/verify.py --sample` passes.
 - The `macos-diagnostic` preset, here and in `templates/game`: the diagnostic profile has been built and run on Windows and built for web there. Check `python tools/verify.py --preset macos-diagnostic` passes.
+- `--debug` in an app with `DEBUG_FLAG` (`tests/debug_tools`, `debug_flag_app`): the two `debug flag` smoke runs of `verify.py` have run only on Windows. Check they pass on macOS, where the grave key's position differs between ANSI and ISO keyboards.
 
 ## CI
 
@@ -72,6 +73,7 @@ Code and configuration that was written on Windows but only runs on macOS or in 
 - `ci.yml` UI pictures: `ui_shots.py` has only run on a desktop with a WARP adapter. Check the Windows runner can open its largest window (1600x900 pixels, 1170x2532 for the phone) and writes every picture; a runner's screen may be smaller.
 - `shaders/box.wgsl` on Metal and in a browser: it draws on Metal with no WebGPU error (see Resolved), but its pixels are tested only through D3D12 on WARP. Look at a rounded, bordered box on a Mac and in Chrome.
 - The debug visit of `tools/tests/web_smoke.py` (console commands, a saved report, then `--resume` in a second profile): it has run only in headless Edge on Windows.
+- `?debug` on the engine's page: only headless Edge has opened it. In Chrome check `debug_flag_app.html` of `web-debug` shows nothing on F1, and the performance window with `?debug`.
 - The debug runs of `tools/tests/smoke.py` (`smoke_debug_tools`) on macOS: they have run only on Windows. `demo_console.sim` types by simulated keys and `demo_time.sim` counts stepped ticks.
 - `python tools/tests/ui_shots.py --debug`: pictured only at one pixel per point on Windows.
 

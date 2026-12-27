@@ -4,3 +4,10 @@
 cogs_add_scripted_app(debug_tools_app PROJECT ../fixtures/debug_tools/tsconfig.json
     ASSETS ${PROJECT_SOURCE_DIR}/assets SOURCES main.cpp DEBUG_ENTRY src/debug/main.ts
     DISPLAY_ENTRY src/debug/main.ts)
+
+# the same as a release build with debug = "flag" has it: off until started with --debug
+if(COGS_DEBUG_HOST)
+    cogs_add_scripted_app(debug_flag_app PROJECT ../fixtures/debug_tools/tsconfig.json
+        ASSETS ${PROJECT_SOURCE_DIR}/assets SOURCES main.cpp DEBUG_FLAG
+        DEBUG_ENTRY src/debug/main.ts DISPLAY_ENTRY src/debug/main.ts)
+endif()

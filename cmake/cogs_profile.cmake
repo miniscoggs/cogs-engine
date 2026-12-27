@@ -39,6 +39,9 @@ if(NOT DEFINED COGS_GAME_DISPLAYS)
     set(COGS_GAME_DISPLAYS ${COGS_ALL_DISPLAYS})
 endif()
 
+# for cogs_add_game, which runs in the game's folder
+set_property(GLOBAL PROPERTY COGS_PROFILE ${COGS_PROFILE})
+
 # plain variables, so that a build tree cannot keep an earlier profile's in its cache
 set(COGS_DEBUG_HOST OFF)
 set(COGS_DEBUG_DISPLAYS "")

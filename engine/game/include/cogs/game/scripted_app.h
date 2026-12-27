@@ -27,17 +27,19 @@ struct ScriptedAppConfig {
     // where assets are looked up, in this order: the game's own folder, then the engine's
     std::vector<std::string> asset_dirs;
     std::vector<RuntimeModuleFactory> modules; // the optional parts its runtime has
-    std::vector<DebugRegistration> debug_libraries; // none in a release build
+    std::vector<DebugRegistration> debug_libraries; // those the build has
+    bool needs_debug_flag = false; // the debug host stays off unless started with --debug
 };
 
 // An App that runs a TypeScript game: it owns the renderer, assets, audio and a GameRuntime (the
 // view tree, tweens, game clock and script), so a game's executable is COGS_SCRIPTED_APP_MAIN with
 // a bundle and an assets folder, to which the engine's own is added. It takes the launch flags every
 // Cogs app does (--frames, --exit, --software, --capture, --overlay, --simulate, --size,
-// --display-scale, --safe-area, --storage, --replay, --resume, --no-error-pause, +command) and ends
-// with an exit report whose last line is one JSON summary. A script error holds the game under the debug host's error panel where that is
-// built, and is recovered from as GameRuntime does; once it cannot be, a message drawn without the
-// script stays until the player closes the app, which then reports failure.
+// --display-scale, --safe-area, --storage, --replay, --resume, --no-error-pause, --debug,
+// +command) and ends with an exit report whose last line is one JSON summary. A script error holds
+// the game under the debug host's error panel where that is built and on, and is recovered from as
+// GameRuntime does; once it cannot be, a message drawn without the script stays until the player
+// closes the app, which then reports failure.
 class ScriptedApp : public App {
   public:
     explicit ScriptedApp(ScriptedAppConfig config);

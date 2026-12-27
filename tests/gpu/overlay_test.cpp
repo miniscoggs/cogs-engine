@@ -236,6 +236,40 @@ TEST_CASE("F1 toggles the overlay; a held key's repeats do not") {
     CHECK_FALSE(host.window_visible("perf"));
 }
 
+TEST_CASE("a disabled host draws nothing, runs no command and leaves every key to the game") {
+    cogs::render::Renderer renderer;
+    cogs::test::init_software_renderer(renderer, clear_color, frame_width, frame_height);
+    cogs::debug::DebugHost host;
+    CHECK(host.enabled());
+    host.disable();
+    CHECK_FALSE(host.enabled());
+    int frames_heard = 0;
+    int commands_run = 0;
+    host.on_frame([&frames_heard](const cogs::StepResult &) { ++frames_heard; });
+    cogs::debug::Command count;
+    count.name = "count";
+    count.run = [&commands_run](const auto &...) { ++commands_run; };
+    CHECK(host.commands().add(count));
+    CHECK(host.register_window({"probe", "Probe", {}, [] {}, place_probe}));
+    CHECK(host.init(nullptr, renderer));
+    CHECK_FALSE(host.initialised());
+
+    CHECK(host.run_command("count")); // taken, so that the app does not report it as well
+    CHECK(commands_run == 0);
+    host.show_window("probe");
+    host.show_error({"what", "message", "traceback"});
+    for (const SDL_Scancode key : {SDL_SCANCODE_F1, SDL_SCANCODE_GRAVE}) {
+        CHECK_FALSE(host.claims_input(scancode_event(key, true)));
+        CHECK_FALSE(host.process_event(scancode_event(key, true)));
+        CHECK_FALSE(host.claims_input(scancode_event(key, false)));
+    }
+    CHECK_FALSE(host.window_visible("console"));
+    CHECK_FALSE(host.begin_frame({}));
+    CHECK(frames_heard == 0);
+    CHECK(host.window_rect("probe").width == 0.0f);
+    CHECK(host.error_panel_rect().width == 0.0f);
+}
+
 TEST_CASE("the overlay needs a ready renderer") {
     cogs::render::Renderer renderer; // never initialised
     cogs::debug::DebugHost host;

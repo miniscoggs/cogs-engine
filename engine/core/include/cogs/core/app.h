@@ -24,6 +24,7 @@ struct CommandLine {
     bool exit = false;                // --exit: quit with code 0 once `frames` iterations have run
     bool software = false;            // --software: render on a CPU adapter, eg WARP
     std::string capture_path;         // --capture FILE: write the last frame there as PNG
+    bool debug = false;          // --debug: turns debug on in a build that has it off until asked
     bool no_error_pause = false; // --no-error-pause: a debug build recovers from script errors itself
     std::string scene;                // --scene NAME: which scene an app with several starts in
     std::string simulate_path;        // --simulate FILE: an input script, see input_script.h

@@ -91,6 +91,7 @@ GENERATED_ASSETS_CHECK = REPO_ROOT / "tools" / "assets" / "gen_test_assets.py"
 SCRIPTED_APP = "scripted_fixture_app"  # tests/scripted_app, a game executable from a bundle
 HOST_ONLY_APP = "host_only_app"  # the same with no debug library but the host
 DEBUG_TOOLS_APP = "debug_tools_app"  # tests/debug_tools, with debug commands of its own
+DEBUG_FLAG_APP = "debug_flag_app"  # the same, whose debug is off without --debug
 DEMO_APP = "demo"  # apps/demo, Cog Catcher
 GALLERY_APP = "ui_gallery"  # tests/ui_gallery, every widget on one screen
 GALLERY_SCRIPT = REPO_ROOT / "tests" / "fixtures" / "ui_gallery.sim"
@@ -112,6 +113,8 @@ DEMO_REPLAY_FRAMES = 480  # three times what it plays, for a fast display
 REPORT_SAVED_TEXT = "cogs-debug: report saved "  # then its storage name and size
 DEBUG_TOOLS_SCRIPT = REPO_ROOT / "tests" / "fixtures" / "debug_tools.sim"
 DEBUG_TOOLS_FRAMES = 60  # well past the script's last line
+DEBUG_FLAG_SCRIPT = REPO_ROOT / "tests" / "fixtures" / "debug_flag.sim"
+DEBUG_FLAG_FRAMES = 40  # past the script's last line
 DEBUG_STEP_SCRIPT = REPO_ROOT / "tests" / "fixtures" / "debug_step.sim"
 DEBUG_STEP_FRAMES = 40  # well past the last tick stepped
 DEMO_SET_SCRIPT = REPO_ROOT / "tests" / "fixtures" / "demo_set.sim"
@@ -147,17 +150,19 @@ ERRORS_HOLD_RUNS = {
     "hold": ("handler", 40, 0, []),
     "resume": ("resume", 80, 0, [1]),
 }
-# every app a preset builds and its folder; web builds no errors app
+# every app a preset builds and its folder (see built_apps)
 APP_DIRS = {
     "playground": "apps/playground",
     DEMO_APP: "apps/demo",
     "cogs_headless": "apps/headless",
     SCRIPTED_APP: "tests/scripted_app",
     DEBUG_TOOLS_APP: "tests/debug_tools",
+    DEBUG_FLAG_APP: "tests/debug_tools",
     GALLERY_APP: "tests/ui_gallery",
     ERRORS_APP: "tests/errors",
 }
-BUNDLED_APPS = (SCRIPTED_APP, DEBUG_TOOLS_APP, DEMO_APP, GALLERY_APP, ERRORS_APP)  # those of APP_DIRS with scripts
+# those of APP_DIRS with scripts
+BUNDLED_APPS = (SCRIPTED_APP, DEBUG_TOOLS_APP, DEBUG_FLAG_APP, DEMO_APP, GALLERY_APP, ERRORS_APP)
 TESTS_BUNDLE = "demo_rules"  # holds the demo's tests and the testing library
 DEBUG_ENTRY = "src.debug.main"  # after any prefix
 DISPLAY_ENTRY = "src.debug.displays"
@@ -167,7 +172,7 @@ DEMO_BUNDLE_TARGET = "demo_scripts_demo"  # the CMake target of the demo's bundl
 SCRIPTED_SMOKE = REPO_ROOT / "tools" / "tests" / "smoke.py"
 WEB_SMOKE = REPO_ROOT / "tools" / "tests" / "web_smoke.py"
 WEB_SMOKE_SKIPPED = 2  # web_smoke.py's exit code when Edge is not installed
-WEB_SMOKE_TIMEOUT_SECONDS = 1860  # more than its six visits may take
+WEB_SMOKE_TIMEOUT_SECONDS = 2160  # more than its seven visits may take
 WORKFLOW_LINT = REPO_ROOT / "tools" / "lint_workflows.py"
 VERSION_FILE = REPO_ROOT / "cmake" / "cogs_version.cmake"
 VERSION_TEST = REPO_ROOT / "tests" / "core" / "version_test.cpp"
@@ -466,6 +471,33 @@ def run_command_tiers_smoke(preset, environment, build_dir):
         found = dev_commands(output)
         if bool(found) != has_debug_tools(preset):
             raise VerifyError(f"{label}: listed the dev commands {found}")
+
+
+def run_debug_flag_smoke(preset, environment, app_dir):
+    """Plays the debug host's keys and commands at an app that needs --debug: without it nothing is
+    drawn, one line says debug is off and the game gets the keys; with it the host has them all."""
+    probe = "fixture: actionPressed probe"
+    refused = ("cogs-debug: 'show perf' was not run: debug is off, start with --debug to turn it "
+               "on")
+    helped = "cogs-debug: > list shows every command, help <command> says how to use one"
+    runs = [("off", [], [refused, probe, probe, probe], []),
+            ("on", ["--debug"], [*(f"cogs-debug: > perf {state}" for state in ("shown", "hidden", "shown")), helped],
+             ["console", "perf"])]
+    for name, flags, expected, panels in runs:
+        summary = run_scripted_app_smoke(
+            preset, environment, DEBUG_FLAG_APP, app_dir, f"debug flag {name} smoke",
+            [*flags, "+show", "perf", "--simulate", str(DEBUG_FLAG_SCRIPT)], DEBUG_FLAG_FRAMES,
+            ("cogs-debug: > ", "cogs-debug: '", "fixture: "), expected)
+        if summary.get("panels_drawn") != panels:
+            raise VerifyError(f"{preset} debug flag {name} smoke: the last frame drew the windows "
+                              f"{summary.get('panels_drawn')}, expected {panels}")
+
+
+def run_no_debug_smoke(preset, environment, app_dir):
+    """Starts a build that has no debug host with --debug, which it must say it does not have."""
+    run_scripted_app_smoke(preset, environment, SCRIPTED_APP, app_dir, "no debug smoke",
+                           ["--debug"], log_prefix=f"{SCRIPTED_APP}: '",
+                           expected_log=[f"{SCRIPTED_APP}: '--debug': not in this build"])
 
 
 def run_debug_step_smoke(preset, environment, app_dir):
@@ -785,6 +817,9 @@ def run_smoke_checks(preset, environment):
         run_debug_windows_smoke(preset, environment, build_dir / "apps" / "demo")
         run_console_smoke(preset, environment, build_dir / "tests" / "scripted_app")
         run_report_smoke(preset, environment, build_dir)
+        run_debug_flag_smoke(preset, environment, build_dir / "tests" / "debug_tools")
+    else:
+        run_no_debug_smoke(preset, environment, build_dir / "tests" / "scripted_app")
     if has_debug_tools(preset):
         run_debug_tools_smoke(preset, environment, build_dir / "tests" / "debug_tools")
         run_debug_step_smoke(preset, environment, build_dir / "tests" / "debug_tools")
@@ -887,7 +922,7 @@ def script_bundle(preset, name):
 
 def app_bundles(preset):
     """The script bundle of every app the preset builds."""
-    apps = [app for app in BUNDLED_APPS if app != ERRORS_APP or not is_web(preset)]
+    apps = [app for app in built_apps(preset) if app in BUNDLED_APPS]
     if has_debug_host(preset) and not is_web(preset):
         apps.append(HOST_ONLY_APP)
     return [script_bundle(preset, app) for app in apps]
@@ -1005,7 +1040,9 @@ def build_controls(preset, environment):
 
 
 def built_apps(preset):
-    return [app for app in APP_DIRS if app != ERRORS_APP or not is_web(preset)]
+    """The apps a preset builds: web has no errors app, and only a debug host needs a flag."""
+    left_out = {ERRORS_APP: is_web(preset), DEBUG_FLAG_APP: not has_debug_host(preset)}
+    return [app for app in APP_DIRS if not left_out.get(app)]
 
 
 def check_no_page_hooks(preset, debug_preset):

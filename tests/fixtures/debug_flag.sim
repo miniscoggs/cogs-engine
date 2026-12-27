@@ -1,0 +1,7 @@
+# The debug host's keys and a console command, over an app that needs --debug, started with
+# `+show perf`. With the flag F1 hides and shows the performance window and the grave key leaves the
+# console open; without it all three presses are the game's.
+10 key F1
+15 key F1
+20 key `
+25 command help

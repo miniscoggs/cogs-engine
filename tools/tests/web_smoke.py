@@ -12,7 +12,8 @@ the second carries on from there with --resume; the third reloads the page and m
 and the best score again, from IndexedDB; the fourth plays tests/fixtures/reports/cog_catcher.json,
 which must end in the state it holds. The fifth, the debug visit, pauses a game and runs console
 commands, one of which sets the score and one saves a report; the sixth carries it on with --resume,
-which must be at the same tick and, once the game is lost, end on at least that score.
+which must be at the same tick and, once the game is lost, end on at least that score. The seventh opens
+the page of tests/debug_tools' app that needs --debug with ?debug, which must turn its debug on.
 Each run's output is what the page posts back. The server and the browser are
 always stopped, on failure too. Exit 0 means it passed; exit 2 means no Edge, which
 tools/verify.py --full reports and skips.
@@ -34,7 +35,14 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 from toolchain_env import ToolError  # noqa: E402
-from verify import REPO_ROOT  # noqa: E402
+from verify import (  # noqa: E402
+    APP_DIRS,
+    DEBUG_FLAG_APP,
+    DEBUG_FLAG_FRAMES,
+    DEBUG_FLAG_SCRIPT,
+    DEMO_APP,
+    REPO_ROOT,
+)
 
 FRAMES = 3000  # long enough for about ten games, so that one of them scores
 RELOAD_FRAMES = 60
@@ -211,15 +219,28 @@ def check_debug(played, resumed):
         raise ToolError("web demo: " + "; ".join(failures))
 
 
+def check_flag(output, summary):
+    failures = [f"{key} is {summary.get(key)}, expected 0"
+                for key in ("script_errors", "gpu_errors") if summary.get(key) != 0]
+    if summary.get("panels_drawn") != ["console", "perf"]:
+        failures.append(f"drew the windows {summary.get('panels_drawn')}, expected console and perf")
+    if "fixture: actionPressed" in output:
+        failures.append("the debug host's keys reached the game")
+    if failures:
+        raise ToolError("web ?debug: " + "; ".join(failures))
+
+
 def smoke(preset):
     edge = find_edge()
     if edge is None:
         print("web smoke: skipped, Microsoft Edge not found")
         return SKIPPED
-    demo_dir = REPO_ROOT / "build" / preset / "apps" / "demo"
-    if not (demo_dir / "demo.html").is_file():
-        raise ToolError(f"{demo_dir / 'demo.html'} is not built")
-    # one server root holding the page and the input script
+    pages = [REPO_ROOT / "build" / preset / APP_DIRS[app] / f"{app}.html"
+             for app in (DEMO_APP, DEBUG_FLAG_APP)]
+    for page in pages:
+        if not page.is_file():
+            raise ToolError(f"{page} is not built")
+    # one server root holding the pages and the input scripts
     build = REPO_ROOT / "build"
     root = Path(tempfile.mkdtemp(prefix="web_smoke_", dir=build))
     profile = Path(tempfile.mkdtemp(prefix="web_profile_", dir=build))
@@ -227,12 +248,14 @@ def smoke(preset):
     debug_profile = Path(tempfile.mkdtemp(prefix="web_profile_", dir=build))
     server = None
     try:
-        for source in demo_dir.glob("demo.*"):
-            shutil.copy(source, root / source.name)
+        for page in pages:
+            for source in page.parent.glob(f"{page.stem}.*"):
+                shutil.copy(source, root / source.name)
         lines = CHANGE_AND_PLAY + [f"{frame} confirm" for frame in CONFIRM_FRAMES]
         (root / "web.sim").write_text(FLOW.read_text(encoding="utf-8") + "\n".join(lines) + "\n",
                                       encoding="utf-8")
         shutil.copy(REPORT, root / "report.json")
+        shutil.copy(DEBUG_FLAG_SCRIPT, root / "flag.sim")
         for name, script in (("debug.sim", DEBUG_PLAY), ("lose.sim", DEBUG_LOSE)):
             (root / name).write_text("\n".join(script) + "\n", encoding="utf-8")
         server, port = serve(root)
@@ -251,6 +274,10 @@ def smoke(preset):
         lost = visit(edge, base, debug_profile, server,
                      {"args": f"--frames {LOSE_FRAMES} --exit --resume --simulate /input.sim",
                       "sim": "lose.sim"})
+        flagged = visit(edge, f"http://localhost:{port}/{DEBUG_FLAG_APP}.html", debug_profile, server,
+                        {"debug": "", "sim": "flag.sim",
+                         "args": f"--frames {DEBUG_FLAG_FRAMES} --exit --simulate /input.sim "
+                                 "+show perf"})
     finally:
         if server is not None:
             server.shutdown()
@@ -260,6 +287,7 @@ def smoke(preset):
         shutil.rmtree(debug_profile, ignore_errors=True)
     check(first, resumed, reload, replay)
     check_debug(played, lost)
+    check_flag(*flagged)
     print("== web demo: ok", flush=True)
     return 0
 
