@@ -1,13 +1,16 @@
 #!/usr/bin/env python3
 """Rehearse what a game's own repository does: fetch the engine at its version, build and test.
 
-    python tools/tests/sample_rehearsal.py [--preset NAME]...
+    python tools/tests/sample_rehearsal.py [--preset NAME]... | --all
 
 Works under COGS_REHEARSAL_DIR (by default `cogs` in the system's temporary folder). `engine` there
 stands in for the engine's repository on GitHub: this working tree's files, committed, ignored ones
 left out, with v<version> naming the commit. `sample` is the game tools/make_game_repo.py makes of
 apps/demo. The sample fetches the engine from `engine`, then builds and runs its tests with each
-preset, by default the host's native debug one and web-debug. Afterwards every file of the sample
+preset, by default the host's native debug one and web-debug; --all is every preset of the host,
+debug, diagnostic and release, native and web. Each build must hold the debug code engine.toml asks
+of it and no more, which is compared with that target's debug build when this run made it, and a
+native optimised one with debug is started to see it. Afterwards every file of the sample
 must be the template's or the demo's, its CI must use the setup action at the engine version's tag,
 .cogs/engine must lead to the fetched engine, the bundles must name no folder of this machine, and
 configuring again with COGS_ENGINE_DIR must lead .cogs/engine to this repository. With an optimised
@@ -27,11 +30,17 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 from build_paths import REPO_ROOT, cache_dir, empty_rehearsal_dir, remove_tree  # noqa: E402
-from game_checks import check_bundles, check_tests, run  # noqa: E402
+from game_checks import EXE_SUFFIX, check_bundles, check_tests, run  # noqa: E402
 from make_game_repo import CI_WORKFLOW, game_files, make_game_repo  # noqa: E402
 from toolchain_env import ToolError  # noqa: E402
-from verify import (NATIVE_PRESET_PREFIXES, check_staged_game, engine_version,  # noqa: E402
-                    is_web, preset_environment)
+from verify import (BUNDLE_DEBUG_MARKERS, DEBUG_ENTRY, DEBUG_MARKERS, DISPLAY_ENTRY,  # noqa: E402
+                    DISPLAY_MARKERS, NATIVE_PRESET_PREFIXES, PAGE_HOOK_MARKERS,
+                    SMOKE_TIMEOUT_SECONDS, SOFTWARE_FLAGS, TOOL_MARKERS, WEB_PRESET_PREFIX,
+                    check_markers_absent, check_markers_present, check_module_present,
+                    check_modules_absent, check_staged_game, dev_commands, engine_version,
+                    is_debug_entry, is_debug_tool, is_display_entry, is_in_debug, is_web,
+                    preset_environment, run_scripted_app_smoke)
+from verify import run as run_captured  # noqa: E402
 
 GAME_SOURCE = REPO_ROOT / "apps" / "demo"
 FETCHED_ENGINES = cache_dir() / "cpm" / "cogs-engine"  # CPM keeps each fetched version here
@@ -40,6 +49,8 @@ MADE_BY_BUILDING = ("build", ".cogs", ".cache")
 ENGINE_VARIABLES = ("COGS_ENGINE_DIR", "COGS_CACHE_DIR")
 GIT_IDENTITY = ("-c", "user.name=rehearsal", "-c", "user.email=rehearsal@localhost",
                 "-c", "commit.gpgsign=false")
+ALL_DISPLAYS = ("perf", "view", "assets", "script")
+CONFIGURATIONS = ("debug", "diagnostic", "release")
 
 
 def git(directory, *arguments):
@@ -111,6 +122,107 @@ def check_ci_tag(sample):
     print(f"\n== the sample's CI uses the setup action at {tags[0]}", flush=True)
 
 
+def asked_debug(preset):
+    """What engine.toml asks of a preset's build: its displays, none for no debug host at all, the
+    debug tools, and whether debug is off without --debug."""
+    target, configuration = preset.split("-")[0], preset.rpartition("-")[2]
+    engine_toml = tomllib.loads((GAME_SOURCE / "engine.toml").read_text(encoding="utf-8"))
+    table = engine_toml["targets"][target]
+    if configuration == "debug":
+        return ALL_DISPLAYS, True, False
+    flagged = configuration == "release" and table.get("debug") == "flag"
+    if configuration == "release" and not flagged:
+        return (), False, False
+    return tuple(table.get("displays", ALL_DISPLAYS)), False, flagged
+
+
+def output_dir(build_dir, preset, game):
+    return build_dir if preset.endswith("-debug") else build_dir / "dist" / game
+
+
+def binary(build_dir, preset, game):
+    return output_dir(build_dir, preset, game) / f"{game}{'.wasm' if is_web(preset) else EXE_SUFFIX}"
+
+
+def check_debug_code(preset, game, build_dir):
+    """The binary, a page's other files and the bundle must hold what engine.toml asks and no more.
+    What must be absent is first found in the target's debug build, when this run made it."""
+    displays, tools, _ = asked_debug(preset)
+    built = binary(build_dir, preset, game)
+    bundle = build_dir / "scripts" / game / f"{game}.lua"
+    host = [DISPLAY_MARKERS[0]] if displays else []
+    present = host + [f"cogs-debug: {name}".encode() for name in displays]
+    if tools:
+        check_markers_present(f"{preset} {game} debug code check", [*present, *TOOL_MARKERS], built)
+        check_module_present(f"{preset} {game} debug entry check", is_debug_entry, DEBUG_ENTRY,
+                             bundle)
+        return
+    if present:
+        check_markers_present(f"{preset} {game} displays check", present, built)
+    if "script" in displays:
+        check_module_present(f"{preset} {game} display entry check", is_display_entry,
+                             DISPLAY_ENTRY, bundle)
+
+    control_preset = f"{preset.rpartition('-')[0]}-debug"
+    control_dir = build_dir.parent / control_preset
+    control = binary(control_dir, control_preset, game)
+    control_bundle = control_dir / "scripts" / game / bundle.name
+    if not control.is_file():
+        print(f"\n== {preset}: absent debug code not checked, {control_preset} was not built",
+              flush=True)
+        return
+    searched = [built]
+    if is_web(preset):
+        searched += [built.with_suffix(suffix) for suffix in (".js", ".html", ".data")]
+        check_markers_absent(f"{preset} {game} page hooks check", PAGE_HOOK_MARKERS,
+                             control.with_suffix(".js"), searched[1:])
+    if displays:
+        absent = [marker for marker in (*DISPLAY_MARKERS, *TOOL_MARKERS) if marker not in present]
+        check_markers_absent(f"{preset} {game} debug code check", absent, control, searched)
+        check_modules_absent(f"{preset} {game} bundled debug tools check", is_debug_tool,
+                             control_bundle, [bundle])
+    else:
+        check_markers_absent(f"{preset} {game} debug code check", DEBUG_MARKERS, control, searched)
+        check_markers_absent(f"{preset} {game} bundled debug text check", BUNDLE_DEBUG_MARKERS,
+                             control, [bundle])
+        check_modules_absent(f"{preset} {game} bundled debug modules check", is_in_debug,
+                             control_bundle, [bundle])
+
+
+def check_debug_runs(preset, environment, game, build_dir):
+    """Starts a native optimised build that has debug: the performance display must draw, only after
+    --debug when the flag is needed, and no command that changes the game may be listed."""
+    displays, tools, flagged = asked_debug(preset)
+    if is_web(preset) or tools or not displays:
+        return
+
+    def start(name, flags, expected):
+        label = f"{game} {name} smoke"
+        return run_scripted_app_smoke(
+            preset, environment, game, output_dir(build_dir, preset, game), label, flags,
+            log_prefix=("cogs-debug: > perf", "cogs-debug: '"),
+            expected_log=expected, storage=build_dir / "smoke" / "storage" / name.replace(" ", "_"))
+
+    if "perf" in displays:
+        shown = ["cogs-debug: > perf shown"]
+        runs = [("debug", [], shown, ["perf"])]
+        if flagged:
+            refused = ("cogs-debug: 'show perf' was not run: debug is off, start with --debug to "
+                       "turn it on")
+            runs = [("no flag", [], [refused], []), ("flag", ["--debug"], shown, ["perf"])]
+        for name, flags, expected, panels in runs:
+            drawn = start(name, [*flags, "+show", "perf"], expected).get("panels_drawn")
+            if drawn != panels:
+                raise ToolError(f"{preset} {game} {name}: drew the windows {drawn}, not {panels}")
+    label = f"{preset} {game} command tiers smoke"
+    command = [str(binary(build_dir, preset, game)), "--frames", "20", "--exit", *SOFTWARE_FLAGS,
+               "--storage", str(build_dir / "smoke" / "storage" / "list"),
+               *(["--debug"] if flagged else []), "+list"]
+    output = run_captured(label, command, environment, SMOKE_TIMEOUT_SECONDS, capture_output=True)
+    if "cogs-debug: > list (display): " not in output or dev_commands(output):
+        raise ToolError(f"{label}: the commands were not listed, or one of them changes the game")
+
+
 def configure(sample, preset, environment, *settings):
     run(["cmake", "--preset", preset, *settings], environment, sample)
 
@@ -139,6 +251,8 @@ def rehearse(presets):
         if not preset.endswith("-debug"):
             check_staged_game(preset, environments[preset], game, build_dir,
                               [sample.parent, REPO_ROOT, cache_dir()])
+        check_debug_code(preset, game, build_dir)
+        check_debug_runs(preset, environments[preset], game, build_dir)
     check_files(sample)
 
     configure(sample, presets[0], environments[presets[0]],
@@ -147,18 +261,23 @@ def rehearse(presets):
     print(f"\nsample rehearsal: ok ({', '.join(presets)})", flush=True)
 
 
-def default_presets():
+def host_presets(configurations):
+    """The host's native presets, when it has them, and the web's, of each configuration."""
     native_prefix = NATIVE_PRESET_PREFIXES.get(platform.system())
-    return ([f"{native_prefix}-debug"] if native_prefix else []) + ["web-debug"]
+    prefixes = ([native_prefix] if native_prefix else []) + [WEB_PRESET_PREFIX]
+    return [f"{prefix}-{configuration}" for prefix in prefixes for configuration in configurations]
 
 
 def main():
     parser = argparse.ArgumentParser(description="Build a game that fetches the engine.")
-    parser.add_argument("--preset", action="append", help="a preset to build, instead of the "
-                        "native debug one and web-debug; may be given more than once")
+    scope = parser.add_mutually_exclusive_group()
+    scope.add_argument("--preset", action="append", help="a preset to build, instead of the "
+                       "native debug one and web-debug; may be given more than once")
+    scope.add_argument("--all", action="store_true", help="build every preset of this host")
     arguments = parser.parse_args()
     try:
-        rehearse(arguments.preset or default_presets())
+        rehearse(arguments.preset
+                 or host_presets(CONFIGURATIONS if arguments.all else CONFIGURATIONS[:1]))
     except (ToolError, OSError, subprocess.SubprocessError) as error:
         print(f"sample rehearsal: FAILED: {error}", file=sys.stderr)
         return 1

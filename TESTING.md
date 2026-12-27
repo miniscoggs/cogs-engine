@@ -8,7 +8,7 @@ How to build and run the apps, the Cog Catcher demo, the widget gallery and the 
 python tools/verify.py --full
 ```
 
-It configures, builds and tests all four Windows and web presets (`windows-msvc-debug`, `windows-msvc-release`, `web-debug`, `web-release`), runs every unit and GPU test (GPU tests draw on WARP, the CPU adapter, and assert on pixels), runs the playground and the demo several times and checks what they report, checks no release app contains debug code, no release demo page has the test hooks and no release app without the `ui` module contains Clay layout code, lints the GitHub workflows, builds a small project outside the repository that adds the engine and runs it, plays the scripted `f1_smoke` scene and the demo's scripted runs, and plays the demo in headless Microsoft Edge (skipped, with a printed line, when Edge is not installed). It ends with `verify: ok (...)` and exit code 0. With dependencies already downloaded into `.cache/` it takes several minutes from empty build folders (a fresh clone's first run downloads them as well).
+It configures, builds and tests all six Windows and web presets (`windows-msvc-` and `web-`, each `debug`, `diagnostic` and `release`), runs every unit and GPU test (GPU tests draw on WARP, the CPU adapter, and assert on pixels), runs the playground and the demo several times and checks what they report, checks no release app contains debug code, no release demo page has the test hooks and no release app without the `ui` module contains Clay layout code, lints the GitHub workflows, builds a small project outside the repository that adds the engine and runs it, plays the scripted `f1_smoke` scene and the demo's scripted runs, plays the demo in headless Microsoft Edge (skipped, with a printed line, when Edge is not installed) and rehearses a game that fetches the engine (see [Engine 0.0.1](#engine-001)). It ends with `verify: ok (...)` and exit code 0. With dependencies already downloaded into `.cache/` it takes several minutes from empty build folders (a fresh clone's first run downloads them as well).
 
 The files that state the engine's version are compared first. `npm ci` runs next when `node_modules` does not match `package-lock.json`, then the script typecheck, lint, the lint rules' own tests and the release checks' own test. Shorter loops while working: `python tools/verify.py` (native debug and `web-debug`), `--quick` (native debug only), `--preset <name>` (one preset; a release one runs the release checks, and builds the debug app they need as a control).
 
@@ -220,6 +220,89 @@ Typing on a real keyboard (the grave key on your layout, dead keys included), dr
 - **web `?debug`:** `web_smoke.py` ends by opening `debug_flag_app.html`, whose debug is off until asked for, with `?debug`: the performance window and the console must be drawn.
 - **UI pictures:** `python tools/tests/ui_shots.py` (`--only TEXT` for some of them) takes every screen and dialog of the demo and the gallery at a phone's and a desktop's size and writes them to `build/shots/`, each with its script and log. Nothing should be clipped, overlapping, off-centre or unreadable. Nothing compares them: look at them.
 - Each preset's plain capture smoke also leaves `build/<preset>/smoke/frame.png`, and the errors game one `errors_<run>.png` each.
+
+## Engine 0.0.1
+
+A game has its own repository, which names a version of the engine in `engine.toml` and fetches it; [docs/USING.md](./docs/USING.md) is the guide for making one. Nothing is published yet, so the fetch is rehearsed on this machine.
+
+### The rehearsal
+
+```
+python tools/tests/sample_rehearsal.py
+python tools/tests/sample_rehearsal.py --all
+```
+
+It works under `COGS_REHEARSAL_DIR` (by default `%TEMP%\cogs`). It commits a copy of this working tree to a new repository there, which stands in for GitHub, makes the sample game from the demo, and builds it with the engine fetched from that repository: native debug and `web-debug`, or with `--all` every debug, diagnostic and release preset (`--preset <name>` picks one). It proves that the game holds only the template's and its own files, passes its `ctest` tests, names no folder of this machine in its bundles, and runs from a moved copy when staged, and that each build holds the debug code `engine.toml` asks for and no more. Each preset builds a whole engine, so `--all` takes several minutes. It ends with `sample rehearsal: ok (...)`.
+
+### The sample by hand
+
+From an "x64 Native Tools Command Prompt for VS 2022", with this checkout in `C:\src\cogs-engine` (use your own path):
+
+```
+set ENGINE=C:\src\cogs-engine
+python %ENGINE%\tools\make_game_repo.py --game %ENGINE%\apps\demo --out C:\cogs-sample
+cd C:\cogs-sample
+cmake --preset windows-msvc-release -DCOGS_ENGINE_DIR=%ENGINE% -DCOGS_CACHE_DIR=%ENGINE%\.cache
+cmake --build --preset windows-msvc-release
+ctest --preset windows-msvc-release
+```
+
+The folder given to `--out` must be empty or not exist. The game is `build\windows-msvc-release\dist\demo\demo.exe`, a folder that runs wherever it is copied.
+
+### `--debug`
+
+The sample's `engine.toml` has `debug = "flag"` for Windows, so its release build has the debug displays but keeps them off.
+
+| Command | What to expect |
+| --- | --- |
+| `demo.exe --storage flag-off +show perf` | no window; the log says `cogs-debug: 'show perf' was not run: debug is off, start with --debug to turn it on`; F1 and the grave key do nothing |
+| `demo.exe --debug --storage flag-on +show perf` | the log says `cogs-debug: > perf shown`; F1 toggles the window and the grave key opens the console, where `list` shows no `(dev)` command |
+
+On web the sample's release has no debug code at all, so `?debug` shows nothing. In this checkout the release presets have none either: `build\windows-msvc-release\dist\demo\demo.exe --debug` logs `demo: '--debug': not in this build`. [Debug behind a flag](#debug-behind-a-flag) tries the same with a fixture.
+
+### A diagnostic build
+
+```
+python tools/verify.py --preset windows-msvc-diagnostic
+build\windows-msvc-diagnostic\dist\demo\demo.exe --storage build\diagnostic-by-hand
+```
+
+It is optimised and staged like a release, and F1 and the grave key work with no flag. The `perf`, `view`, `assets`, `state`, `log` and `cogs` windows open; `list` shows no `(dev)` command, so there is no `pause`, `set` or `timeline`.
+
+### The last-rung report
+
+```
+python tools/verify.py --preset windows-msvc-release
+build\windows-msvc-release\tests\errors\errors.exe --storage build\last-rung-by-hand
+```
+
+Press **B**: every frame throws. The engine climbs its recovery ladder and ends on "something went wrong" with `A REPORT WAS SAVED.`, and the log says `game: report saved reports/<name>.json (<size> bytes)`. Any key closes it, with exit code 1, and the JSON summary's `report` names the file. Then check it replays:
+
+```
+build\windows-msvc-release\apps\headless\cogs_headless.exe replay build\windows-msvc-release\scripts\errors_report\errors_report.lua build\last-rung-by-hand\reports\<name>.json
+```
+
+The output includes `state matches`.
+
+### The crash report
+
+Only optimised desktop builds have the crash handler. After the release build above:
+
+```
+build\windows-msvc-release\tests\crash\crash_app.exe --storage build\crash-by-hand
+```
+
+Press **M** (bad memory access), **B** (abort) or **E** (uncaught exception). About a second later at most the process dies, leaving `build\crash-by-hand\crash.pending`. Run the same command again: the log says `game: crash report saved reports/<name>.json (<size> bytes)` and then `crash: the last run left reports/<name>.json`, `crash.pending` is gone and the game starts as usual. Replay it with `cogs_headless.exe replay` as above, using `scripts\crash_report\crash_report.lua`.
+
+### Only after publishing
+
+These need the engine on GitHub and hardware that is not here:
+
+- A game fetching the real tag `v0.0.1` from GitHub.
+- The release workflow creating the GitHub release, with the changelog section and the toolchain list.
+- The sample repository's own CI passing.
+- macOS: the build kinds, the staged folders and the crash handler.
+- A machine with only the tools in [toolchains.json](./toolchains.json), following [docs/USING.md](./docs/USING.md).
 
 ## Not yet tested
 
