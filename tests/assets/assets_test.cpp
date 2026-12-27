@@ -85,6 +85,7 @@ struct Fixture {
     Assets assets;
 
     explicit Fixture(const AssetsOptions &options = {}) : assets(vfs, loader, options) {
+        REQUIRE(vfs.mount(COGS_ENGINE_ASSETS_DIR));
         REQUIRE(vfs.mount(project_assets));
         REQUIRE(vfs.mount(fixtures));
     }
@@ -373,7 +374,7 @@ TEST_CASE("sounds load from a .wav or .ogg and decode on the same path as images
 
 TEST_CASE("each kind loads its own file when another kind's file shares the id") {
     Fixture fixture;
-    // the fixtures put an audio/click.txt beside the project's audio/click.wav
+    // the fixtures' audio/click.txt shares the id of the engine's audio/click.wav
     AssetHandle<Sound> click = fixture.assets.load<Sound>("audio/click"_asset, AssetScope::Scene);
     // fonts/inter is a .json and a .png, neither of them a sound
     AssetHandle<Sound> font = fixture.assets.load<Sound>("fonts/inter"_asset, AssetScope::Scene);

@@ -62,7 +62,7 @@ struct ViewScene {
     }
 
     cogs::assets::AssetHandle<cogs::assets::Font> load_font() {
-        REQUIRE(vfs.mount(COGS_PROJECT_ASSETS_DIR));
+        REQUIRE(vfs.mount(COGS_ENGINE_ASSETS_DIR));
         const auto font = assets.load<cogs::assets::Font>(cogs::AssetId("fonts/inter"),
                                                           cogs::assets::AssetScope::Global);
         const std::uint64_t deadline = SDL_GetTicks() + 10000;

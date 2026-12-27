@@ -1,6 +1,6 @@
-"""Generates the MSDF font atlases under assets/fonts/ with msdf-atlas-gen.
+"""Generates the MSDF font atlases under packages/engine/assets/fonts/ with msdf-atlas-gen.
 
-    python tools/fonts/gen_msdf.py            writes assets/fonts/<name>.png and <name>.json
+    python tools/fonts/gen_msdf.py            writes <name>.png and <name>.json there
     python tools/fonts/gen_msdf.py --fetch    first downloads the pinned msdf-atlas-gen
 
 The outputs are committed, so only a machine that changes a font needs the tool. It is the
@@ -31,7 +31,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 from build_paths import cache_dir  # noqa: E402
 
 REPO_ROOT = Path(__file__).resolve().parent.parent.parent
-FONTS_DIR = REPO_ROOT / "assets" / "fonts"
+FONTS_DIR = REPO_ROOT / "packages" / "engine" / "assets" / "fonts"
 
 TOOL_VERSION = "1.4"
 TOOL_URL = (
@@ -44,7 +44,7 @@ TOOL_NAME = "msdf-atlas-gen.exe" if platform.system() == "Windows" else "msdf-at
 
 CHARSET = "[0x20, 0x7E], 0xB7"  # printable ASCII and U+00B7 MIDDLE DOT
 
-# name -> source font under assets/fonts/src/
+# name -> source font under FONTS_DIR/src/
 FONTS = {"inter": "Inter-Regular.ttf"}
 
 EM_SIZE = 48  # atlas pixels per em
@@ -279,7 +279,7 @@ def generate(tool, name, source):
     if result.returncode != 0:
         raise ToolError(f"msdf-atlas-gen failed for {name}:\n{result.stdout}{result.stderr}")
     pair_count = add_kerning(FONTS_DIR / f"{name}.json", font_path)
-    print(f"gen_msdf: wrote assets/fonts/{name}.png and {name}.json ({pair_count} kerning pairs)")
+    print(f"gen_msdf: wrote {FONTS_DIR / name}.png and {name}.json ({pair_count} kerning pairs)")
 
 
 def main():

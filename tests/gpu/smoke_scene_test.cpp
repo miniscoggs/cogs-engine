@@ -50,6 +50,7 @@ struct SmokeScene {
         cogs::test::init_software_renderer(renderer, {0.0, 0.0, 0.0, 1.0}, target_width,
                                            target_height);
         REQUIRE(sprites.create(renderer));
+        REQUIRE(vfs.mount(COGS_ENGINE_ASSETS_DIR));
         REQUIRE(vfs.mount(COGS_PROJECT_ASSETS_DIR));
         input.set_pointer_space(static_cast<float>(target_width), static_cast<float>(target_height),
                                 1.0f);

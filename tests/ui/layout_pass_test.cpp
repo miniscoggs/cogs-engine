@@ -554,7 +554,7 @@ TEST_CASE("layout: the UI scale changes how much room there is, not how things a
 
 TEST_CASE("layout: a text is laid out once its font has loaded") {
     LayoutFixture fixture;
-    REQUIRE(fixture.vfs.mount(COGS_PROJECT_ASSETS_DIR));
+    REQUIRE(fixture.vfs.mount(COGS_ENGINE_ASSETS_DIR));
     cogs::view::TextStyle style;
     style.size = 20.0f;
     style.font = fixture.assets.load<cogs::assets::Font>(cogs::AssetId("fonts/inter"),

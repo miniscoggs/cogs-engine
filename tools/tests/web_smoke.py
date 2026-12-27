@@ -4,8 +4,8 @@
     python tools/tests/web_smoke.py [--preset web-debug]
 
 Serves build/<preset>/apps/demo/ and the input script on a local port and opens the demo's page
-with launch arguments in its query (see apps/demo/shell.html and
-apps/demo/debug/page_pre.js, which only a debug build has), four times in one browser profile and
+with launch arguments in its query (see engine/game/web/shell.html and
+engine/dev/web/page_pre.js, which only a build with the developer tools has), four times in one browser profile and
 then twice in another. The
 first visit plays tests/fixtures/demo_flow_keyboard.sim, raises the UI scale and then plays games;
 the second carries on from there with --resume; the third reloads the page and must find that scale
@@ -50,10 +50,11 @@ SCALE = 1.25
 SAVED_PATTERN = re.compile(r"cog catcher: best score (\d+), ui scale ([\d.]+)")
 SCORE_PATTERN = re.compile(r"cog catcher: game over, score (\d+)")
 RESUMED_PATTERN = re.compile(r"cogs-dev: resumed at tick (\d+)")
-DEBUG_FRAMES = 120  # past the debug script's last line
+DEBUG_FRAMES = 160  # past the debug script's last line
 DEBUG_SCORE = 500  # far more than a game scores, so ending on it shows it was carried over
-DEBUG_PLAY = ["20 confirm", "40 key Return", "60 command pause", "62 command show perf",
-              "64 command spawn 1", f"66 command score {DEBUG_SCORE}", "68 command report"]
+# the game has only just started 20 frames after Return, so it is paused well after that
+DEBUG_PLAY = ["20 confirm", "40 key Return", "100 command pause", "102 command show perf",
+              "104 command spawn 1", f"106 command score {DEBUG_SCORE}", "108 command report"]
 DEBUG_LOSE = ["30 command lives 1"]  # the next cog missed ends the game
 LOSE_FRAMES = 1500  # long enough for one to get past, also on a fast display
 DEBUG_LINES = [r"cogs-debug: > perf shown", r"cogs-debug: > spawned a cog in lane 1, \d+ in play",

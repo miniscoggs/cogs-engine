@@ -73,7 +73,7 @@ function hex(rgb: number, alpha = 1): ViewColor {
     return { r: ((rgb >>> 16) & 0xff) / 255, g: ((rgb >>> 8) & 0xff) / 255, b: (rgb & 0xff) / 255, a: alpha };
 }
 
-/** Light text on dusky blue with brass buttons. Needs the assets `fonts/inter` and `audio/click`. */
+/** Light text on dusky blue with brass buttons. Its font and click are the engine's own assets. */
 const defaultTheme: Theme = {
     font: "fonts/inter",
     colors: {

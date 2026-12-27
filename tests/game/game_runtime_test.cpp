@@ -88,6 +88,7 @@ struct Fixture {
     GameRuntime runtime;
 
     explicit Fixture(GameRuntimeOptions options = {}) : runtime(assets, audio, options) {
+        REQUIRE(vfs.mount(COGS_ENGINE_ASSETS_DIR));
         REQUIRE(vfs.mount(COGS_PROJECT_ASSETS_DIR));
         REQUIRE(runtime.load_file(bundle_path));
     }

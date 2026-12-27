@@ -189,6 +189,40 @@ TEST_CASE("a later mount overrides an earlier one, and a higher priority beats b
     }
 }
 
+TEST_CASE("directories mounted together are searched in their order") {
+    Vfs vfs;
+    const std::array<std::string, 2> directories = {override_dir, base_dir};
+    REQUIRE(vfs.mount_all(directories));
+    ReadHandle hello = vfs.read_async("hello.txt");
+    ReadHandle base_only = vfs.read_async("data/bytes.bin");
+    REQUIRE(pump_until_idle(vfs));
+    REQUIRE(hello.poll() == ReadStatus::Done);
+    CHECK(text_of(hello) == "hello from override\n");
+    REQUIRE(base_only.poll() == ReadStatus::Done);
+    CHECK(holds_every_byte_value(base_only));
+
+    const std::array<std::string, 2> one_missing = {base_dir, fixtures + "/missing"};
+    CHECK_FALSE(vfs.mount_all(one_missing));
+}
+
+TEST_CASE("an id's file in a higher mount hides those of other extensions below it") {
+    Vfs vfs;
+    REQUIRE(vfs.mount(base_dir));
+    REQUIRE(vfs.mount(override_dir)); // has pair.txt, the base pair.json too
+    const std::array<std::string_view, 2> json_or_text = {"json", "txt"};
+    ReadHandle any = vfs.read_async("pair"_asset);
+    ReadHandle either = vfs.read_async("pair"_asset, json_or_text);
+    ReadHandle json = vfs.read_async("pair"_asset, "json");
+    REQUIRE(pump_until_idle(vfs));
+    REQUIRE(any.poll() == ReadStatus::Done);
+    CHECK(text_of(any) == "pair override\n");
+    REQUIRE(either.poll() == ReadStatus::Done);
+    CHECK(text_of(either) == "pair override\n");
+    CHECK(vfs.path_of("pair"_asset, json_or_text) == "pair.txt");
+    REQUIRE(json.poll() == ReadStatus::Done); // the higher mount has none
+    CHECK(text_of(json) == "{\"pair\": true}\n");
+}
+
 TEST_CASE("200 concurrent reads all complete") {
     Vfs vfs;
     REQUIRE(vfs.mount(base_dir));

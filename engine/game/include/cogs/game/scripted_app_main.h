@@ -1,9 +1,11 @@
 #pragma once
 
 // Include in exactly one source file of a game's executable, then write
-// COGS_SCRIPTED_APP_MAIN("path/to/game.lua", "path/to/assets") there. cogs_add_scripted_app (in
-// cmake/cogs_scripts.cmake) defines COGS_APP_BUNDLE and COGS_APP_ASSETS_DIR for it, and
-// COGS_APP_MODULE_<NAME> for each of its MODULES and COGS_APP_DEBUG_<NAME> for each debug library.
+// COGS_SCRIPTED_APP_MAIN("path/to/game.lua", "path/to/assets") there, as the file that
+// cogs_add_scripted_app (in cmake/cogs_scripts.cmake) generates for an app with no SOURCES does. It
+// defines COGS_APP_BUNDLE and COGS_APP_ASSETS_DIR for the file, COGS_APP_ENGINE_ASSETS_DIR, the
+// engine's own assets, which the macro adds after the game's, COGS_APP_MODULE_<NAME> for each of its
+// MODULES and COGS_APP_DEBUG_<NAME> for each debug library.
 
 #include "cogs/core/app_main.h"
 #include "cogs/game/scripted_app.h"
@@ -105,7 +107,9 @@ inline std::vector<DebugRegistration> linked_debug_libraries() {
     class CogsScriptedMain final : public cogs::game::ScriptedApp {                                \
       public:                                                                                      \
         CogsScriptedMain()                                                                         \
-            : ScriptedApp({bundle_path, assets_dir, cogs::game::linked_modules(),                  \
+            : ScriptedApp({bundle_path,                                                            \
+                           {assets_dir, COGS_APP_ENGINE_ASSETS_DIR},                               \
+                           cogs::game::linked_modules(),                                           \
                            cogs::game::linked_debug_libraries()}) {}                               \
     };                                                                                             \
     }                                                                                              \

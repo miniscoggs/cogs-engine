@@ -103,6 +103,12 @@ struct Mount {
     std::vector<MountedFile> files;
 };
 
+// a mounted file that no higher mount hides
+struct IndexedFile {
+    std::string real_path;
+    std::size_t rank; // its mount's place, the lowest priority first
+};
+
 struct ListContext {
     std::string root;
     std::string relative; // the folder being listed, with a trailing '/' unless it is the root
@@ -154,7 +160,7 @@ std::string_view ReadHandle::path() const {
 struct Vfs::Impl {
     std::vector<Mount> mounts;
     std::uint64_t mount_count = 0;
-    std::unordered_map<std::string, std::string> files;          // key -> real path, winners only
+    std::unordered_map<std::string, IndexedFile> files;          // by key, winners only
     std::unordered_map<AssetId, std::vector<std::string>> by_id; // id -> keys sharing it
 
     std::size_t pending = 0;
@@ -168,7 +174,8 @@ struct Vfs::Impl {
     std::vector<std::thread> workers;
 
     void rebuild_index();
-    // The index keys with this id and any of the extensions, which are spelt as keys spell them.
+    // The index keys with this id and any of the extensions, which are spelt as keys spell them, in
+    // the highest mount that has one.
     std::vector<const std::string *> find(AssetId id, const std::vector<std::string> &wanted) const;
     RequestPtr start(std::string path);
     void submit(RequestPtr request);
@@ -185,13 +192,13 @@ void Vfs::Impl::rebuild_index() {
                                                  : left->order < right->order;
     });
     files.clear();
-    for (const Mount *mount : ordered) { // lowest first, so each winner overwrites
-        for (const MountedFile &file : mount->files) {
-            files[file.key] = file.real_path;
+    for (std::size_t rank = 0; rank < ordered.size(); ++rank) { // so each winner overwrites
+        for (const MountedFile &file : ordered[rank]->files) {
+            files[file.key] = {file.real_path, rank};
         }
     }
     by_id.clear();
-    for (const auto &[key, real_path] : files) {
+    for (const auto &[key, file] : files) {
         std::vector<std::string> &keys = by_id[AssetId(key)];
         if (!keys.empty() &&
             cogs::detail::path_stem(keys.front()) != cogs::detail::path_stem(key)) {
@@ -212,9 +219,18 @@ Vfs::Impl::find(AssetId id, const std::vector<std::string> &wanted) const {
     if (found == by_id.end()) {
         return matches;
     }
+    std::size_t highest_rank = 0;
     for (const std::string &key : found->second) {
-        if (wanted.empty() ||
-            std::find(wanted.begin(), wanted.end(), extension_of(key)) != wanted.end()) {
+        if (!wanted.empty() &&
+            std::find(wanted.begin(), wanted.end(), extension_of(key)) == wanted.end()) {
+            continue;
+        }
+        const std::size_t rank = files.at(key).rank;
+        if (rank > highest_rank) {
+            matches.clear();
+            highest_rank = rank;
+        }
+        if (rank == highest_rank) {
             matches.push_back(&key);
         }
     }
@@ -311,13 +327,20 @@ bool Vfs::mount(std::string_view directory, int priority) {
     return true;
 }
 
+bool Vfs::mount_all(std::span<const std::string> directories) {
+    int priority = static_cast<int>(directories.size());
+    return std::all_of(
+        directories.begin(), directories.end(),
+        [this, &priority](const std::string &directory) { return mount(directory, --priority); });
+}
+
 ReadHandle Vfs::read_async(std::string_view path) {
     RequestPtr request = impl_->start(std::string(path));
     auto found = impl_->files.find(normalised_path(path));
     if (found == impl_->files.end()) {
         request->error = "no file " + request->path + " in any mount";
     } else {
-        request->real_path = found->second;
+        request->real_path = found->second.real_path;
     }
     ReadHandle handle(request);
     impl_->submit(std::move(request));
@@ -346,7 +369,7 @@ ReadHandle Vfs::read_async(AssetId id, std::span<const std::string_view> extensi
         request->error = request->path + " names several files (" + names + ")" +
                          (wanted.empty() ? "; pass an extension" : "; keep one");
     } else {
-        request->real_path = impl_->files.at(*matches.front());
+        request->real_path = impl_->files.at(*matches.front()).real_path;
     }
     ReadHandle handle(request);
     impl_->submit(std::move(request));

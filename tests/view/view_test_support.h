@@ -57,9 +57,9 @@ struct ViewFixture {
         return node;
     }
 
-    // the project's font, loaded before it returns
+    // the engine's font, loaded before it returns
     cogs::assets::AssetHandle<cogs::assets::Font> font() {
-        REQUIRE(vfs.mount(COGS_PROJECT_ASSETS_DIR));
+        REQUIRE(vfs.mount(COGS_ENGINE_ASSETS_DIR));
         const auto handle =
             assets.load<cogs::assets::Font>("fonts/inter"_asset, cogs::assets::AssetScope::Global);
         const std::uint64_t deadline = SDL_GetTicks() + 10000;

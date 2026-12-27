@@ -1,6 +1,6 @@
 """Generates the apps' and the tests' assets: shapes drawn in code and a synthesised click.
 
-    python tools/assets/gen_test_assets.py           writes them under assets/
+    python tools/assets/gen_test_assets.py           writes them where they are used
     python tools/assets/gen_test_assets.py --check   fails if the committed files differ
 
 The outputs are committed, so this only reruns when an asset changes. Standard library only:
@@ -16,7 +16,9 @@ import zlib
 from pathlib import Path
 
 REPO_ROOT = Path(__file__).resolve().parent.parent.parent
-ASSETS_DIR = REPO_ROOT / "assets"
+SHARED_SPRITES = "assets/sprites"  # the playground's and the tests'
+DEMO_SPRITES = "apps/demo/assets/sprites"
+ENGINE_AUDIO = "packages/engine/assets/audio"
 PNG_SIGNATURE = b"\x89PNG\r\n\x1a\n"
 SUPERSAMPLES = 4  # per axis, for the cog's anti-aliased edge
 
@@ -272,15 +274,16 @@ def click():
 
 
 def outputs():
-    """Each asset's path under assets/, its file bytes, and a function comparing contents."""
+    """Each asset's path in the repository, its file bytes, and a function comparing contents."""
     pngs = {
-        "sprites/cog.png": cog(),
-        "sprites/background.png": background(),
-        "sprites/quadrants.png": quadrants(),
-        "sprites/catcher.png": catcher(),
-        "sprites/pause.png": pause_icon(),
-        "sprites/spark.png": spark(),
+        f"{SHARED_SPRITES}/quadrants.png": quadrants(),
+        f"{DEMO_SPRITES}/catcher.png": catcher(),
+        f"{DEMO_SPRITES}/pause.png": pause_icon(),
+        f"{DEMO_SPRITES}/spark.png": spark(),
     }
+    for folder in (SHARED_SPRITES, DEMO_SPRITES):  # a copy each, as a game's folder stands alone
+        pngs[f"{folder}/cog.png"] = cog()
+        pngs[f"{folder}/background.png"] = background()
     for name, image in pngs.items():
         yield name, encode_png(image), lambda data, image=image: decode_png(data) == (
             image.width,
@@ -288,7 +291,7 @@ def outputs():
             bytes(image.pixels),
         )
     wav = encode_wav(click(), CLICK_RATE)
-    yield "audio/click.wav", wav, lambda data: wav_payload(data) == wav_payload(wav)
+    yield f"{ENGINE_AUDIO}/click.wav", wav, lambda data: wav_payload(data) == wav_payload(wav)
 
 
 def main():
@@ -297,7 +300,7 @@ def main():
     arguments = parser.parse_args()
     stale = []
     for name, data, same_content in outputs():
-        path = ASSETS_DIR / name
+        path = REPO_ROOT / name
         if arguments.check:
             try:
                 matches = same_content(path.read_bytes())
@@ -308,7 +311,7 @@ def main():
             continue
         path.parent.mkdir(parents=True, exist_ok=True)
         path.write_bytes(data)
-        print(f"wrote assets/{name} ({len(data)} bytes)")
+        print(f"wrote {name} ({len(data)} bytes)")
     if stale:
         print(f"stale, rerun tools/assets/gen_test_assets.py: {', '.join(stale)}", file=sys.stderr)
         return 1

@@ -1,6 +1,7 @@
-// The demo page's test hooks, in builds with the debug host only: ?sim=demo.sim fetches an input
+// A game page's test hooks, in every web app that links cogs_dev: ?sim=demo.sim fetches an input
 // script into the program's file system as /input.sim, for --simulate /input.sim, ?replay=URL a saved
-// report as /replay.json, for --replay /replay.json, and ?report=1 posts the program's output to /progress as it runs and to /result when its summary line prints.
+// report as /replay.json, for --replay /replay.json, and ?report=1 posts the program's output to
+// /progress as it runs and to /result when its summary line prints.
 (function () {
     var query = new URLSearchParams(location.search);
     var pageLog = "";

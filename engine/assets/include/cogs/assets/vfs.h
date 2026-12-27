@@ -61,11 +61,15 @@ class Vfs {
     // seen. A path in two mounts comes from the higher priority, then the later mount. False if
     // `directory` is not a directory.
     bool mount(std::string_view directory, int priority = 0);
+    // Mounts directories in the order they are to be searched: a file in the first hides those in
+    // the rest. False, with none after it mounted, if one is not a directory.
+    bool mount_all(std::span<const std::string> directories);
 
     // `path` is relative to the mounts, either slash and any ASCII case, eg "sprites/cog.png".
     ReadHandle read_async(std::string_view path);
     // The file with this id. A .png and .json of one name share an id, so pass `extension` (eg
-    // "png") to choose; without one, an id naming several files fails.
+    // "png") to choose; without one, an id naming several files fails. Of files in several mounts,
+    // whatever their extensions, only those in the highest count.
     ReadHandle read_async(AssetId id, std::string_view extension = {});
     // The id's one file with any of `extensions`, eg a sound's "wav" or "ogg"; none means any.
     ReadHandle read_async(AssetId id, std::span<const std::string_view> extensions);

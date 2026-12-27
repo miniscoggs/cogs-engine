@@ -99,7 +99,7 @@ On a phone or a touch screen in Chrome, which has only been simulated here:
 
 ## Running the playground on Windows
 
-After a verify run the playground is at `build\windows-msvc-debug\apps\playground\playground.exe` (and `windows-msvc-release`). Double-click it or run it from a shell to see its report on quit. It reads `assets\` from the source tree, so run it from this checkout.
+After a verify run the playground is at `build\windows-msvc-debug\apps\playground\playground.exe` (and `windows-msvc-release`). Double-click it or run it from a shell to see its report on quit. It reads `assets\` and `packages\engine\assets\` from the source tree, so run it from this checkout.
 
 | Flag | What it does |
 | --- | --- |

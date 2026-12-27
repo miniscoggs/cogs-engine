@@ -88,7 +88,7 @@ AppResult ScriptedApp::init() {
     render::RenderOptions options;
     options.software = command_line.software;
     options.capture = !command_line.capture_path.empty();
-    if (!renderer_.init(window(), options) || !vfs_.mount(app_config_.assets_dir)) {
+    if (!renderer_.init(window(), options) || !vfs_.mount_all(app_config_.asset_dirs)) {
         return AppResult::Failure;
     }
     audio_.init(); // a machine with no playback device runs silent

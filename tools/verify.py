@@ -66,7 +66,7 @@ BUNDLE_DEBUG_MARKERS = (b"imgui", b"cogs-debug")
 # a module of a script bundle, named by its path with dots for slashes: from the repository's root,
 # or for a game outside it from the game's folder, where the engine is _cogs.engine
 BUNDLE_MODULE_PATTERN = re.compile(rb'^\["([^"\n]+)"\] = ', re.MULTILINE)
-# the test hooks of the web demo's page, apps/demo/debug/page_pre.js
+# the test hooks of a web app's page, engine/dev/web/page_pre.js
 PAGE_HOOK_MARKERS = (b'get("sim")', b'get("replay")', b'get("report")')
 # an error message of the layout solver's, in any binary with the ui module
 CLAY_MARKER = b"Clay attempted to allocate memory in its arena"
@@ -909,7 +909,7 @@ def check_markers_absent(label, markers, control, paths):
 def run_release_checks(preset, environment):
     """Checks a built release preset for debug code, test hooks and Clay where it is not linked."""
     debug_preset = preset.removesuffix("-release") + "-debug"
-    # the page's hooks are in the web demo's own output; elsewhere its bundle is enough
+    # the page's hooks are in a web app's own output; elsewhere its bundle is enough
     controls = [SCRIPTED_APP, DEMO_APP if is_web(preset) else DEMO_BUNDLE_TARGET]
     run(f"{debug_preset} control configure", ["cmake", "--preset", debug_preset], environment)
     run(f"{debug_preset} control build",
@@ -924,10 +924,11 @@ def run_release_checks(preset, environment):
     check_markers_absent(f"{preset} bundled debug text check", BUNDLE_DEBUG_MARKERS,
                          app_binary(debug_preset, SCRIPTED_APP), bundles)
     if is_web(preset):
-        page = app_binary(preset, DEMO_APP)
+        pages = [app_binary(preset, app) for app in apps if app in BUNDLED_APPS]
         check_markers_absent(f"{preset} page hooks check", PAGE_HOOK_MARKERS,
                              app_binary(debug_preset, DEMO_APP).with_suffix(".js"),
-                             [page.with_suffix(".html"), page.with_suffix(".js")])
+                             [page.with_suffix(suffix) for page in pages
+                              for suffix in (".html", ".js")])
     check_no_clay_without_ui_module(preset)
 
 

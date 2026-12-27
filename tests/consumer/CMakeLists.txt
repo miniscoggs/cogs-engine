@@ -18,8 +18,7 @@ cogs_link_debug(consumer perf)
 cogs_copy_runtime_dlls(consumer)
 
 enable_testing()
-cogs_add_scripted_app(consumer_game PROJECT tsconfig.json ASSETS "${COGS_ENGINE_DIR}/assets"
-    SOURCES game.cpp)
+cogs_add_scripted_app(consumer_game PROJECT tsconfig.json ASSETS "${COGS_ENGINE_DIR}/assets")
 cogs_add_script_tests(consumer_script_tests PROJECT tsconfig.json)
 set(software "")
 if(WIN32) # only D3D12 has a CPU adapter

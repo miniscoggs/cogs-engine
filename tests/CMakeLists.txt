@@ -34,19 +34,23 @@ if(COGS_DEBUG_HOST) # its commands need no window or GPU
     target_link_libraries(cogs_tests PRIVATE cogs_debug cogs_debug_script)
 endif()
 
-# files the tests read through the VFS, the fixtures and the project's generated assets: where
-# they are natively, preloaded on web
+# files the tests read through the VFS, the fixtures, the project's assets and the engine's own:
+# where they are natively, preloaded on web
+set(engine_assets_dir "${COGS_ENGINE_ROOT}/packages/engine/assets")
 if(EMSCRIPTEN)
     target_compile_definitions(cogs_tests PRIVATE COGS_TEST_FIXTURES_DIR="/fixtures"
-        COGS_PROJECT_ASSETS_DIR="/assets" COGS_TEST_STORAGE_DIR="/test_storage")
+        COGS_PROJECT_ASSETS_DIR="/assets" COGS_ENGINE_ASSETS_DIR="/engine_assets"
+        COGS_TEST_STORAGE_DIR="/test_storage")
 else()
     target_compile_definitions(cogs_tests PRIVATE
         COGS_TEST_FIXTURES_DIR="${CMAKE_CURRENT_SOURCE_DIR}/fixtures"
         COGS_PROJECT_ASSETS_DIR="${PROJECT_SOURCE_DIR}/assets"
+        COGS_ENGINE_ASSETS_DIR="${engine_assets_dir}"
         COGS_TEST_STORAGE_DIR="${CMAKE_BINARY_DIR}/test_storage")
 endif()
 cogs_preload_directory(cogs_tests "${CMAKE_CURRENT_SOURCE_DIR}/fixtures" /fixtures)
 cogs_preload_directory(cogs_tests "${PROJECT_SOURCE_DIR}/assets" /assets)
+cogs_preload_directory(cogs_tests "${engine_assets_dir}" /engine_assets)
 
 # the fixture script project, compiled at build time; its map's sources resolve against the
 # bundle's directory relative to the repository

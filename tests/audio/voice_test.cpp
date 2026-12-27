@@ -24,7 +24,7 @@ constexpr std::uint64_t voice_end_timeout_ms = 5000; // click.wav is 60 ms of au
 void use_dummy_driver() { REQUIRE(SDL_SetHint(SDL_HINT_AUDIO_DRIVER, "dummy")); }
 
 Sound load_click() {
-    const std::string path = std::string(COGS_PROJECT_ASSETS_DIR) + "/audio/click.wav";
+    const std::string path = std::string(COGS_ENGINE_ASSETS_DIR) + "/audio/click.wav";
     std::size_t size = 0;
     void *data = SDL_LoadFile(path.c_str(), &size);
     REQUIRE(data != nullptr);

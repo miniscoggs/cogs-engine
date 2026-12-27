@@ -44,7 +44,7 @@ struct TextScene {
         REQUIRE(sprites.create(renderer));
         camera.position = {target_width / 2.0f, target_height / 2.0f};
         camera.viewport = {static_cast<float>(target_width), static_cast<float>(target_height)};
-        REQUIRE(vfs.mount(COGS_PROJECT_ASSETS_DIR));
+        REQUIRE(vfs.mount(COGS_ENGINE_ASSETS_DIR));
         font =
             assets.load<cogs::assets::Font>("fonts/inter"_asset, cogs::assets::AssetScope::Global);
         const std::uint64_t deadline = SDL_GetTicks() + pump_timeout_ms;

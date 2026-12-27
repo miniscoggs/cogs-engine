@@ -13,6 +13,7 @@ if(WIN32)
         COGS_TEST_UI_LAYOUT_DIR="${CMAKE_BINARY_DIR}/scripts/ui_layout")
     target_compile_definitions(cogs_gpu_tests PRIVATE
         COGS_PROJECT_ASSETS_DIR="${PROJECT_SOURCE_DIR}/assets"
+        COGS_ENGINE_ASSETS_DIR="${COGS_ENGINE_ROOT}/packages/engine/assets"
         COGS_TEST_FIXTURES_DIR="${CMAKE_CURRENT_SOURCE_DIR}/../fixtures")
     if(TARGET playground_scenes) # the playground's own scene, drawn as its smoke run does
         target_sources(cogs_gpu_tests PRIVATE smoke_scene_test.cpp)

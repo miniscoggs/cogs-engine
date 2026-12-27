@@ -10,13 +10,18 @@ target_link_libraries(playground PRIVATE playground_scenes cogs_debug)
 cogs_link_debug(playground perf)
 cogs_target_warnings(playground)
 cogs_copy_runtime_dlls(playground)
+set(engine_assets_dir "${COGS_ENGINE_ROOT}/packages/engine/assets")
 cogs_preload_directory(playground "${PROJECT_SOURCE_DIR}/assets" /assets)
-# where the playground mounts assets/: the source tree natively, the preloaded copy on web
+cogs_preload_directory(playground "${engine_assets_dir}" /engine_assets)
+# where the playground mounts assets/ and the engine's: the source tree natively, the preloaded
+# copies on web
 if(EMSCRIPTEN)
-    target_compile_definitions(playground PRIVATE COGS_PLAYGROUND_ASSETS_DIR="/assets")
+    target_compile_definitions(playground PRIVATE COGS_PLAYGROUND_ASSETS_DIR="/assets"
+        COGS_PLAYGROUND_ENGINE_ASSETS_DIR="/engine_assets")
 else()
     target_compile_definitions(playground PRIVATE
-        COGS_PLAYGROUND_ASSETS_DIR="${PROJECT_SOURCE_DIR}/assets")
+        COGS_PLAYGROUND_ASSETS_DIR="${PROJECT_SOURCE_DIR}/assets"
+        COGS_PLAYGROUND_ENGINE_ASSETS_DIR="${engine_assets_dir}")
 endif()
 
 if(EMSCRIPTEN)

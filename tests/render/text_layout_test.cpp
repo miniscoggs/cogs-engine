@@ -19,7 +19,7 @@ namespace {
 
 // natively the source tree; on web the preloaded copies (tests/CMakeLists.txt)
 const std::string tiny_font_path = std::string(COGS_TEST_FIXTURES_DIR) + "/fonts/tiny.json";
-const std::string inter_font_path = std::string(COGS_PROJECT_ASSETS_DIR) + "/fonts/inter.json";
+const std::string inter_font_path = std::string(COGS_ENGINE_ASSETS_DIR) + "/fonts/inter.json";
 
 std::vector<std::uint8_t> read_file(const std::string &path) {
     std::ifstream file(path, std::ios::binary);

@@ -94,7 +94,8 @@ class PlaygroundApp : public cogs::App {
         cogs::render::RenderOptions options;
         options.software = command_line.software;
         options.capture = !command_line.capture_path.empty();
-        if (!renderer_.init(window(), options) || !vfs_.mount(COGS_PLAYGROUND_ASSETS_DIR)) {
+        if (!renderer_.init(window(), options) || !vfs_.mount(COGS_PLAYGROUND_ENGINE_ASSETS_DIR) ||
+            !vfs_.mount(COGS_PLAYGROUND_ASSETS_DIR)) {
             return cogs::AppResult::Failure;
         }
         audio_.init(); // a machine with no playback device runs silent

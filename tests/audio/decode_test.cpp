@@ -18,6 +18,7 @@ namespace {
 
 // natively the source tree; on web the preloaded copies (tests/CMakeLists.txt)
 const std::string project_audio = std::string(COGS_PROJECT_ASSETS_DIR) + "/audio";
+const std::string engine_audio = std::string(COGS_ENGINE_ASSETS_DIR) + "/audio";
 const std::string fixtures = std::string(COGS_TEST_FIXTURES_DIR) + "/audio";
 
 std::vector<std::uint8_t> read_file(const std::string &path) {
@@ -57,7 +58,7 @@ std::uint64_t audio_bytes() {
 
 TEST_CASE("a WAV decodes to its sample count, rate and channels") {
     // tools/assets/gen_test_assets.py: 60 ms of 48 kHz mono 16-bit
-    Sound click = decode(read_file(project_audio + "/click.wav"));
+    Sound click = decode(read_file(engine_audio + "/click.wav"));
     CHECK(click.format == SampleFormat::S16);
     CHECK(click.channels == 1);
     CHECK(click.sample_rate == 48000);
@@ -97,7 +98,7 @@ TEST_CASE("a corrupt or unknown file fails to decode without crashing") {
     std::vector<std::uint8_t> half_ogg = read_file(project_audio + "/confirmation_001.ogg");
     half_ogg.resize(half_ogg.size() / 2);
     check_fails("half an ogg", half_ogg);
-    std::vector<std::uint8_t> wav_header_only = read_file(project_audio + "/click.wav");
+    std::vector<std::uint8_t> wav_header_only = read_file(engine_audio + "/click.wav");
     wav_header_only.resize(44);
     check_fails("wav header only", wav_header_only);
 }
@@ -105,7 +106,7 @@ TEST_CASE("a corrupt or unknown file fails to decode without crashing") {
 TEST_CASE("decoded samples count as audio memory and are shared by copies") {
     const std::uint64_t baseline = audio_bytes();
     {
-        Sound click = decode(read_file(project_audio + "/click.wav"));
+        Sound click = decode(read_file(engine_audio + "/click.wav"));
         CHECK(audio_bytes() >= baseline + click.samples->size());
         Sound copy = click;
         CHECK(copy.samples.get() == click.samples.get());
