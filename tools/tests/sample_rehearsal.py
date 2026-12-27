@@ -10,7 +10,9 @@ apps/demo. The sample fetches the engine from `engine`, then builds and runs its
 preset, by default the host's native debug one and web-debug. Afterwards every file of the sample
 must be the template's or the demo's, .cogs/engine must lead to the fetched engine, the bundles must
 name no folder of this machine, and configuring again with COGS_ENGINE_DIR must lead .cogs/engine to
-this repository. It builds a whole second engine for each preset, which takes minutes.
+this repository. With an optimised preset the sample's staged folder must name no folder
+of this machine either and, natively, a copy of it must run from elsewhere. It builds a whole second
+engine for each preset, which takes minutes.
 """
 
 import argparse
@@ -27,8 +29,8 @@ from build_paths import REPO_ROOT, cache_dir, empty_rehearsal_dir, remove_tree  
 from game_checks import check_bundles, check_tests, run  # noqa: E402
 from make_game_repo import game_files, make_game_repo  # noqa: E402
 from toolchain_env import ToolError  # noqa: E402
-from verify import (NATIVE_PRESET_PREFIXES, engine_version, is_web,  # noqa: E402
-                    preset_environment)
+from verify import (NATIVE_PRESET_PREFIXES, check_staged_game, engine_version,  # noqa: E402
+                    is_web, preset_environment)
 
 GAME_SOURCE = REPO_ROOT / "apps" / "demo"
 FETCHED_ENGINES = cache_dir() / "cpm" / "cogs-engine"  # CPM keeps each fetched version here
@@ -121,6 +123,9 @@ def rehearse(presets):
         build_dir = sample / "build" / preset
         check_tests(build_dir, environments[preset], {f"{game}_{check}" for check in checks})
         check_bundles(sample, build_dir, game, [sample.parent, cache_dir()])
+        if not preset.endswith("-debug"):
+            check_staged_game(preset, environments[preset], game, build_dir,
+                              [sample.parent, REPO_ROOT, cache_dir()])
     check_files(sample)
 
     configure(sample, presets[0], environments[presets[0]],

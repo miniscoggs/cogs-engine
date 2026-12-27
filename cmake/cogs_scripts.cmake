@@ -470,16 +470,51 @@ function(_cogs_generate_shell out_var target title)
     set(${out_var} "${shell_file}" PARENT_SCOPE)
 endfunction()
 
+# Builds a scripted app into stage_dir with all it needs to run there: its runtime libraries, assets/,
+# engine_assets/ and scripts/. On web Emscripten has packed those into the files it writes.
+function(_cogs_stage_app target stage_dir assets_dir engine_assets_dir bundle)
+    set_target_properties(${target} PROPERTIES RUNTIME_OUTPUT_DIRECTORY "${stage_dir}")
+    if(EMSCRIPTEN)
+        return()
+    endif()
+    set(stage_script "${COGS_ENGINE_ROOT}/cmake/cogs_stage.cmake")
+    # has no output, so that every build picks up a changed, new or deleted asset
+    add_custom_target(${target}_stage
+        COMMAND "${CMAKE_COMMAND}" "-DFROM=${assets_dir}" "-DTO=${stage_dir}/assets"
+            -P "${stage_script}"
+        COMMAND "${CMAKE_COMMAND}" "-DFROM=${engine_assets_dir}" "-DTO=${stage_dir}/engine_assets"
+            -P "${stage_script}"
+        COMMAND "${CMAKE_COMMAND}" -E make_directory "${stage_dir}/scripts"
+        COMMAND "${CMAKE_COMMAND}" -E copy_if_different "${bundle}" "${bundle}.map"
+            "${stage_dir}/scripts"
+        COMMENT "Staging ${target} in ${stage_dir}"
+        VERBATIM)
+    add_dependencies(${target}_stage ${target}_scripts_${target})
+    add_dependencies(${target} ${target}_stage)
+    if(MSVC)
+        # a build with debug information names its .pdb without the folder
+        target_link_options(${target} PRIVATE "/PDBALTPATH:%_PDB%")
+    elseif(APPLE)
+        set_target_properties(${target} PROPERTIES BUILD_WITH_INSTALL_RPATH ON
+            INSTALL_RPATH "@executable_path")
+        add_custom_command(TARGET ${target} POST_BUILD
+            COMMAND "${CMAKE_COMMAND}" -E copy_if_different $<TARGET_FILE:cogs::webgpu>
+                $<TARGET_FILE_DIR:${target}>)
+    endif()
+endfunction()
+
 # cogs_add_scripted_app(<target> PROJECT <tsconfig> ASSETS <dir> [SOURCES <main.cpp>...]
 # [TITLE <title>] [SHELL <shell.html>] [MODULES <module>...] [DEBUG <library>...|none]
-# [DEBUG_FLAG] [DEBUG_ENTRY <file>] [DISPLAY_ENTRY <file>]) adds a game executable: the sources (one file with
+# [DEBUG_FLAG] [STAGED] [DEBUG_ENTRY <file>] [DISPLAY_ENTRY <file>]) adds a game executable: the sources (one file with
 # COGS_SCRIPTED_APP_MAIN, generated when none are given), linked with ScriptedApp, and the project's
 # bundle as
 # ${CMAKE_BINARY_DIR}/scripts/<target>/<target>.lua. It defines COGS_APP_BUNDLE, COGS_APP_ASSETS_DIR
 # and COGS_APP_ENGINE_ASSETS_DIR (packages/engine/assets, searched after the game's) for the sources:
 # the build and source trees natively, the preloaded /scripts/<target>, /assets and /engine_assets on
 # web, where the executable is an .html, from SHELL when given and otherwise from the engine's shell
-# with TITLE, by default the target's name.
+# with TITLE, by default the target's name. With STAGED the executable, or the page's files, are built
+# into ${CMAKE_BINARY_DIR}/dist/<target>/, which natively also gets the runtime libraries, assets/,
+# engine_assets/ and scripts/: the three defines are then relative and the folder runs from anywhere.
 # Natively it also writes ${CMAKE_BINARY_DIR}/dev/<target>.json, which tools/dev.py reads to find
 # the project, the bundle and the executable. MODULES names the optional engine parts to link, of
 # which there is one: ui, the layout of nodes with a layout style. DEBUG names the debug libraries
@@ -491,7 +526,7 @@ endfunction()
 # bridge is built, DISPLAY_ENTRY, which imports only what may be in an optimised build, is loaded
 # before the project's entry.
 function(cogs_add_scripted_app target)
-    cmake_parse_arguments(PARSE_ARGV 1 arg "DEBUG_FLAG" "PROJECT;ASSETS;TITLE;SHELL;DEBUG_ENTRY;DISPLAY_ENTRY"
+    cmake_parse_arguments(PARSE_ARGV 1 arg "DEBUG_FLAG;STAGED" "PROJECT;ASSETS;TITLE;SHELL;DEBUG_ENTRY;DISPLAY_ENTRY"
         "SOURCES;MODULES;DEBUG")
     if(NOT arg_PROJECT OR NOT arg_ASSETS)
         message(FATAL_ERROR "cogs_add_scripted_app(${target}) needs PROJECT and ASSETS")
@@ -524,6 +559,8 @@ function(cogs_add_scripted_app target)
     cmake_path(IS_PREFIX COGS_ENGINE_ROOT "${CMAKE_CURRENT_SOURCE_DIR}" is_engine_app)
     if(is_engine_app) # a game elsewhere picks its own warnings
         cogs_target_warnings(${target})
+    else()
+        cogs_hide_private_paths(${target}) # the engine's folders have the options already
     endif()
     cogs_copy_runtime_dlls(${target})
     set(bundle_entry "")
@@ -534,6 +571,11 @@ function(cogs_add_scripted_app target)
         set(bundle_entry ENTRY "${display_entry}")
     endif()
     cogs_add_scripts(${target} PROJECT "${arg_PROJECT}" OUTPUT_NAME ${target} ${bundle_entry})
+    set(bundle "${CMAKE_BINARY_DIR}/scripts/${target}/${target}.lua")
+    if(arg_STAGED)
+        _cogs_stage_app(${target} "${CMAKE_BINARY_DIR}/dist/${target}" "${assets_dir}"
+            "${engine_assets_dir}" "${bundle}")
+    endif()
     if(EMSCRIPTEN)
         cogs_preload_directory(${target} "${assets_dir}" /assets)
         cogs_preload_directory(${target} "${engine_assets_dir}" /engine_assets)
@@ -562,10 +604,15 @@ function(cogs_add_scripted_app target)
         target_link_options(${target} PRIVATE "--shell-file=${shell_file}")
         set_property(TARGET ${target} APPEND PROPERTY LINK_DEPENDS "${shell_file}")
     else()
-        set(bundle "${CMAKE_BINARY_DIR}/scripts/${target}/${target}.lua")
-        target_compile_definitions(${target} PRIVATE
-            COGS_APP_BUNDLE="${bundle}" COGS_APP_ASSETS_DIR="${assets_dir}"
-            COGS_APP_ENGINE_ASSETS_DIR="${engine_assets_dir}")
+        if(arg_STAGED)
+            target_compile_definitions(${target} PRIVATE
+                COGS_APP_BUNDLE="scripts/${target}.lua" COGS_APP_ASSETS_DIR="assets"
+                COGS_APP_ENGINE_ASSETS_DIR="engine_assets")
+        else()
+            target_compile_definitions(${target} PRIVATE
+                COGS_APP_BUNDLE="${bundle}" COGS_APP_ASSETS_DIR="${assets_dir}"
+                COGS_APP_ENGINE_ASSETS_DIR="${engine_assets_dir}")
+        endif()
         _cogs_bundle_project(bundle_project ${target})
         file(GENERATE OUTPUT "${CMAKE_BINARY_DIR}/dev/${target}.json" CONTENT
 "{\"project\": \"${bundle_project}\", \"bundle\": \"${bundle}\", \"executable\": \"$<TARGET_FILE:${target}>\"}

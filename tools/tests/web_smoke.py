@@ -36,12 +36,12 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 from toolchain_env import ToolError  # noqa: E402
 from verify import (  # noqa: E402
-    APP_DIRS,
     DEBUG_FLAG_APP,
     DEBUG_FLAG_FRAMES,
     DEBUG_FLAG_SCRIPT,
     DEMO_APP,
     REPO_ROOT,
+    app_dir,
 )
 
 FRAMES = 3000  # long enough for about ten games, so that one of them scores
@@ -235,7 +235,7 @@ def smoke(preset):
     if edge is None:
         print("web smoke: skipped, Microsoft Edge not found")
         return SKIPPED
-    pages = [REPO_ROOT / "build" / preset / APP_DIRS[app] / f"{app}.html"
+    pages = [app_dir(preset, app) / f"{app}.html"
              for app in (DEMO_APP, DEBUG_FLAG_APP)]
     for page in pages:
         if not page.is_file():

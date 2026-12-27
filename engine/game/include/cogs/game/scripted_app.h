@@ -22,6 +22,7 @@
 
 namespace cogs::game {
 
+// A relative path is looked up from the executable's folder.
 struct ScriptedAppConfig {
     std::string bundle_path; // the game's Lua bundle; its .map beside it names TypeScript lines
     // where assets are looked up, in this order: the game's own folder, then the engine's

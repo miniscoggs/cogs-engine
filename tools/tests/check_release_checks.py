@@ -6,7 +6,7 @@
 Plants each marker in a scratch file, in more than one case, and asserts the check rejects it;
 then takes each marker out of the control file and asserts the check rejects that too. Does the
 same with the modules a script bundle may not hold, and takes away in turn each marker and module a
-diagnostic build must have.
+diagnostic build must have. Last it plants a folder's path in a staged game, in each form it may take.
 """
 
 import sys
@@ -17,7 +17,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 from toolchain_env import ToolError  # noqa: E402
 from verify import (BUNDLE_DEBUG_MARKERS, DEBUG_MARKERS, DISPLAY_MARKERS,  # noqa: E402
                     PAGE_HOOK_MARKERS, TOOL_MARKERS, check_markers_absent, check_markers_present,
-                    check_module_present, check_modules_absent, dev_commands, is_debug_entry,
+                    check_module_present, check_modules_absent, check_no_private_paths, dev_commands, is_debug_entry,
                     is_debug_tool, is_display_entry, is_in_debug, is_in_testing, is_test_file)
 
 PADDING = b"\x00\xff" * 64  # a marker is found among bytes that are not text
@@ -124,6 +124,25 @@ def check_diagnostic(folder):
         raise ToolError(f"found the dev commands {dev_commands(LISTED)}, not goto")
 
 
+def check_private_paths(folder):
+    staged = folder / "staged"
+    staged.mkdir()
+    private = Path("C:/Users/Someone/game")
+    (staged / "clean").write_bytes(PADDING + b"C:/Users/Someone/other")
+    (staged / "library.dll").write_bytes(str(private).encode())
+    check_no_private_paths("clean", staged, [private])
+    planted = staged / "planted"
+    for text in ("C:/Users/Someone/game/a.cpp", "c:\\users\\someone\\GAME\\a.cpp",
+                 "C:\\\\Users\\\\Someone\\\\game\\\\a.cpp"):
+        for encoding in ("utf-8", "utf-16-le"):
+            planted.write_bytes(PADDING + text.encode(encoding) + PADDING)
+            try:
+                check_no_private_paths("planted", staged, [private])
+            except ToolError:
+                continue
+            raise ToolError(f"the check passed a file holding {text} as {encoding}")
+
+
 def main():
     try:
         for markers in (DEBUG_MARKERS, PAGE_HOOK_MARKERS, BUNDLE_DEBUG_MARKERS, TOOL_MARKERS):
@@ -134,6 +153,8 @@ def main():
                 check_modules(Path(folder), is_unwanted, modules)
         with tempfile.TemporaryDirectory() as folder:
             check_diagnostic(Path(folder))
+        with tempfile.TemporaryDirectory() as folder:
+            check_private_paths(Path(folder))
     except ToolError as error:
         print(f"\ncheck_release_checks: FAILED: {error}", file=sys.stderr)
         return 1

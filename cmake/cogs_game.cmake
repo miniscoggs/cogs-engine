@@ -10,6 +10,7 @@
 # The target is the game's name, added with cogs_add_scripted_app, with DEBUG_FLAG in a release build
 # whose debug is "flag". It registers the CTest tests <name>_typecheck, <name>_lint, <name>_rules when
 # there are script tests and, natively, <name>_smoke; the project must call enable_testing() first.
+# An optimised build is staged in dist/<name>/ of the build tree, which runs wherever it is copied.
 
 # Registers a CTest test that runs a tool of the engine's node_modules in the game's folder.
 function(_cogs_add_game_script_check name tool)
@@ -59,6 +60,9 @@ function(cogs_add_game)
     get_property(profile GLOBAL PROPERTY COGS_PROFILE)
     if(profile STREQUAL "release" AND debug STREQUAL "flag")
         list(APPEND optional_arguments DEBUG_FLAG)
+    endif()
+    if(NOT profile STREQUAL "development") # whose hot reload needs the source folders
+        list(APPEND optional_arguments STAGED)
     endif()
     if(shell)
         list(APPEND optional_arguments SHELL "${shell}")

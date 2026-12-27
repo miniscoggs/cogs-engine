@@ -23,7 +23,7 @@ from typing import NamedTuple
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 from smoke import run_app, run_summary  # noqa: E402
 from toolchain_env import IS_WINDOWS, ToolError  # noqa: E402
-from verify import NATIVE_PRESET_PREFIXES, REPO_ROOT, check_png  # noqa: E402
+from verify import NATIVE_PRESET_PREFIXES, REPO_ROOT, app_dir, check_png  # noqa: E402
 
 SHOTS_DIR = REPO_ROOT / "build" / "shots"
 FRAMES = 70  # most scripts act by frame 40, which leaves tweens time to finish
@@ -52,8 +52,6 @@ SIZES = {
     "phone": Size(390, 844, 3, (0, 47, 0, 34)),  # a notch above, a home bar below
     "desktop": Size(1600, 900, 1, (0, 0, 0, 0)),
 }
-APP_DIRS = {"ui_gallery": "tests/ui_gallery", "demo": "apps/demo",
-            "debug_tools_app": "tests/debug_tools"}
 # what the scripts point at, in dp, by app and size
 POINTS = {
     "demo": {"phone": {}, "desktop": {}},  # driven by keys, which need no positions
@@ -154,7 +152,7 @@ def take(preset, shot, size_name):
     script = SHOTS_DIR / f"{label}.sim"
     script.write_text(shot.script.format(**points) + "\n", encoding="utf-8")
     capture = SHOTS_DIR / f"{label}.png"
-    executable = REPO_ROOT / "build" / preset / APP_DIRS[shot.app] / shot.app
+    executable = app_dir(preset, shot.app) / shot.app
     command = [f"{executable}.exe" if IS_WINDOWS else str(executable), "--frames", str(shot.frames),
                "--exit", "--software", "--size", in_pixels((size.width, size.height), size, "x"),
                "--display-scale", str(size.display_scale), "--safe-area",

@@ -16,12 +16,13 @@
 
 Every mode first checks that the stated engine versions agree and runs `npm ci` when node_modules does not match package-lock.json, then the
 script checks: typecheck, ESLint and the lint rules' own tests, then the release checks' own
-test and the engine.toml reader's. Every preset checks that no app's script bundle holds a test or the testing library. A
-release preset ends with the release checks: no debug code in any app's binary or script bundle, no
-test hooks in the web demo's page and no Clay in an app without the ui module. They build the debug
-twin's control app and the demo's bundle, which must hold what they search for. A diagnostic preset
-ends with its own: the debug host and every display in, and nothing of the debug tools. Exits non-zero
-on the first failure.
+test and the engine.toml reader's. Every preset checks that no app's script bundle holds a test or
+the testing library. A diagnostic or release preset searches the demo's staged folder for this
+machine's folders and, natively, runs a copy of it from elsewhere. A release preset ends with the
+release checks: no debug code in any app's binary or script bundle, no test hooks in the web demo's
+page and no Clay in an app without the ui module. They build the debug twin's control app and the
+demo's bundle, which must hold what they search for. A diagnostic preset ends with its own: the debug
+host and every display in, and nothing of the debug tools. Exits non-zero on the first failure.
 Works from a plain shell: the MSVC and Emscripten environments are found and imported by
 toolchain_env.py.
 """
@@ -39,6 +40,7 @@ import time
 import tomllib
 from pathlib import Path
 
+from build_paths import cache_dir
 from toolchain_env import IS_WINDOWS, ToolError, emscripten_environment, msvc_environment
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
@@ -150,7 +152,7 @@ ERRORS_HOLD_RUNS = {
     "hold": ("handler", 40, 0, []),
     "resume": ("resume", 80, 0, [1]),
 }
-# every app a preset builds and its folder (see built_apps)
+# every app a preset builds and its folder (see built_apps and app_dir)
 APP_DIRS = {
     "playground": "apps/playground",
     DEMO_APP: "apps/demo",
@@ -161,6 +163,12 @@ APP_DIRS = {
     GALLERY_APP: "tests/ui_gallery",
     ERRORS_APP: "tests/errors",
 }
+# those of APP_DIRS added with cogs_add_game, which an optimised preset builds in dist/<app>
+GAMES = (DEMO_APP,)
+# what a native staged folder holds beside the executable and its libraries
+STAGED_FOLDERS = ("assets", "engine_assets", "scripts")
+STAGED_FRAMES = 120
+RUNTIME_LIBRARY_SUFFIXES = (".dll", ".dylib")  # built elsewhere, so they name other machines' folders
 # those of APP_DIRS with scripts
 BUNDLED_APPS = (SCRIPTED_APP, DEBUG_TOOLS_APP, DEBUG_FLAG_APP, DEMO_APP, GALLERY_APP, ERRORS_APP)
 TESTS_BUNDLE = "demo_rules"  # holds the demo's tests and the testing library
@@ -199,6 +207,13 @@ def has_debug_tools(preset):
     return preset.endswith("-debug")
 
 
+def app_dir(preset, app):
+    """The folder a preset builds an app in."""
+    build_dir = REPO_ROOT / "build" / preset
+    is_staged = app in GAMES and not preset.endswith("-debug")
+    return build_dir / "dist" / app if is_staged else build_dir / APP_DIRS[app]
+
+
 def preset_environment(preset):
     if is_web(preset):
         return emscripten_environment()
@@ -216,7 +231,8 @@ def echo(captured):
     return captured.decode("utf-8", errors="replace")
 
 
-def run(label, command, environment, timeout_seconds=None, capture_output=False, exit_code=0):
+def run(label, command, environment, timeout_seconds=None, capture_output=False, exit_code=0,
+        directory=REPO_ROOT):
     """Runs command, which must exit with exit_code in time; returns its output when that is
     captured."""
     print(f"\n== {label}: {' '.join(str(part) for part in command)}", flush=True)
@@ -228,7 +244,7 @@ def run(label, command, environment, timeout_seconds=None, capture_output=False,
     try:
         completed = subprocess.run(
             command,
-            cwd=REPO_ROOT,
+            cwd=directory,
             env=environment,
             shell=use_shell,
             timeout=timeout_seconds,
@@ -331,7 +347,8 @@ def json_summary(label, output):
 
 
 def run_scripted_app_smoke(preset, environment, app, app_dir, label, flags=(), frames=20,
-                           log_prefix=None, expected_log=(), storage=None, script_errors=0):
+                           log_prefix=None, expected_log=(), storage=None, script_errors=0,
+                           directory=REPO_ROOT):
     """Runs a scripted app, a game built from a bundle, which must draw, quit cleanly and end its
     report with a JSON summary showing script_errors and no WebGPU errors. The lines it logs that start
     with log_prefix, or any of several, must be expected_log. Returns the summary, or None on web, where the app is
@@ -350,7 +367,8 @@ def run_scripted_app_smoke(preset, environment, app, app_dir, label, flags=(), f
     storage = storage or REPO_ROOT / "build" / preset / "smoke" / "storage" / app
     command = [str(executable), "--frames", str(frames), "--exit", *SOFTWARE_FLAGS, "--storage",
                str(storage), *flags]
-    output = run(label, command, environment, SMOKE_TIMEOUT_SECONDS, capture_output=True)
+    output = run(label, command, environment, SMOKE_TIMEOUT_SECONDS, capture_output=True,
+                 directory=directory)
     if DEVICE_ERRORS_TEXT in output:
         raise VerifyError(f"{label}: the app reported WebGPU errors")
     lines = output.strip().splitlines()
@@ -461,7 +479,7 @@ def run_command_tiers_smoke(preset, environment, build_dir):
     changes the game: only a build with the debug tools may have any of those."""
     for app in (DEMO_APP, DEBUG_TOOLS_APP):
         label = f"{preset} {app} command tiers smoke"
-        executable = build_dir / APP_DIRS[app] / (f"{app}.exe" if IS_WINDOWS else app)
+        executable = app_dir(preset, app) / (f"{app}.exe" if IS_WINDOWS else app)
         storage = REPO_ROOT / "build" / preset / "smoke" / "storage" / f"{app}_tiers"
         command = [str(executable), "--frames", "20", "--exit", *SOFTWARE_FLAGS, "--storage",
                    str(storage), "+list"]
@@ -641,7 +659,7 @@ def run_set_smoke(preset, environment, build_dir):
     label = f"{preset} demo set smoke"
     storage = REPO_ROOT / "build" / preset / "smoke" / "storage" / "demo_set"
     shutil.rmtree(storage, ignore_errors=True)
-    run_scripted_app_smoke(preset, environment, DEMO_APP, build_dir / "apps" / "demo",
+    run_scripted_app_smoke(preset, environment, DEMO_APP, app_dir(preset, DEMO_APP),
                            "demo set smoke", ["--simulate", str(DEMO_SET_SCRIPT)], DEMO_SET_FRAMES,
                            "cogs-debug: > score", ["cogs-debug: > score is now 40"], storage)
     paths = list((storage / "reports").glob("*.json"))
@@ -666,7 +684,7 @@ def run_demo_commands_smoke(preset, environment, build_dir):
     expected = ["paused", "spawned a cog in lane 1, 1 in play", "score is now 12", "resumed",
                 "on menu"]
     summary = run_scripted_app_smoke(
-        preset, environment, DEMO_APP, build_dir / "apps" / "demo", "demo commands smoke",
+        preset, environment, DEMO_APP, app_dir(preset, DEMO_APP), "demo commands smoke",
         ["--simulate", str(DEMO_COMMANDS_SCRIPT)], DEMO_COMMANDS_FRAMES,
         tuple(f"cogs-debug: > {line}" for line in expected),  # not the path the report prints
        
@@ -687,7 +705,7 @@ def run_rewind_smoke(preset, environment, build_dir):
     storage = REPO_ROOT / "build" / preset / "smoke" / "storage" / "demo_rewind"
     shutil.rmtree(storage, ignore_errors=True)
     summary = run_scripted_app_smoke(
-        preset, environment, DEMO_APP, build_dir / "apps" / "demo", "demo rewind smoke",
+        preset, environment, DEMO_APP, app_dir(preset, DEMO_APP), "demo rewind smoke",
         ["--simulate", str(DEMO_REWIND_SCRIPT)], DEMO_REWIND_FRAMES, storage=storage)
     paths = sorted((storage / "reports").glob("*.json"))
     if len(paths) != 2 or not summary.get("paused_frames"):
@@ -717,7 +735,7 @@ def run_resume_smoke(preset, environment, build_dir):
     ends = []
     known = set()
     for name, (flags, frames) in runs.items():
-        summary = run_scripted_app_smoke(preset, environment, DEMO_APP, build_dir / "apps" / "demo",
+        summary = run_scripted_app_smoke(preset, environment, DEMO_APP, app_dir(preset, DEMO_APP),
                                          name, flags, frames, storage=storage)
         saved = set((storage / "reports").glob("*.json")) - known
         if len(saved) != 1:
@@ -796,7 +814,7 @@ def run_smoke_checks(preset, environment):
                            "scripted app smoke")
     run_scripted_app_smoke(preset, environment, DEBUG_TOOLS_APP,
                            build_dir / "tests" / "debug_tools", "debug tools app smoke")
-    run_scripted_app_smoke(preset, environment, DEMO_APP, build_dir / "apps" / "demo",
+    run_scripted_app_smoke(preset, environment, DEMO_APP, app_dir(preset, DEMO_APP),
                            "demo smoke")
     run_scripted_app_smoke(preset, environment, GALLERY_APP, build_dir / "tests" / "ui_gallery",
                            "gallery smoke",
@@ -814,7 +832,7 @@ def run_smoke_checks(preset, environment):
         run_debug_libraries_smoke(preset, environment, build_dir / "tests" / "scripted_app")
         run_command_tiers_smoke(preset, environment, build_dir)
         run_debug_displays_smoke(preset, environment, build_dir / "tests" / "debug_tools")
-        run_debug_windows_smoke(preset, environment, build_dir / "apps" / "demo")
+        run_debug_windows_smoke(preset, environment, app_dir(preset, DEMO_APP))
         run_console_smoke(preset, environment, build_dir / "tests" / "scripted_app")
         run_report_smoke(preset, environment, build_dir)
         run_debug_flag_smoke(preset, environment, build_dir / "tests" / "debug_tools")
@@ -823,7 +841,7 @@ def run_smoke_checks(preset, environment):
     if has_debug_tools(preset):
         run_debug_tools_smoke(preset, environment, build_dir / "tests" / "debug_tools")
         run_debug_step_smoke(preset, environment, build_dir / "tests" / "debug_tools")
-        run_replay_smoke(preset, environment, build_dir / "apps" / "demo")
+        run_replay_smoke(preset, environment, app_dir(preset, DEMO_APP))
         run_set_smoke(preset, environment, build_dir)
         run_demo_commands_smoke(preset, environment, build_dir)
         run_rewind_smoke(preset, environment, build_dir)
@@ -835,6 +853,54 @@ def run_smoke_checks(preset, environment):
     run_capture_smoke(preset, executable, environment)
     if has_debug_host(preset):
         run_overlay_smoke(preset, executable, environment)
+
+
+def folders_named_in(path, folders):
+    """Those of folders whose path the file holds: in any case, with either slash, escaped or not, as
+    8-bit or 16-bit text."""
+    try:
+        content = path.read_bytes().lower()
+    except OSError as error:
+        raise VerifyError(f"private paths check: cannot read {path}: {error}")
+    named = []
+    for folder in folders:
+        posix = folder.as_posix().lower()
+        forms = (posix, posix.replace("/", "\\"), posix.replace("/", "\\\\"))
+        if any(form.encode(encoding) in content for form in forms
+               for encoding in ("utf-8", "utf-16-le")):
+            named.append(folder)
+    return named
+
+
+def check_no_private_paths(label, folder, private_dirs):
+    """No file of a staged game may name any of private_dirs, but for the libraries it came with."""
+    paths = [path for path in sorted(folder.rglob("*"))
+             if path.is_file() and path.suffix not in RUNTIME_LIBRARY_SUFFIXES]
+    if not paths:
+        raise VerifyError(f"{label}: {folder} is empty")
+    for path in paths:
+        for named in folders_named_in(path, private_dirs):
+            raise VerifyError(f"{label}: {path} contains {named}")
+    print(f"\n== {label}: none in {len(paths)} files", flush=True)
+
+
+def check_staged_game(preset, environment, game, build_dir, private_dirs):
+    """Searches a game's staged folder for private_dirs, copies it elsewhere under build_dir and,
+    natively, runs the copy from another folder."""
+    staged = build_dir / "dist" / game
+    check_no_private_paths(f"{preset} {game} private paths check", staged, private_dirs)
+    copies = build_dir / "moved"
+    shutil.rmtree(copies, ignore_errors=True)
+    copy = copies / f"{game} \u00e9"  # a player's folder may have a space and any letter
+    shutil.copytree(staged, copy)
+    if not is_web(preset):
+        missing = [name for name in STAGED_FOLDERS if not (copy / name).is_dir()]
+        if missing:
+            raise VerifyError(f"{preset} {game} moved copy: {staged} has no {', '.join(missing)}")
+    working_dir = copies / "elsewhere"
+    working_dir.mkdir()
+    run_scripted_app_smoke(preset, environment, game, copy, f"{game} moved copy smoke",
+                           frames=STAGED_FRAMES, storage=copies / "storage", directory=working_dir)
 
 
 def engine_version():
@@ -905,6 +971,10 @@ def verify_preset(preset):
     if has_debug_host(preset):
         check_demo_debug_entry(preset)
     run_smoke_checks(preset, environment)
+    if not preset.endswith("-debug"):
+        for game in GAMES:
+            check_staged_game(preset, environment, game, REPO_ROOT / "build" / preset,
+                              [REPO_ROOT, cache_dir()])
     if preset.endswith("-release"):
         run_release_checks(preset, environment)
     if preset.endswith("-diagnostic"):
@@ -913,7 +983,7 @@ def verify_preset(preset):
 
 def app_binary(preset, app):
     suffix = ".wasm" if is_web(preset) else ".exe" if IS_WINDOWS else ""
-    return REPO_ROOT / "build" / preset / APP_DIRS[app] / f"{app}{suffix}"
+    return app_dir(preset, app) / f"{app}{suffix}"
 
 
 def script_bundle(preset, name):

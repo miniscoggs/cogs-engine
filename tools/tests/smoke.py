@@ -56,6 +56,7 @@ from verify import (  # noqa: E402
     SMOKE_TIMEOUT_SECONDS,
     SOFTWARE_FLAGS,
     app_binary,
+    app_dir,
     check_png,
     logged_lines,
     run_debug_windows_smoke,
@@ -194,8 +195,7 @@ def smoke_f1(preset):
 
 
 def demo_binary(preset):
-    demo_dir = REPO_ROOT / "build" / preset / "apps" / "demo"
-    return demo_dir / ("demo.exe" if IS_WINDOWS else "demo")
+    return app_dir(preset, DEMO_APP) / ("demo.exe" if IS_WINDOWS else "demo")
 
 
 def check_demo_run(shot, output, summary, frames, scenes, earlier_output):

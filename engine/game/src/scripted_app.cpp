@@ -7,6 +7,7 @@
 #include "cogs/render/render.h"
 
 #include <SDL3/SDL_events.h>
+#include <SDL3/SDL_filesystem.h>
 #include <SDL3/SDL_log.h>
 #include <SDL3/SDL_mouse.h>
 #include <SDL3/SDL_rect.h>
@@ -38,6 +39,29 @@ std::string bundle_name(const std::string &bundle_path) {
     std::string name = slash == std::string::npos ? bundle_path : bundle_path.substr(slash + 1);
     std::size_t dot = name.rfind('.');
     return dot == std::string::npos || dot == 0 ? name : name.substr(0, dot);
+}
+
+bool is_absolute(const std::string &path) {
+    return path.starts_with('/') || path.starts_with('\\') || path.find(':') == 1; // eg C:/game
+}
+
+// The config with its relative paths, which a staged build has, made absolute: the player may start
+// it from any folder.
+ScriptedAppConfig located(ScriptedAppConfig config) {
+    const char *folder = SDL_GetBasePath(); // ends in a separator
+    if (folder == nullptr) {
+        return config;
+    }
+    const auto locate = [folder](std::string &path) {
+        if (!is_absolute(path)) {
+            path.insert(0, folder);
+        }
+    };
+    locate(config.bundle_path);
+    for (std::string &directory : config.asset_dirs) {
+        locate(directory);
+    }
+    return config;
 }
 
 AppConfig scripted_config(const std::string &name) {
@@ -73,7 +97,7 @@ constexpr bool supports_quit() {
 } // namespace
 
 ScriptedApp::ScriptedApp(ScriptedAppConfig config)
-    : App(scripted_config(bundle_name(config.bundle_path))), app_config_(std::move(config)),
+    : App(scripted_config(bundle_name(config.bundle_path))), app_config_(located(std::move(config))),
       name_(bundle_name(app_config_.bundle_path)) {
     input_source().set_pointer_claim([this](input::PointerPosition position) {
         return runtime_ != nullptr && runtime_->claims_pointer(position);

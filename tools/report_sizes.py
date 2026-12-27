@@ -5,14 +5,16 @@
 
 Native presets report the executable; web presets report the .js, .wasm and .data files and
 their total, which is what a browser downloads. A scripted app also gets its script bundle, which on
-web is already inside the .data file. CI appends the table to $GITHUB_STEP_SUMMARY.
+web is already inside the .data file. A game that a native diagnostic or release preset stages in a
+folder reports what is in that, each of its folders as one, and the total: the difference between the
+two presets is what the debug displays cost. CI appends the table to $GITHUB_STEP_SUMMARY.
 """
 
 import argparse
 import sys
 
 from toolchain_env import ToolError
-from verify import IS_WINDOWS, REPO_ROOT, is_web
+from verify import GAMES, IS_WINDOWS, app_dir, is_web, script_bundle
 
 WEB_EXTENSIONS = (".js", ".wasm", ".data")
 APPS = ("playground", "demo")  # each under apps/<name>/, its executable named after it
@@ -20,20 +22,32 @@ SCRIPTED_APPS = ("demo",)  # those with a script bundle, scripts/<name>/<name>.l
 
 
 def preset_files(preset, app):
-    app_dir = REPO_ROOT / "build" / preset / "apps" / app
+    folder = app_dir(preset, app)
     if is_web(preset):
-        return [app_dir / f"{app}{extension}" for extension in WEB_EXTENSIONS]
-    return [app_dir / (f"{app}.exe" if IS_WINDOWS else app)]
+        return [folder / f"{app}{extension}" for extension in WEB_EXTENSIONS]
+    return [folder / (f"{app}.exe" if IS_WINDOWS else app)]
 
 
-def bundle_file(preset, app):
-    return REPO_ROOT / "build" / preset / "scripts" / app / f"{app}.lua"
+def staged_rows(preset, app):
+    """Returns (name, bytes) rows for a game's staged folder: each file, each folder, the total."""
+    staged = app_dir(preset, app)
+    if not staged.is_dir():
+        raise ToolError(f"{preset} is not built: missing {staged}")
+    rows = []
+    for entry in sorted(staged.iterdir(), key=lambda entry: (entry.is_dir(), entry.name)):
+        files = [path for path in entry.rglob("*") if path.is_file()] if entry.is_dir() else [entry]
+        rows.append((f"{entry.name}/" if entry.is_dir() else entry.name,
+                     sum(path.stat().st_size for path in files)))
+    return rows + [(f"**{app} total**", sum(size for _, size in rows))]
 
 
 def size_rows(preset, app):
-    """Returns (file name, bytes) rows for an app in preset, with a total row for web."""
+    """Returns (file name, bytes) rows for an app in preset, with a total row for web and
+    for a staged game."""
+    if app in GAMES and not is_web(preset) and not preset.endswith("-debug"):
+        return staged_rows(preset, app)
     files = preset_files(preset, app)
-    bundles = [bundle_file(preset, app)] if app in SCRIPTED_APPS else []
+    bundles = [script_bundle(preset, app)] if app in SCRIPTED_APPS else []
     missing = [str(path) for path in files + bundles if not path.is_file()]
     if missing:
         raise ToolError(f"{preset} is not built: missing {', '.join(missing)}")
