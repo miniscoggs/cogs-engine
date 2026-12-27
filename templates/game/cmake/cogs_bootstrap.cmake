@@ -11,10 +11,14 @@ file(READ "${cogs_engine_toml}" cogs_engine_toml_text)
 # the [engine] header and the lines up to the next table; the engine checks the rest of the file
 string(REGEX MATCH "(^|\n)\\[engine\\][^\n]*(\n[^[\n][^\n]*|\n)*" cogs_engine_table
     "${cogs_engine_toml_text}")
-if(NOT cogs_engine_table MATCHES "\n[ \t]*version[ \t]*=[ \t]*\"([^\"\n]+)\"")
+if(NOT cogs_engine_table MATCHES "\n[ \t]*version[ \t]*=[ \t]*[\"']([^\"'\n]+)[\"']")
     message(FATAL_ERROR "${cogs_engine_toml}: [engine] has no version, eg version = \"0.0.1\"")
 endif()
 set(cogs_wanted_version "${CMAKE_MATCH_1}")
+if(NOT cogs_wanted_version MATCHES "^[0-9]+\\.[0-9]+\\.[0-9]+$") # it names the tag to fetch
+    message(FATAL_ERROR "${cogs_engine_toml}: [engine] version: '${cogs_wanted_version}' must be "
+        "one version, eg 0.0.1, not a range")
+endif()
 
 if(NOT COGS_ENGINE_DIR AND NOT "$ENV{COGS_ENGINE_DIR}" STREQUAL "")
     file(TO_CMAKE_PATH "$ENV{COGS_ENGINE_DIR}" cogs_engine_dir)

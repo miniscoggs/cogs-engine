@@ -37,20 +37,24 @@ endif()
 # files the tests read through the VFS, the fixtures, the project's assets and the engine's own:
 # where they are natively, preloaded on web
 set(engine_assets_dir "${COGS_ENGINE_ROOT}/packages/engine/assets")
+# as a game's assets folder with a placeholder alone: nothing in it is packed for web
+set(notes_only_dir "${CMAKE_CURRENT_SOURCE_DIR}/fixtures/vfs/notes_only")
 if(EMSCRIPTEN)
     target_compile_definitions(cogs_tests PRIVATE COGS_TEST_FIXTURES_DIR="/fixtures"
         COGS_PROJECT_ASSETS_DIR="/assets" COGS_ENGINE_ASSETS_DIR="/engine_assets"
-        COGS_TEST_STORAGE_DIR="/test_storage")
+        COGS_TEST_NOTES_ONLY_DIR="/notes_only" COGS_TEST_STORAGE_DIR="/test_storage")
 else()
     target_compile_definitions(cogs_tests PRIVATE
         COGS_TEST_FIXTURES_DIR="${CMAKE_CURRENT_SOURCE_DIR}/fixtures"
         COGS_PROJECT_ASSETS_DIR="${PROJECT_SOURCE_DIR}/assets"
         COGS_ENGINE_ASSETS_DIR="${engine_assets_dir}"
+        COGS_TEST_NOTES_ONLY_DIR="${notes_only_dir}"
         COGS_TEST_STORAGE_DIR="${CMAKE_BINARY_DIR}/test_storage")
 endif()
 cogs_preload_directory(cogs_tests "${CMAKE_CURRENT_SOURCE_DIR}/fixtures" /fixtures)
 cogs_preload_directory(cogs_tests "${PROJECT_SOURCE_DIR}/assets" /assets)
 cogs_preload_directory(cogs_tests "${engine_assets_dir}" /engine_assets)
+cogs_preload_directory(cogs_tests "${notes_only_dir}" /notes_only)
 
 # the fixture script project, compiled at build time; its map's sources resolve against the
 # bundle's directory relative to the repository

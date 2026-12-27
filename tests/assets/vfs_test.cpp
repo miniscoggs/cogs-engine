@@ -165,6 +165,11 @@ TEST_CASE("a directory that does not exist cannot be mounted") {
     CHECK_FALSE(vfs.mount(""));
 }
 
+TEST_CASE("a directory with nothing to preload can still be mounted") {
+    Vfs vfs;
+    CHECK(vfs.mount(COGS_TEST_NOTES_ONLY_DIR)); // on web the packer leaves it out
+}
+
 TEST_CASE("a later mount overrides an earlier one, and a higher priority beats both") {
     SUBCASE("later wins at equal priority") {
         Vfs vfs;
