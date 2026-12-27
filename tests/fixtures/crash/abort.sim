@@ -1,0 +1,4 @@
+# Plays a little, then has the game crash at its tick 75.
+5 add
+8 add
+10 abort

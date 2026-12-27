@@ -129,6 +129,11 @@ class AppGame<State, Action extends GameAction, Event, Observation, Player> {
     readonly host: GameHost<State, Action, Event, Observation, Player>;
     /** The scene director, when the config gave scenes and a controller. */
     readonly scenes: SceneDirector<State, Action, Event> | undefined;
+    /**
+     * The storage name of the report the engine made of the last run, when that crashed: a game may tell
+     * its player. Absent in every run after the one that follows the crash.
+     */
+    readonly crashReport: string | undefined = cogs_native.app_crash_report();
     private readonly config: AppConfig<State, Action, Event, Observation, Player>;
     private readonly gameStore: UiStore = { read: () => this.host.state };
     private readonly appStore: UiStore | undefined;

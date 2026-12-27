@@ -1066,6 +1066,7 @@ int app_configure(lua_State *state) {
         impl.clock = GameClock(static_cast<std::uint32_t>(tick_rate),
                                impl.options.max_ticks_per_frame);
     }
+    impl.watch_for_crashes();
     return 0;
 }
 
@@ -1154,6 +1155,18 @@ constexpr std::array<std::pair<const char *, bool GameRuntimeOptions::*>, 2> fea
 int app_supports(lua_State *state) {
     const auto feature = option_arg(state, 1, feature_names, "app_supports");
     lua_pushboolean(state, runtime(state).options.*feature ? 1 : 0);
+    return 1;
+}
+
+// app_crash_report(): the storage name of the report of the last run's crash, on the first call only;
+// nil when there is none
+int app_crash_report(lua_State *state) {
+    const auto name = std::exchange(runtime(state).crash_report, std::nullopt);
+    if (name) {
+        lua_pushlstring(state, name->data(), name->size());
+    } else {
+        lua_pushnil(state);
+    }
     return 1;
 }
 
@@ -1290,6 +1303,7 @@ constexpr luaL_Reg natives[] = {
     {"app_quit", app_quit},
     {"app_set_fullscreen", app_set_fullscreen},
     {"app_supports", app_supports},
+    {"app_crash_report", app_crash_report},
     {"app_engine_version", app_engine_version},
     {"app_build_info", app_build_info},
     {"app_wall_time", app_wall_time},

@@ -9,10 +9,18 @@
 #include <SDL3/SDL_time.h>
 #include <SDL3/SDL_timer.h>
 
+#include <algorithm>
 #include <cinttypes>
 #include <cstdio>
+#include <vector>
 
 namespace cogs::game {
+
+namespace {
+
+constexpr char ticks_key[] = ",\"ticks\":";
+
+} // namespace
 
 void BlackBox::begin(std::string_view seed, std::int64_t state_version, bool real_time) {
     snapshot_.clear(); // first, as it says whether the rest is whole
@@ -33,11 +41,10 @@ void BlackBox::add_action(std::string_view entry, bool dev_only) {
 }
 
 void BlackBox::set_ticks(std::int64_t ticks) {
-    tick_count_ = ticks;
     ticks_length_ = 0;
     if (real_time_) {
         ticks_length_ = static_cast<std::size_t>(
-            std::snprintf(ticks_.data(), ticks_.size(), ",\"ticks\":%" PRId64, ticks));
+            std::snprintf(ticks_.data(), ticks_.size(), "%s%" PRId64, ticks_key, ticks));
     }
 }
 
@@ -66,6 +73,12 @@ std::string_view BlackBox::snapshot_state() const {
     return std::string_view(snapshot_).substr(state_begin_, state_length_);
 }
 
+std::string_view BlackBox::ticks_text() const {
+    constexpr std::size_t key_length = sizeof(ticks_key) - 1;
+    return ticks_length_ == 0 ? std::string_view()
+                              : std::string_view(ticks_.data(), ticks_length_).substr(key_length);
+}
+
 std::array<std::pair<const char *, std::string>, 5> build_fields(const GameSetup &setup,
                                                                  std::string_view script_hash) {
     return {{
@@ -77,40 +90,66 @@ std::array<std::pair<const char *, std::string>, 5> build_fields(const GameSetup
     }};
 }
 
-// Everything is written as serialisePlain would, fields in byte order included: the checksum is of
-// that text, which a reader makes again from the data.
-std::string black_box_report(const BlackBox &box, const BlackBoxReport &about) {
-    std::string data = "{\"build\":";
+std::string build_text(const GameSetup &setup, std::string_view script_hash) {
+    std::string text;
     char separator = '{';
-    for (const auto &[name, value] : build_fields(about.setup, about.script_hash)) {
-        data += separator + json_string(name) + ":" + json_string(value);
+    for (const auto &[name, value] : build_fields(setup, script_hash)) {
+        text += separator + json_string(name) + ":" + json_string(value);
         separator = ',';
     }
-    data.append("},\"devOnly\":").append(box.dev_only() ? "true" : "false");
-    if (about.error != nullptr) {
-        data += ",\"error\":{\"message\":" + json_string(about.error->message) +
-                ",\"traceback\":" + json_string(about.error->traceback) +
-                ",\"what\":" + json_string(about.error->label) + "}";
+    return text + "}";
+}
+
+// Everything is written as serialisePlain would, fields in byte order included: the checksum is of
+// that text, which a reader makes again from the data.
+std::string report_text(const ReportText &report) {
+    std::string data = "{\"build\":";
+    data.append(report.build);
+    data.append(",\"devOnly\":").append(report.dev_only ? "true" : "false");
+    if (report.error != nullptr) {
+        data += ",\"error\":{\"message\":" + json_string(report.error->message) +
+                ",\"traceback\":" + json_string(report.error->traceback) +
+                ",\"what\":" + json_string(report.error->label) + "}";
     }
     data += ",\"log\":[";
-    for (std::size_t index = 0; index < about.log.size(); ++index) {
-        data += (index > 0 ? "," : "") + json_string(about.log[index]);
+    for (std::size_t index = 0; index < report.log.size(); ++index) {
+        data += (index > 0 ? "," : "") + json_string(report.log[index]);
     }
-    data += "],\"reason\":" + json_string(about.reason) + ",";
-    for (std::string_view piece : box.pieces()) {
-        data.append(piece);
-    }
-    data += ",\"stateHash\":" + json_string(storage::checksum(box.snapshot_state()));
-    if (box.real_time()) {
-        data += ",\"tick\":" + std::to_string(box.ticks());
+    data += "],\"reason\":" + json_string(report.reason) + ",";
+    data.append(report.game);
+    data += ",\"stateHash\":" + json_string(storage::checksum(report.state));
+    if (!report.ticks.empty()) {
+        data.append(",\"tick\":").append(report.ticks);
     }
     data += "}";
     return "{\"header\":{\"checksum\":" + json_string(storage::checksum(data)) +
-           ",\"engineVersion\":" + json_string(version()) +
-           ",\"gameId\":" + json_string(about.setup.id) +
-           ",\"gameVersion\":" + json_string(about.setup.version) +
-           ",\"kind\":\"report\",\"savedAt\":" + std::to_string(about.saved_at) +
+           ",\"engineVersion\":" + json_string(report.engine_version) +
+           ",\"gameId\":" + json_string(report.game_id) +
+           ",\"gameVersion\":" + json_string(report.game_version) +
+           ",\"kind\":\"report\",\"savedAt\":" + std::to_string(report.saved_at) +
            ",\"schema\":1},\"data\":" + data + "}";
+}
+
+std::string black_box_report(const BlackBox &box, const BlackBoxReport &about) {
+    const std::string build = build_text(about.setup, about.script_hash);
+    std::string game;
+    for (std::string_view piece : box.pieces()) {
+        game.append(piece);
+    }
+    ReportText report;
+    report.game_id = about.setup.id;
+    report.game_version = about.setup.version;
+    report.engine_version = version();
+    report.build = build;
+    report.reason = about.reason;
+    report.game = game;
+    report.state = box.snapshot_state();
+    report.ticks = box.ticks_text();
+    report.dev_only = box.dev_only();
+    report.error = about.error;
+    report.log = about.log;
+    report.saved_at = about.saved_at;
+    return report_text(report);
 }
 
 std::string report_name(std::int64_t seconds, int number) {
@@ -120,6 +159,15 @@ std::string report_name(std::int64_t seconds, int number) {
     std::snprintf(name.data(), name.size(), "reports/%04d-%02d-%02d-%02d%02d%02d-%d.json",
                   time.year, time.month, time.day, time.hour, time.minute, time.second, number);
     return name.data();
+}
+
+std::string fresh_report_name(const storage::Storage &files, std::int64_t seconds) {
+    const std::vector<std::string> taken = files.list("reports");
+    int number = 1;
+    while (std::find(taken.begin(), taken.end(), report_name(seconds, number)) != taken.end()) {
+        ++number;
+    }
+    return report_name(seconds, number);
 }
 
 } // namespace cogs::game

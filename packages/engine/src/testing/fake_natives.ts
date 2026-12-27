@@ -184,6 +184,8 @@ interface FakeNatives {
     blackBox: FakeBlackBox | undefined;
     /** What app_carried_state answers. */
     carried: string | undefined;
+    /** What app_crash_report answers next. */
+    crashReport: string | undefined;
     /** Whether the game asked to quit. */
     quit: boolean;
     /** Puts back what was in cogs_native before. */
@@ -631,6 +633,11 @@ function installFakeNatives(): FakeNatives {
             fake.fullscreen = fullscreen;
         },
         app_supports: (feature: cogs_native.PlatformFeature) => fake.supported.has(feature),
+        app_crash_report: () => {
+            const name = fake.crashReport;
+            fake.crashReport = undefined;
+            return name;
+        },
         app_engine_version: () => "0.0.0-fake",
         app_build_info: (): cogs_native.BuildInfo => ({
             engineVersion: "0.0.0-fake",
@@ -723,6 +730,7 @@ function installFakeNatives(): FakeNatives {
         report: (...args) => reportFunction?.(...args),
         blackBox: undefined,
         carried: undefined,
+        crashReport: undefined,
         quit: false,
         restore: () => {
             for (const [name, fn] of saved) {

@@ -20,7 +20,8 @@ test and the engine.toml reader's. Every preset checks that no app's script bund
 the testing library. A diagnostic or release preset searches the demo's staged folder for this
 machine's folders and, natively, runs a copy of it from elsewhere. A release preset ends with the
 release checks: no debug code in any app's binary or script bundle, no test hooks in the web demo's
-page and no Clay in an app without the ui module. They build the debug twin's control app and the
+page, no Clay in an app without the ui module and no native that crashes on purpose but in the app
+made for it. They build the debug twin's control app and the
 demo's bundle, which must hold what they search for. A diagnostic preset ends with its own: the debug
 host and every display in, and nothing of the debug tools. Exits non-zero on the first failure.
 Works from a plain shell: the MSVC and Emscripten environments are found and imported by
@@ -149,6 +150,22 @@ ERRORS_RUNS = {
     "writer": ("writer", 200, 1, [1, 2, 3, 4, 5]),
 }
 FINAL_REPORT_TEXT = "game: report saved "  # the engine's own, at the last rung
+CRASH_APP = "crash_app"  # tests/crash, a game that crashes on request
+CRASH_SCRIPTS = REPO_ROOT / "tests" / "fixtures" / "crash"
+CRASH_FRAMES = 2400  # far past the crash, at the game's tick 75
+# each way it crashes: how the process ends, by an NTSTATUS on Windows and elsewhere the signal, and
+# what the report calls it on each
+CRASH_RUNS = {
+    "memory": ((0xC0000005, "access violation"), (-11, "segmentation fault")),
+    "abort": ((0xC0000409, "abort"), (-6, "abort")),
+    "exception": ((0xE06D7363, "uncaught C++ exception"),
+                  (-6, "terminate, eg by an uncaught C++ exception")),
+}
+CRASH_FILE = "crash.pending"  # what a crash leaves for the next run
+CRASH_REPORT_TEXT = "game: crash report saved "
+CRASH_REPLAY = "crash_report"  # the CTest test whose bundle replays the crashing game's reports
+# the native it crashes by, which no other app may have
+CRASH_MARKERS = (b"crash_on_purpose",)
 ERRORS_REPLAY = "errors_report"  # the CTest test whose bundle replays the failing game's reports
 # debug builds without --no-error-pause: held at the error, then resumed from the panel
 ERRORS_HOLD_RUNS = {
@@ -165,6 +182,7 @@ APP_DIRS = {
     DEBUG_FLAG_APP: "tests/debug_tools",
     GALLERY_APP: "tests/ui_gallery",
     ERRORS_APP: "tests/errors",
+    CRASH_APP: "tests/crash",
 }
 # those of APP_DIRS added with cogs_add_game, which an optimised preset builds in dist/<app>
 GAMES = (DEMO_APP,)
@@ -173,7 +191,8 @@ STAGED_FOLDERS = ("assets", "engine_assets", "scripts")
 STAGED_FRAMES = 120
 RUNTIME_LIBRARY_SUFFIXES = (".dll", ".dylib")  # built elsewhere, so they name other machines' folders
 # those of APP_DIRS with scripts
-BUNDLED_APPS = (SCRIPTED_APP, DEBUG_TOOLS_APP, DEBUG_FLAG_APP, DEMO_APP, GALLERY_APP, ERRORS_APP)
+BUNDLED_APPS = (SCRIPTED_APP, DEBUG_TOOLS_APP, DEBUG_FLAG_APP, DEMO_APP, GALLERY_APP, ERRORS_APP,
+                CRASH_APP)
 TESTS_BUNDLE = "demo_rules"  # holds the demo's tests and the testing library
 DEBUG_ENTRY = "src.debug.main"  # after any prefix
 DISPLAY_ENTRY = "src.debug.displays"
@@ -840,6 +859,49 @@ def run_errors_smoke(preset, environment, app_dir):
             raise VerifyError(f"{label}: " + "; ".join(failures))
 
 
+def run_crash_smoke(preset, environment, app_dir):
+    """Crashes the game that does so on request in each of its ways: the process must end as it would
+    have by itself and leave a file, of which the next run makes one report, names it to the script
+    and starts as ever. The report must replay to the state at its snapshot."""
+    executable = app_dir / (f"{CRASH_APP}.exe" if IS_WINDOWS else CRASH_APP)
+    for kind, expected in CRASH_RUNS.items():
+        exit_code, what = expected[0 if IS_WINDOWS else 1]
+        label = f"{preset} crash {kind} smoke"
+        storage = REPO_ROOT / "build" / preset / "smoke" / "storage" / f"{CRASH_APP}_{kind}"
+        shutil.rmtree(storage, ignore_errors=True)
+        command = [str(executable), "--frames", str(CRASH_FRAMES), "--exit", *SOFTWARE_FLAGS,
+                   "--storage", str(storage), "--simulate", str(CRASH_SCRIPTS / f"{kind}.sim")]
+        run(label, command, environment, SMOKE_TIMEOUT_SECONDS, capture_output=True,
+            exit_code=exit_code)
+        left = [path.name for path in storage.rglob("*")]
+        if left != [CRASH_FILE]:
+            raise VerifyError(f"{label}: left {left}, expected {CRASH_FILE} alone")
+        relaunch = [str(executable), "--frames", "5", "--exit", *SOFTWARE_FLAGS, "--storage",
+                    str(storage)]
+        output = run(f"{label} relaunch", relaunch, environment, SMOKE_TIMEOUT_SECONDS,
+                     capture_output=True)
+        report, = saved_reports(label, storage, output, ["crash"], CRASH_REPORT_TEXT)
+        path, = (storage / "reports").glob("*")
+        failures = []
+        if (storage / CRASH_FILE).exists():
+            failures.append(f"the next run left {CRASH_FILE}")
+        if logged_lines(output, "crash: ") != [f"crash: the last run left reports/{path.name}"]:
+            failures.append("the script was not told of the report")
+        if report["error"] != {"what": "crash", "message": what, "traceback": ""}:
+            failures.append(f"the report's error is {report['error']}")
+        # the game's last action is after the snapshot
+        if report["snapshot"] != {"logLength": 2, "state": {"count": 2, "ticks": 60}, "tick": 60} or \
+                len(report["replay"]["actions"]) != 3 or report["tick"] < 75 or not report["log"]:
+            failures.append(f"the report holds {report}")
+        if failures:
+            raise VerifyError(f"{label}: " + "; ".join(failures))
+        replayed = run(f"{label} replay", [str(app_binary(preset, "cogs_headless")), "replay",
+                                           str(script_bundle(preset, CRASH_REPLAY)), str(path)],
+                       environment, SMOKE_TIMEOUT_SECONDS, capture_output=True)
+        if "state matches" not in replayed:
+            raise VerifyError(f"{label}: the replayed report's state does not match")
+
+
 def run_smoke_checks(preset, environment):
     """Runs the built playground for a few frames; every later smoke check is added here."""
     build_dir = REPO_ROOT / "build" / preset
@@ -880,6 +942,8 @@ def run_smoke_checks(preset, environment):
         run_rewind_smoke(preset, environment, build_dir)
         run_resume_smoke(preset, environment, build_dir)
     run_errors_smoke(preset, environment, build_dir / "tests" / "errors")
+    if not has_debug_tools(preset):  # a development build has no crash handler
+        run_crash_smoke(preset, environment, build_dir / "tests" / "crash")
     executable = playground_dir / ("playground.exe" if IS_WINDOWS else "playground")
     command = [str(executable), "--frames", "120", "--exit"]
     run_playground(f"{preset} smoke", command, environment)
@@ -1143,8 +1207,9 @@ def build_controls(preset, environment):
 
 
 def built_apps(preset):
-    """The apps a preset builds: web has no errors app, and only a debug host needs a flag."""
-    left_out = {ERRORS_APP: is_web(preset), DEBUG_FLAG_APP: not has_debug_host(preset)}
+    """The apps a preset builds: web has no errors or crash app, and only a debug host needs a flag."""
+    left_out = {ERRORS_APP: is_web(preset), CRASH_APP: is_web(preset),
+                DEBUG_FLAG_APP: not has_debug_host(preset)}
     return [app for app in APP_DIRS if not left_out.get(app)]
 
 
@@ -1153,6 +1218,18 @@ def check_no_page_hooks(preset, debug_preset):
     check_markers_absent(f"{preset} page hooks check", PAGE_HOOK_MARKERS,
                          app_binary(debug_preset, DEMO_APP).with_suffix(".js"),
                          [page.with_suffix(suffix) for page in pages for suffix in (".html", ".js")])
+
+
+def check_no_crash_native(preset):
+    """No app but the one made for it may be able to crash on purpose. Web has no such app."""
+    if is_web(preset):
+        return
+    apps = [app for app in built_apps(preset) if app != CRASH_APP]
+    check_markers_absent(f"{preset} crash native check", CRASH_MARKERS,
+                         app_binary(preset, CRASH_APP), [app_binary(preset, app) for app in apps])
+    crash_bundle = script_bundle(preset, CRASH_APP)
+    check_markers_absent(f"{preset} bundled crash native check", CRASH_MARKERS, crash_bundle,
+                         [path for path in app_bundles(preset) if path != crash_bundle])
 
 
 def run_diagnostic_checks(preset, environment):
@@ -1165,6 +1242,7 @@ def run_diagnostic_checks(preset, environment):
                          [app_binary(preset, app) for app in built_apps(preset)])
     check_modules_absent(f"{preset} bundled debug tools check", is_debug_tool,
                          script_bundle(debug_preset, DEMO_APP), app_bundles(preset))
+    check_no_crash_native(preset)
     if is_web(preset):
         check_no_page_hooks(preset, debug_preset)
 
@@ -1182,6 +1260,7 @@ def run_release_checks(preset, environment):
                          app_binary(debug_preset, SCRIPTED_APP), bundles)
     if is_web(preset):
         check_no_page_hooks(preset, debug_preset)
+    check_no_crash_native(preset)
     check_no_clay_without_ui_module(preset)
 
 

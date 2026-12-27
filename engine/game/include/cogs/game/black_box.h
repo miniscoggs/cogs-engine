@@ -10,6 +10,10 @@
 #include <string_view>
 #include <utility>
 
+namespace cogs::storage {
+class Storage;
+}
+
 namespace cogs::game {
 
 struct GameSetup;
@@ -31,8 +35,7 @@ class BlackBox {
     // One after the other, the `replay` and `snapshot` fields of a report's data.
     std::array<std::string_view, 7> pieces() const;
     std::string_view snapshot_state() const;
-    std::int64_t ticks() const { return tick_count_; }
-    bool real_time() const { return real_time_; }
+    std::string_view ticks_text() const; // in decimal; empty for a turn-based game
     bool dev_only() const { return dev_only_; }
 
   private:
@@ -43,7 +46,6 @@ class BlackBox {
     std::string snapshot_;
     std::size_t state_begin_ = 0; // the state's text in snapshot_
     std::size_t state_length_ = 0;
-    std::int64_t tick_count_ = 0;
     bool real_time_ = false;
     bool dev_only_ = false;
 };
@@ -62,11 +64,36 @@ struct BlackBoxReport {
 std::array<std::pair<const char *, std::string>, 5> build_fields(const GameSetup &setup,
                                                                  std::string_view script_hash);
 
-// The text of a report file of the game in a complete box, as packages/engine/src/app/report.ts reads
-// it: its state hash is of the snapshot, the last state known.
+// The same as a report holds them.
+std::string build_text(const GameSetup &setup, std::string_view script_hash);
+
+// A report the engine writes, by parts that are plain-data text already where the script or the
+// black box gave them so.
+struct ReportText {
+    std::string_view game_id;
+    std::string_view game_version;
+    std::string_view engine_version;
+    std::string_view build; // from build_text()
+    std::string_view reason;
+    std::string_view game;  // BlackBox::pieces(), joined
+    std::string_view state; // the snapshot's
+    std::string_view ticks; // in decimal; empty for a turn-based game
+    bool dev_only = false;
+    const script::ScriptError *error = nullptr;
+    std::span<const std::string> log;
+    std::int64_t saved_at = 0;
+};
+
+// The text of a report file as packages/engine/src/app/report.ts reads it: its state hash is of the
+// snapshot, the last state known.
+std::string report_text(const ReportText &report);
+
+// The report of the game in a complete box.
 std::string black_box_report(const BlackBox &box, const BlackBoxReport &about);
 
 // "reports/<UTC date and time>-<number>.json", as report.ts names them.
 std::string report_name(std::int64_t seconds, int number);
+// The first of those that `files` does not have yet.
+std::string fresh_report_name(const storage::Storage &files, std::int64_t seconds);
 
 } // namespace cogs::game

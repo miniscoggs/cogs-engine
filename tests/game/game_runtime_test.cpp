@@ -5,11 +5,13 @@
 #include "cogs/assets/vfs.h"
 #include "cogs/audio/audio.h"
 #include "cogs/core/version.h"
+#include "cogs/game/crash_record.h"
 #include "cogs/game/game_runtime.h"
 #include "cogs/input/input.h"
 #include "cogs/storage/storage.h"
 
 #include <SDL3/SDL_events.h>
+#include <SDL3/SDL_filesystem.h>
 #include <SDL3/SDL_gamepad.h>
 #include <SDL3/SDL_log.h>
 #include <SDL3/SDL_mouse.h>
@@ -430,6 +432,43 @@ return { breakWriter = function() writes = false end }
     CHECK(contains(text, R"("log":["the line before"],"reason":"gave-up")"));
     CHECK(contains(text, R"("replay":{"actions":[{"action":{"type":"add"},"playTime":0.5}])"));
     CHECK(contains(text, R"("gameId":"last-rung")"));
+}
+
+TEST_CASE("a script is told once of the report of the last run's crash") {
+    constexpr std::string_view script = R"lua(
+local native = cogs_native
+native.app_configure("crashed", "", 1, 1, 0)
+native.app_start(function() end, function() return "" end)
+return { report = function() return native.app_crash_report() end }
+)lua";
+    cogs::assets::Vfs vfs;
+    CpuTextureLoader loader;
+    cogs::assets::Assets assets{vfs, loader, {0}};
+    cogs::audio::Audio audio;
+    GameRuntimeOptions options;
+    options.storage_dir = std::string(COGS_TEST_STORAGE_DIR) + "/runtime_crash";
+    REQUIRE(SDL_CreateDirectory(options.storage_dir.c_str()));
+    const std::string pending = options.storage_dir + "/crash.pending";
+    cogs::game::BlackBox box;
+    box.begin("7", 2, false);
+    box.set_snapshot("{}", 0, 0);
+    cogs::game::CrashRecord record(box, nullptr);
+    record.prepare({}, "abc");
+    {
+        const cogs::crash::PathText path = cogs::crash::path_text(pending);
+        cogs::crash::File file(path);
+        cogs::game::CrashRecord::write(&record, file, "abort");
+    }
+    GameRuntime runtime(assets, audio, options);
+    REQUIRE(runtime.load(script, "crashed.lua"));
+    const ScriptValue named = runtime.script().call("report", {}).value;
+    REQUIRE(std::holds_alternative<std::string>(named));
+    CHECK(contains(std::get<std::string>(named), "reports/"));
+    CHECK(runtime.script().call("report", {}).value == ScriptValue{});
+
+    GameRuntime next(assets, audio, options);
+    REQUIRE(next.load(script, "crashed.lua"));
+    CHECK(next.script().call("report", {}).value == ScriptValue{});
 }
 
 TEST_CASE("a script writes its files as the app goes to the background and when it closes") {

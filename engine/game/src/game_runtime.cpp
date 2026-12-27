@@ -337,12 +337,7 @@ std::optional<SavedReport> engine_report(RuntimeState &impl, std::string_view re
     SDL_Time now = 0;
     SDL_GetCurrentTime(&now);
     const std::int64_t seconds = SDL_NS_TO_SECONDS(now);
-    const std::vector<std::string> taken = files->list("reports");
-    int number = 1;
-    while (std::find(taken.begin(), taken.end(), report_name(seconds, number)) != taken.end()) {
-        ++number;
-    }
-    std::string name = report_name(seconds, number);
+    std::string name = fresh_report_name(*files, seconds);
     const std::vector<std::string> log =
         impl.options.log_tail != nullptr ? impl.options.log_tail->lines() : std::vector<std::string>();
     const BlackBoxReport about{impl.setup, reason, impl.script_hash, error, log, seconds};
@@ -507,6 +502,17 @@ storage::Storage *RuntimeState::open_storage() {
         }
     }
     return storage ? &*storage : nullptr;
+}
+
+void RuntimeState::watch_for_crashes() {
+    const std::string folder = storage_folder();
+    if (folder.empty()) {
+        return;
+    }
+    if (has_crash_file(folder)) {
+        crash_report = report_last_crash(*open_storage());
+    }
+    crash_record.start(setup, script_hash, folder);
 }
 
 void update_debug_pause(RuntimeState &impl) {

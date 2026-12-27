@@ -45,10 +45,14 @@ std::vector<std::string> LogTail::lines() const {
     std::vector<std::string> result;
     result.reserve(count_);
     for (std::size_t index = 0; index < count_; ++index) {
-        const Line &line = lines_[(next_ + line_capacity - count_ + index) % line_capacity];
-        result.emplace_back(line.text.data(), line.length);
+        result.emplace_back(unlocked_line(index));
     }
     return result;
+}
+
+std::string_view LogTail::unlocked_line(std::size_t index) const {
+    const Line &line = lines_[(next_ + line_capacity - count_ + index) % line_capacity];
+    return {line.text.data(), line.length};
 }
 
 void SDLCALL LogTail::output(void *user_data, int category, SDL_LogPriority priority,

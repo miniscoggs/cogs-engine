@@ -1,10 +1,10 @@
 # the runtime: script, natives, view and clock, with no window or GPU, so tests can link it alone
-add_library(cogs_game STATIC src/black_box.cpp src/game_runtime.cpp src/natives.cpp)
+add_library(cogs_game STATIC src/black_box.cpp src/crash_record.cpp src/game_runtime.cpp src/natives.cpp)
 target_include_directories(cogs_game PUBLIC include PRIVATE src private)
 target_compile_definitions(cogs_game PRIVATE COGS_CONFIGURATION="$<LOWER_CASE:$<CONFIG>>")
 cogs_add_declared_natives(cogs_game "${COGS_ENGINE_ROOT}/packages/engine/src/native.d.ts" game)
 target_link_libraries(cogs_game PUBLIC cogs_core cogs_input cogs_view cogs_assets cogs_audio
-    cogs_script PRIVATE cogs_script_private cogs_storage)
+    cogs_script PRIVATE cogs_json cogs_script_private cogs_storage)
 target_compile_features(cogs_game PUBLIC cxx_std_20)
 cogs_target_warnings(cogs_game)
 

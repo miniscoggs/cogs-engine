@@ -1,4 +1,5 @@
 #include "cogs/core/app_host.h"
+#include "cogs/core/crash_handler.h"
 #include "cogs/core/input_script.h"
 #include "cogs/core/memory.h"
 
@@ -109,6 +110,7 @@ SDL_AppResult AppHost::init(void **appstate, AppFactory make_app, int argc, char
         SDL_Log("cogs: SDL_SetMemoryFunctions failed: %s", SDL_GetError());
         return SDL_APP_FAILURE;
     }
+    crash::install(); // in the builds that have it
     auto *state = new HostState;
     state->app = make_app();
     *appstate = state; // SDL calls quit() even when init fails, which frees it

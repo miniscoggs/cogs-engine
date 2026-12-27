@@ -3,6 +3,7 @@
 // Private to engine/game: the state behind a GameRuntime, shared by the runtime and its natives.
 
 #include "cogs/game/black_box.h"
+#include "cogs/game/crash_record.h"
 #include "cogs/game/error_ladder.h"
 #include "cogs/game/game_runtime.h"
 #include "cogs/storage/storage.h"
@@ -138,6 +139,10 @@ struct RuntimeState {
     // once startGame has named the game.
     storage::Storage *open_storage();
 
+    // Once startGame has named the game: makes a report of the last run's crash, if it left one, and
+    // has a crash of this run leave the game.
+    void watch_for_crashes();
+
     assets::Assets &assets;
     audio::Audio &audio;
     GameRuntimeOptions options;
@@ -186,6 +191,8 @@ struct RuntimeState {
     std::string saved_text;                   // what the save function last returned
 
     BlackBox black_box; // the script's game, as it last gave it
+    CrashRecord crash_record{black_box, options.log_tail};
+    std::optional<std::string> crash_report; // the last run's, until app_crash_report()
     std::optional<SavedReport> final_report;
 
     ErrorLadder ladder;

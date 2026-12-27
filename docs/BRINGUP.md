@@ -24,6 +24,9 @@ Code and configuration that was written on Windows but only runs on macOS or in 
 - `cmake/cogs_private_paths.cmake` on macOS: `-ffile-prefix-map` is passed for C, C++ and Objective-C. Check Apple Clang takes it and the private paths check of `macos-release` finds nothing.
 - `python tools/tests/sample_rehearsal.py --preset web-release`, and a staged web page in a browser: the files in `dist/demo/` are only checked to be there and to name no folder. Check one opens from a local web server.
 - The report saved at the last rung (`run_errors_smoke` in `tools/verify.py`, runs `frames` and `writer`): it has run only on Windows. Check both pass on macOS, where the log lines the engine keeps come through another log output.
+- The crash handler on macOS (`install_handlers` in `engine/core/src/crash_handler.cpp`): its `sigaction` code has never been compiled. Check it builds with Apple Clang 14 at deployment target 12.0.
+- The three crash runs of `verify.py` (`run_crash_smoke`) on macOS: `SA_RESETHAND` is assumed to end the process by the same signal once the handler returns, so the exit codes are -11, -6 and -6, and an uncaught C++ exception to reach `std::terminate` through Cocoa's event loop. Check `macos-release` and `macos-diagnostic` pass them.
+- A stack overflow on macOS: the handler runs on a stack of its own on the main thread alone. No run overflows one, on Windows either.
 
 ## CI
 

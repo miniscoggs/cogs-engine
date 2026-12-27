@@ -15,7 +15,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 from toolchain_env import ToolError  # noqa: E402
-from verify import (BUNDLE_DEBUG_MARKERS, DEBUG_MARKERS, DISPLAY_MARKERS,  # noqa: E402
+from verify import (BUNDLE_DEBUG_MARKERS, CRASH_MARKERS, DEBUG_MARKERS, DISPLAY_MARKERS,  # noqa: E402
                     PAGE_HOOK_MARKERS, TOOL_MARKERS, check_markers_absent, check_markers_present,
                     check_module_present, check_modules_absent, check_no_private_paths, dev_commands, is_debug_entry,
                     is_debug_tool, is_display_entry, is_in_debug, is_in_testing, is_test_file)
@@ -145,7 +145,8 @@ def check_private_paths(folder):
 
 def main():
     try:
-        for markers in (DEBUG_MARKERS, PAGE_HOOK_MARKERS, BUNDLE_DEBUG_MARKERS, TOOL_MARKERS):
+        for markers in (DEBUG_MARKERS, PAGE_HOOK_MARKERS, BUNDLE_DEBUG_MARKERS, TOOL_MARKERS,
+                        CRASH_MARKERS):
             with tempfile.TemporaryDirectory() as folder:
                 check_markers(Path(folder), markers)
         for is_unwanted, modules in UNWANTED_MODULES.items():

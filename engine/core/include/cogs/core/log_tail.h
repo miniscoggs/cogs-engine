@@ -28,6 +28,10 @@ class LogTail {
 
     void add(std::string_view line);
     std::vector<std::string> lines() const; // oldest first
+    // The same for a crashed process, whose other threads may hold the lock for good: a line being
+    // added at that moment may come out mixed.
+    std::size_t unlocked_count() const { return count_; }
+    std::string_view unlocked_line(std::size_t index) const;
 
   private:
     struct Line {

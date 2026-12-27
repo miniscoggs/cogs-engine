@@ -125,6 +125,12 @@ describe("reports", () => {
         expect(stored(fake.report("command")).devOnly).toBe(true);
     });
 
+    it("of a crash of the last run are named to the game once", () => {
+        fake.crashReport = "reports/1970-01-01-000000-1.json";
+        expect(launch().crashReport).toBe("reports/1970-01-01-000000-1.json");
+        expect(launch().crashReport).toBe(undefined);
+    });
+
     it("are refused when a byte changed, or when they are another kind of file", () => {
         launch();
         const text = fake.files.get(fake.report("command") ?? "") ?? "";
