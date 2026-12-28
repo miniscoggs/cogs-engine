@@ -17,6 +17,8 @@ Code and configuration that was written on Windows but only runs on macOS or in 
 
 - `templates/game/cmake/cogs_bootstrap.cmake` fetching the engine: it has fetched a commit of a local repository on Windows, not the tag `v<version>` from GitHub. `tools/tests/sample_rehearsal.py` fetches a branch of that name from a local repository.
 - `templates/game/CMakePresets.json` and `tools/tests/sample_rehearsal.py` on macOS: the presets are this repository's, and neither has run there. Check `python tools/verify.py --sample` passes. Then `python tools/tests/sample_rehearsal.py --all`, whose macOS release must need `--debug` as the Windows one does.
+- The starter game (`templates/starter`) on Windows and macOS: it has been built, tested and played for web on Linux only. Check that `python tools/verify.py --sample` passes on both, whose `starter_game_smoke` is the first run of its `tests/smoke.sim`, and that the cog and the text show and count a click, a tap, Space and a controller's south button.
+- `tools/tests/check_new_game.py` on Windows: it makes `.cogs/engine` with `mklink /J`, and its temporary folder is assumed to be deleted without following that junction.
 - The `macos-diagnostic` preset in `templates/game`: this repository's own passes (see Resolved), but no game has been built with the template's.
 - `python tools/tests/sample_rehearsal.py --preset web-release`, and a staged web page in a browser: the files in `dist/demo/` are only checked to be there and to name no folder. Check one opens from a local web server.
 - The crash handler on macOS (`install_handlers` in `engine/core/src/crash_handler.cpp`): it builds with Apple Clang 21 at deployment target 12.0. Check Apple Clang 14 builds it too.

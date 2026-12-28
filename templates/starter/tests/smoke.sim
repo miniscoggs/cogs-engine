@@ -1,0 +1,2 @@
+# Input for the smoke test. Each line is a frame number and the action pressed on it.
+30 tap

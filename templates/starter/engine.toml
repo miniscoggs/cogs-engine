@@ -1,0 +1,11 @@
+[game]
+name = "{{name}}"
+title = "{{title}}"
+
+[engine]
+version = "{{engine_version}}"
+
+# one table for each system the game is built for
+[targets.windows]
+[targets.macos]
+[targets.web]

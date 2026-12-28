@@ -19,20 +19,16 @@ How to make a game with Cogs. A game has a repository of its own, which names on
 
 ## Start a game
 
-A game's repository is the files of [templates/game](../templates/game), which are the same in every game, and the game's own. The quickest start is a copy of the demo game, Cog Catcher. From a clone of the engine:
+A game's repository is the files of [templates/game](../templates/game), which are the same in every game, and the game's own. A new game starts from the [starter](../templates/starter), the smallest one with the standard layout: a sprite, and a line of text that counts taps. From a clone of the engine:
 
 ```
 git clone --branch v0.0.1 https://github.com/miniscoggs/cogs-engine.git
-python cogs-engine/tools/make_game_repo.py --game cogs-engine/apps/demo --out my_game
+python cogs-engine/tools/make_game_repo.py --new --name my_game --title "My game" --out my_game
 ```
 
-The folder given to `--out` must be empty or not exist. No git repository is made. Then make it your own:
+The folder given to `--out` must be empty or not exist. No git repository is made. `--name` is the `name` of [engine.toml](#enginetoml); without `--title` the title is made from it. The sprite and the text are at the top of `src/view/play.ts`, the rule that counts is `src/rules/taps.ts` and the keys are in `src/control/controls.ts`.
 
-- in `engine.toml`, change `name` and `title`;
-- in `src/main.ts`, change the `id` and `title` given to `startGame`;
-- replace `tests/smoke.sim`, which plays Cog Catcher.
-
-To start with nothing instead, copy `templates/game` and add `engine.toml`, `src/main.ts` and an `assets/` folder. All three must be there, and git keeps a folder only when it holds a file.
+The demo, [Cog Catcher](../apps/demo), is a whole game to read: `--game cogs-engine/apps/demo` in place of `--new`, `--name` and `--title` writes a copy of it.
 
 On Windows, keep the game in a folder with a short path. The fetched sources nest deeply and paths are limited to 260 characters.
 

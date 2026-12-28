@@ -33,12 +33,12 @@ Exact versions of the tools Cogs is built with. Update this file whenever a tool
 | `engine` | This engine's version |
 | `cli.minimum` | The oldest tool that can use this engine |
 | `presets`, `profiles` | A CMake preset of a game is `<presets[target]>-<profile>`, eg `windows-msvc-debug` |
-| `commands` | The engine's own scripts: `new` makes a game and `watch` runs one with hot reload. Each is a list of arguments for Python, the first a path from the engine's folder. The tool adds its own after them |
+| `commands` | The engine's own scripts: `new` makes a game and `watch` runs one with hot reload. Each is a list of arguments for Python, the first a path from the engine's folder. The tool adds its own after them: `--name N [--title T] --out DIR` to `new` |
 | `tools.<name>.version` | The exact version of `cmake`, `ninja`, `node`, `python` or `emsdk` |
 | `tools.emsdk.emscripten` | The version to give `emsdk install` and `emsdk activate` |
 | `tools.<name>.hosts.<host>` | The archive for `windows-x64`, `macos-arm64`, `macos-x64` or `linux-x64`: its `url` (a `.tar.gz` or `.zip`), its `sha256`, how many leading path parts to `strip` when unpacking, and the folder that then holds the programs, `bin` (`.` is the top one) |
 
-The shape is a promise to every released tool: keys may be added, never renamed or removed, without raising `schema`. A tool ignores keys it does not know.
+The shape is a promise to every released tool: keys may be added, never renamed or removed, without raising `schema`. The same holds for the options the tool adds to `commands`: a released tool goes on giving them to every later engine. A tool ignores keys it does not know.
 
 `tools/check_toolchains.py` checks that every key is there and that the versions agree with `toolchains.json`: Ninja and Emscripten exactly, Node's major version, and CMake and Python at or above the minimum. After changing an archive also run `python tools/check_toolchains.py --downloads`, which downloads them all (over 500 MB) into `build/cli-downloads/`, compares each SHA-256 and looks for the program. The gate does not run it.
 

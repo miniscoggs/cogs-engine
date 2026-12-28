@@ -20,7 +20,7 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 from build_paths import REPO_ROOT, empty_rehearsal_dir, remove_tree  # noqa: E402
 from game_checks import check_tests, run  # noqa: E402
-from make_game_repo import make_game_repo  # noqa: E402
+from make_game_repo import game_files, make_game_repo  # noqa: E402
 from toolchain_env import IS_WINDOWS, ToolError  # noqa: E402
 from verify import NATIVE_PRESET_PREFIXES, WEB_PRESET_PREFIX, is_web, preset_environment  # noqa: E402
 
@@ -87,7 +87,7 @@ def check_without_git():
     environment[path_variable] = without_git(environment[path_variable], work_dir / "programs")
 
     game_dir = work_dir / "game"
-    make_game_repo(GAME_SOURCE, game_dir)
+    make_game_repo(game_files(GAME_SOURCE), game_dir)
     (game_dir / "build").mkdir()
     build_dirs = [game_dir / "build" / name for name in ("first", "second")]
     downloads = "".join(configure_at_once(game_dir, build_dirs, environment)).count(DAWN_DOWNLOAD_TEXT)

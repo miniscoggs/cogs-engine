@@ -15,7 +15,9 @@ must be the template's or the demo's, its CI must use the setup action at the en
 .cogs/engine must lead to the fetched engine, the bundles must name no folder of this machine, and
 configuring again with COGS_ENGINE_DIR must lead .cogs/engine to this repository. With an optimised
 preset the sample's staged folder must name no folder of this machine either and, natively, a copy
-of it must run from elsewhere. It builds a whole second engine for each preset, which takes minutes.
+of it must run from elsewhere. `starter` is the game make_game_repo.py --new makes: it must build
+with the first preset, pass its tests and still be the files it was made of. Every preset, and the
+starter, builds a whole engine, which takes minutes.
 """
 
 import argparse
@@ -31,7 +33,7 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 from build_paths import REPO_ROOT, cache_dir, empty_rehearsal_dir, remove_tree  # noqa: E402
 from game_checks import EXE_SUFFIX, check_bundles, check_tests, run  # noqa: E402
-from make_game_repo import CI_WORKFLOW, game_files, make_game_repo  # noqa: E402
+from make_game_repo import CI_WORKFLOW, game_files, make_game_repo, new_game_files  # noqa: E402
 from toolchain_env import ToolError  # noqa: E402
 from verify import (BUNDLE_DEBUG_MARKERS, DEBUG_ENTRY, DEBUG_MARKERS, DISPLAY_ENTRY,  # noqa: E402
                     DISPLAY_MARKERS, NATIVE_PRESET_PREFIXES, PAGE_HOOK_MARKERS,
@@ -43,6 +45,7 @@ from verify import (BUNDLE_DEBUG_MARKERS, DEBUG_ENTRY, DEBUG_MARKERS, DISPLAY_EN
 from verify import run as run_captured  # noqa: E402
 
 GAME_SOURCE = REPO_ROOT / "apps" / "demo"
+STARTER_GAME = "starter_game"
 FETCHED_ENGINES = cache_dir() / "cpm" / "cogs-engine"  # CPM keeps each fetched version here
 MADE_BY_BUILDING = ("build", ".cogs", ".cache")
 # set by hand these would replace the engine or the cache that is rehearsed
@@ -88,38 +91,37 @@ def forget_fetched_engine(repository):
             remove_tree(fetched)
 
 
-def check_link(sample, folder, reason):
+def check_link(game_dir, folder, reason):
     """.cogs/engine must lead to folder or to a folder directly in it."""
-    linked = (sample / ".cogs" / "engine").resolve()
+    linked = (game_dir / ".cogs" / "engine").resolve()
     if linked != folder and linked.parent != folder:
         raise ToolError(f"{reason}, .cogs/engine leads to {linked}, not to {folder}")
     print(f"\n== {reason}, .cogs/engine leads to {linked}", flush=True)
 
 
-def check_files(sample):
-    """The sample must hold the template's and the game's files, unchanged, and nothing else."""
-    expected = game_files(GAME_SOURCE)
-    found = {path.relative_to(sample) for folder in sample.iterdir()
+def check_files(game_dir, expected):
+    """The game's folder must hold the files it was made of, unchanged, and nothing else."""
+    found = {path.relative_to(game_dir) for folder in game_dir.iterdir()
              if folder.name not in MADE_BY_BUILDING
              for path in ([folder] if folder.is_file() else folder.rglob("*")) if path.is_file()}
     if found != set(expected):
-        raise ToolError("the sample's files differ from the template's and the game's: "
+        raise ToolError(f"the files of {game_dir} differ from those it was made of: "
                         f"{sorted(map(str, found ^ set(expected)))}")
     for path, contents in expected.items():
-        if (sample / path).read_bytes() != contents:
-            raise ToolError(f"building changed the sample's {path}")
-    print(f"\n== the sample is {len(found)} files of the template and the game", flush=True)
+        if (game_dir / path).read_bytes() != contents:
+            raise ToolError(f"building changed {game_dir / path}")
+    print(f"\n== {game_dir.name} is the {len(found)} files it was made of", flush=True)
 
 
-def check_ci_tag(sample):
-    """The sample's CI must use the setup action of the engine version that engine.toml names."""
-    engine = tomllib.loads((sample / "engine.toml").read_text(encoding="utf-8"))["engine"]
-    workflow = (sample / CI_WORKFLOW).read_text(encoding="utf-8")
+def check_ci_tag(game_dir):
+    """The game's CI must use the setup action of the engine version that engine.toml names."""
+    engine = tomllib.loads((game_dir / "engine.toml").read_text(encoding="utf-8"))["engine"]
+    workflow = (game_dir / CI_WORKFLOW).read_text(encoding="utf-8")
     tags = re.findall(r"uses: \S+/setup-cogs@(\S+)", workflow)
     if tags != [f"v{engine['version']}"]:
         raise ToolError(f"engine.toml asks for {engine['version']}, but {CI_WORKFLOW.as_posix()} "
                         f"uses the setup action at {tags}")
-    print(f"\n== the sample's CI uses the setup action at {tags[0]}", flush=True)
+    print(f"\n== the CI of {game_dir.name} uses the setup action at {tags[0]}", flush=True)
 
 
 def asked_debug(preset):
@@ -223,8 +225,33 @@ def check_debug_runs(preset, environment, game, build_dir):
         raise ToolError(f"{label}: the commands were not listed, or one of them changes the game")
 
 
-def configure(sample, preset, environment, *settings):
-    run(["cmake", "--preset", preset, *settings], environment, sample)
+def configure(game_dir, preset, environment, *settings):
+    run(["cmake", "--preset", preset, *settings], environment, game_dir)
+
+
+def build_and_test(game_dir, game, preset, environment, repository):
+    """Builds the game with the engine fetched from repository, tests it and checks its bundles.
+    Returns its build folder."""
+    configure(game_dir, preset, environment,
+              f"-DCOGS_ENGINE_REPOSITORY={repository.as_posix()}",
+              f"-DCOGS_CACHE_DIR={cache_dir().as_posix()}")
+    check_link(game_dir, FETCHED_ENGINES, "with a fetched engine")
+    run(["cmake", "--build", "--preset", preset], environment, game_dir)
+    checks = ["typecheck", "lint", "rules"] + ([] if is_web(preset) else ["smoke"])
+    build_dir = game_dir / "build" / preset
+    check_tests(build_dir, environment, {f"{game}_{check}" for check in checks})
+    check_bundles(game_dir, build_dir, game, [game_dir.parent, cache_dir()])
+    return build_dir
+
+
+def rehearse_starter(preset, environment, repository):
+    """Makes a new game from the starter, builds it and tests it."""
+    files = new_game_files(STARTER_GAME)
+    starter = empty_rehearsal_dir("starter")
+    make_game_repo(files, starter)
+    check_ci_tag(starter)
+    build_and_test(starter, STARTER_GAME, preset, environment, repository)
+    check_files(starter, files)
 
 
 def rehearse(presets):
@@ -232,32 +259,26 @@ def rehearse(presets):
     repository = make_engine_repository()
     forget_fetched_engine(repository)
     sample = empty_rehearsal_dir("sample")
-    make_game_repo(GAME_SOURCE, sample)
+    files = game_files(GAME_SOURCE)
+    make_game_repo(files, sample)
     check_ci_tag(sample)
 
     environments = {}
     for preset in presets:
         environments[preset] = {name: value for name, value in preset_environment(preset).items()
                                 if name not in ENGINE_VARIABLES}
-        configure(sample, preset, environments[preset],
-                  f"-DCOGS_ENGINE_REPOSITORY={repository.as_posix()}",
-                  f"-DCOGS_CACHE_DIR={cache_dir().as_posix()}")
-        check_link(sample, FETCHED_ENGINES, "with a fetched engine")
-        run(["cmake", "--build", "--preset", preset], environments[preset], sample)
-        checks = ["typecheck", "lint", "rules"] + ([] if is_web(preset) else ["smoke"])
-        build_dir = sample / "build" / preset
-        check_tests(build_dir, environments[preset], {f"{game}_{check}" for check in checks})
-        check_bundles(sample, build_dir, game, [sample.parent, cache_dir()])
+        build_dir = build_and_test(sample, game, preset, environments[preset], repository)
         if not preset.endswith("-debug"):
             check_staged_game(preset, environments[preset], game, build_dir,
                               [sample.parent, REPO_ROOT, cache_dir()])
         check_debug_code(preset, game, build_dir)
         check_debug_runs(preset, environments[preset], game, build_dir)
-    check_files(sample)
+    check_files(sample, files)
 
     configure(sample, presets[0], environments[presets[0]],
               f"-DCOGS_ENGINE_DIR={REPO_ROOT.as_posix()}")
     check_link(sample, REPO_ROOT, "with COGS_ENGINE_DIR")
+    rehearse_starter(presets[0], environments[presets[0]], repository)
     print(f"\nsample rehearsal: ok ({', '.join(presets)})", flush=True)
 
 

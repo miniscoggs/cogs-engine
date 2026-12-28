@@ -1,5 +1,5 @@
 {
-  "about": "What a cogs command-line tool must know about this engine version. docs/TOOLCHAINS.md explains the keys. Released tools read this file: keys may be added, never renamed or removed, without raising schema.",
+  "about": "What a cogs command-line tool must know about this engine version. docs/TOOLCHAINS.md explains the keys. Released tools read this file: keys may be added, never renamed or removed, without raising schema. The same holds for the options of the scripts under commands.",
   "schema": 1,
   "engine": "0.0.1",
   "cli": { "minimum": "0.1.0" },

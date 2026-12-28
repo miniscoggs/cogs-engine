@@ -20,7 +20,7 @@ Versions are semantic. They stay at 0.x while the API settles, and a new minor v
 - **Debug tools:** a console, stats, performance, view tree, asset and state displays, a rewind timeline, and commands and displays of the game's own.
 - **Build kinds:** development, diagnostic and release builds, with the `--debug` flag for releases that carry debug displays. Optimised builds run from any folder.
 - **Crash reports:** a report that replays when the engine gives up on a script and, on Windows and macOS, after a crash.
-- **The game template:** what a game's own repository starts with, `engine.toml`, and `cogs_add_game()`, which builds the game and registers its type check, lint, rules tests and a smoke run. A CI workflow for GitHub builds and tests it on every target.
+- **The game template:** what a game's own repository starts with, `engine.toml`, and `cogs_add_game()`, which builds the game and registers its type check, lint, rules tests and a smoke run. A CI workflow for GitHub builds and tests it on every target. `tools/make_game_repo.py --new` writes it with a small starter game to change.
 
 ### Known limits
 

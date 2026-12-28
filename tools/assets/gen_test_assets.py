@@ -18,6 +18,7 @@ from pathlib import Path
 REPO_ROOT = Path(__file__).resolve().parent.parent.parent
 SHARED_SPRITES = "assets/sprites"  # the playground's and the tests'
 DEMO_SPRITES = "apps/demo/assets/sprites"
+STARTER_SPRITES = "templates/starter/assets/sprites"
 ENGINE_AUDIO = "packages/engine/assets/audio"
 PNG_SIGNATURE = b"\x89PNG\r\n\x1a\n"
 SUPERSAMPLES = 4  # per axis, for the cog's anti-aliased edge
@@ -284,6 +285,7 @@ def outputs():
     for folder in (SHARED_SPRITES, DEMO_SPRITES):  # a copy each, as a game's folder stands alone
         pngs[f"{folder}/cog.png"] = cog()
         pngs[f"{folder}/background.png"] = background()
+    pngs[f"{STARTER_SPRITES}/cog.png"] = cog()
     for name, image in pngs.items():
         yield name, encode_png(image), lambda data, image=image: decode_png(data) == (
             image.width,

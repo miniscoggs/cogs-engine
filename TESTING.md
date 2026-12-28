@@ -232,7 +232,7 @@ python tools/tests/sample_rehearsal.py
 python tools/tests/sample_rehearsal.py --all
 ```
 
-It works under `COGS_REHEARSAL_DIR` (by default `%TEMP%\cogs`). It commits a copy of this working tree to a new repository there, which stands in for GitHub, makes the sample game from the demo, and builds it with the engine fetched from that repository: native debug and `web-debug`, or with `--all` every debug, diagnostic and release preset (`--preset <name>` picks one). It proves that the game holds only the template's and its own files, passes its `ctest` tests, names no folder of this machine in its bundles, and runs from a moved copy when staged, and that each build holds the debug code `engine.toml` asks for and no more. Each preset builds a whole engine, so `--all` takes several minutes. It ends with `sample rehearsal: ok (...)`.
+It works under `COGS_REHEARSAL_DIR` (by default `%TEMP%\cogs`). It commits a copy of this working tree to a new repository there, which stands in for GitHub, makes the sample game from the demo, and builds it with the engine fetched from that repository: native debug and `web-debug`, or with `--all` every debug, diagnostic and release preset (`--preset <name>` picks one). It proves that the game holds only the template's and its own files, passes its `ctest` tests, names no folder of this machine in its bundles, and runs from a moved copy when staged, and that each build holds the debug code `engine.toml` asks for and no more. Then it makes a new game from `templates/starter`, builds it with the first preset and runs its tests. Each preset builds a whole engine, and so does the starter, so `--all` takes several minutes. It ends with `sample rehearsal: ok (...)`.
 
 ### The sample by hand
 

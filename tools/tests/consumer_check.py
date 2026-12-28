@@ -21,7 +21,7 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 from build_paths import REPO_ROOT, cache_dir, empty_rehearsal_dir  # noqa: E402
 from game_checks import EXE_SUFFIX, check_bundles, check_tests, run  # noqa: E402
-from make_game_repo import make_game_repo  # noqa: E402
+from make_game_repo import game_files, make_game_repo  # noqa: E402
 from toolchain_env import IS_WINDOWS, ToolError, msvc_environment  # noqa: E402
 from verify import engine_version  # noqa: E402
 
@@ -35,7 +35,7 @@ RUN_TIMEOUT_SECONDS = 60
 def check_consumer():
     environment = msvc_environment() if IS_WINDOWS else dict(os.environ)
     source_dir = empty_rehearsal_dir("consumer")
-    make_game_repo(CONSUMER_SOURCE, source_dir)
+    make_game_repo(game_files(CONSUMER_SOURCE), source_dir)
     for name in OWN_FILES:
         shutil.copy(CONSUMER_SOURCE / name, source_dir)
     build_dir = source_dir / "build"
