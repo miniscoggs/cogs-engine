@@ -18,6 +18,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 from build_paths import REPO_ROOT  # noqa: E402
+from make_game_repo import oldest_cli  # noqa: E402
 from toolchain_env import IS_WINDOWS  # noqa: E402
 from verify import engine_version  # noqa: E402
 
@@ -69,7 +70,7 @@ class NewGameTest(unittest.TestCase):
         self.assertEqual(list(settings["targets"]), ["windows", "macos", "web"])
         self.assertIn('id: "space_race2"', self.read("src/main.ts"))
         self.assertIn('title: "Space Race2"', self.read("src/main.ts"))
-        self.assertIn(f"/setup-cogs@v{engine_version()}\n", self.read(".github/workflows/ci.yml"))
+        self.assertIn(f'COGS_CLI_VERSION: "{oldest_cli()}"', self.read(".github/workflows/ci.yml"))
         self.assertFalse((self.out / ".git").exists())
         for path in self.out.rglob("*"):
             if path.is_file() and path.suffix != ".png":

@@ -1,7 +1,7 @@
 name: Release
 
-# On a pushed v* tag: checks what states the version, builds a game that fetches the engine at the
-# tag, then creates the GitHub release. Run by hand it is a dry run, which publishes nothing.
+# On a pushed v* tag: checks what states the version, builds a game with the cogs command-line tool,
+# which fetches the engine at the tag, then creates the GitHub release. Run by hand it is a dry run, which publishes nothing.
 on:
   push:
     tags: ["v*"]
@@ -36,15 +36,15 @@ jobs:
         run: python tools/release_notes.py >> "$GITHUB_STEP_SUMMARY"
 
   sample:
-    name: sample ${{ matrix.target }}-${{ matrix.build }}
+    name: sample ${{ matrix.target }}-${{ matrix.profile }}
     runs-on: ${{ matrix.os }}
     strategy:
       fail-fast: false
       matrix:
-        target: [windows-msvc, macos, web]
-        build: [debug, release]
+        target: [windows, macos, web]
+        profile: [debug, release]
         include:
-          - target: windows-msvc
+          - target: windows
             os: windows-latest
           - target: macos
             os: macos-latest
@@ -53,33 +53,55 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
-      - uses: ./.github/actions/setup-cogs
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:
-          web: ${{ matrix.target == 'web' }}
+          python-version: "3.13"
 
       - name: Make the sample game
-        run: python tools/make_game_repo.py --game apps/demo --out "${{ runner.temp }}/sample"
+        shell: bash
+        run: python tools/make_game_repo.py --game apps/demo --out "$RUNNER_TEMP/sample"
 
-      # the tag is made in this job's checkout alone, which the sample then fetches from
+      # packed as GitHub packs a tag
       - name: Stand in for the tag in a dry run
         if: github.ref_type != 'tag'
         shell: bash
         run: |
-          git tag "v$(python -c "import json; print(json.load(open('toolchains.json'))['engine'])")"
-          echo "SAMPLE_SETTINGS=-DCOGS_ENGINE_REPOSITORY=${GITHUB_WORKSPACE//\\//}" >> "$GITHUB_ENV"
+          version=$(python -c "import json; print(json.load(open('cli.json'))['engine'])")
+          git archive --format=tar.gz --prefix="cogs-engine-$version/" -o "$RUNNER_TEMP/engine-$version.tar.gz" HEAD
+          echo "COGS_ENGINE_URL=file://$RUNNER_TEMP/engine-{version}.tar.gz" >> "$GITHUB_ENV"
 
-      # its .cache is its own, so the engine and everything else is fetched as on a new machine
-      - name: Configure
+      - name: Choose the oldest cogs that this engine works with
+        shell: bash
+        run: |
+          version=$(python -c "import json; print(json.load(open('cli.json'))['cli']['minimum'])")
+          echo "COGS_CLI_VERSION=$version" >> "$GITHUB_ENV"
+
+      - name: Install cogs
+        if: runner.os != 'Windows'
+        shell: bash # fails when the download does
+        run: |
+          curl -fsSL "https://raw.githubusercontent.com/miniscoggs/cogs-cli/v$COGS_CLI_VERSION/install.sh" | sh
+          echo "$HOME/.cogs/bin" >> "$GITHUB_PATH"
+
+      - name: Install cogs on Windows
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          irm "https://raw.githubusercontent.com/miniscoggs/cogs-cli/v$env:COGS_CLI_VERSION/install.ps1" | iex
+          "$env:USERPROFILE\.cogs\bin" >> $env:GITHUB_PATH
+
+      # nothing is restored from a cache, so everything is fetched as on a new machine
+      - name: Fetch the engine and the tools
         working-directory: ${{ runner.temp }}/sample
-        run: cmake --preset ${{ matrix.target }}-${{ matrix.build }} ${{ env.SAMPLE_SETTINGS }}
+        run: cogs fetch --target ${{ matrix.target }}
 
       - name: Build
         working-directory: ${{ runner.temp }}/sample
-        run: cmake --build --preset ${{ matrix.target }}-${{ matrix.build }}
+        run: cogs build --target ${{ matrix.target }} --profile ${{ matrix.profile }}
 
       - name: Test
         working-directory: ${{ runner.temp }}/sample
-        run: ctest --preset ${{ matrix.target }}-${{ matrix.build }} --no-tests=error
+        run: cogs test --target ${{ matrix.target }} --profile ${{ matrix.profile }}
 
   publish:
     if: github.event_name == 'push'

@@ -89,14 +89,14 @@ Machine settings: Windows long paths are enabled (`LongPathsEnabled` = 1).
 
 ## macOS and CI
 
-`.github/actions/setup-cogs`, which `ci.yml`, `release.yml` and the CI of a game made from `templates/game` use on the `windows-latest`, `macos-latest` and `ubuntu-latest` runners, installs Python, Node and Ninja and, for web presets, the Emscripten SDK (`git clone` of emsdk, then `install` and `activate`), each at its version in the table above. On Windows it puts the MSVC environment into the job (`python tools/toolchain_env.py --github`). It caches the CPM sources and the Dawn packages in `COGS_CACHE_DIR`, by default `.cache`. CMake and the compiler are the runner image's own.
+`.github/actions/setup-cogs`, which `ci.yml` uses on the `windows-latest`, `macos-latest` and `ubuntu-latest` runners, installs Python, Node and Ninja and, for web presets, the Emscripten SDK (`git clone` of emsdk, then `install` and `activate`), each at its version in the table above. On Windows it puts the MSVC environment into the job (`python tools/toolchain_env.py --github`). It caches the CPM sources and the Dawn packages in `COGS_CACHE_DIR`, by default `.cache`. CMake and the compiler are the runner image's own. The sample jobs of `release.yml` and the CI of a game made from `templates/game` install `cogs` instead, which fetches the tools `cli.json` lists.
 
 | Pin | Version | Where |
 | --- | --- | --- |
 | `actions/checkout` | v7.0.1, `3d3c42e5aac5ba805825da76410c181273ba90b1` | `.github/workflows/*.yml`, `templates/game/.github/workflows/ci.yml` |
 | `actions/setup-python` | v7.1.0, `6d4fd22b20465ccc0f7354476588e8df7c9ca0e0`, Python 3.13 | `.github/actions/setup-cogs`, `dawn.yml`, `release.yml` |
 | `actions/setup-node` | v7.2.0, `8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce`, Node 24 with npm's cache in this repository | `.github/actions/setup-cogs` |
-| `actions/cache` | v6.1.0, `55cc8345863c7cc4c66a329aec7e433d2d1c52a9` | `.github/actions/setup-cogs` |
+| `actions/cache` | v6.1.0, `55cc8345863c7cc4c66a329aec7e433d2d1c52a9` | `.github/actions/setup-cogs`, `templates/game/.github/workflows/ci.yml` |
 | `actions/upload-artifact` | v7.0.2, `cf430e030ddbb5b0abf93d22962f4752f3646cd9` | `ci.yml`, `dawn.yml`, `templates/game/.github/workflows/ci.yml` |
 | `actions/download-artifact` | v8.0.2, `9000827ccba6bdab643e8b6fd33ac0654aef8333` | `dawn.yml` |
 | Ninja (PyPI `ninja`) | 1.13.0 | `dawn.yml` (the setup action reads `toolchains.json`) |

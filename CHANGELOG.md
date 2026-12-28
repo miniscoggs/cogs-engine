@@ -20,13 +20,17 @@ Versions are semantic. They stay at 0.x while the API settles, and a new minor v
 - **Debug tools:** a console, stats, performance, view tree, asset and state displays, a rewind timeline, and commands and displays of the game's own.
 - **Build kinds:** development, diagnostic and release builds, with the `--debug` flag for releases that carry debug displays. Optimised builds run from any folder.
 - **Crash reports:** a report that replays when the engine gives up on a script and, on Windows and macOS, after a crash.
-- **The game template:** what a game's own repository starts with, `engine.toml`, and `cogs_add_game()`, which builds the game and registers its type check, lint, rules tests and a smoke run. A CI workflow for GitHub builds and tests it on every target. `tools/make_game_repo.py --new` writes it with a small starter game to change.
+- **The command-line tool:** [`cogs`](https://github.com/miniscoggs/cogs-cli), released on its own, makes a game, downloads the engine version it names and the tools that build it, and builds, tests and runs it. All your games share one cache of what it downloads. [Using Cogs](./docs/USING.md) starts there.
+- **`cli.json`:** what `cogs` reads about this engine version: the presets, the engine's own commands, and each tool's version, address and SHA-256.
+- **The game template:** what a game's own repository starts with, `engine.toml`, and `cogs_add_game()`, which builds the game and registers its type check, lint, rules tests and a smoke run. A CI workflow for GitHub builds and tests it on every target.
+- **The starter game:** what `cogs new` makes, a sprite and a line of text that counts taps, with a rule, its test and a scripted run.
+- **Dependencies without git:** the libraries the engine is built with are downloaded as archives, each checked against its SHA-256, and builds that run at the same time can share them.
 
 ### Known limits
 
 - `@cogs/engine` is not published to a package registry. A game gets it from the engine folder its build uses.
-- There is no command-line tool to manage engine versions, and no cache shared between projects.
-- Cogs does not install its toolchains and ships no prebuilt engine: each build tree compiles it.
+- `cogs` has no command to move a game to another engine version, and does not install the system's compiler.
+- There is no prebuilt engine: each build tree compiles it.
 - Android is not supported.
 - There are no macOS `.app` bundles, installers, code signing or store builds.
 - There is no crash handler on the web.

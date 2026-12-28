@@ -11,7 +11,7 @@ preset, by default the host's native debug one and web-debug; --all is every pre
 debug, diagnostic and release, native and web. Each build must hold the debug code engine.toml asks
 of it and no more, which is compared with that target's debug build when this run made it, and a
 native optimised one with debug is started to see it. Afterwards every file of the sample
-must be the template's or the demo's, its CI must use the setup action at the engine version's tag,
+must be the template's or the demo's, its CI must install the oldest cogs tool that cli.json allows,
 .cogs/engine must lead to the fetched engine, the bundles must name no folder of this machine, and
 configuring again with COGS_ENGINE_DIR must lead .cogs/engine to this repository. With an optimised
 preset the sample's staged folder must name no folder of this machine either and, natively, a copy
@@ -20,6 +20,11 @@ with the first preset, pass its tests and still be the files it was made of. Whe
 there is a browser its page is also played, and its pictures must show the sprite and the line of text
 whole and in the middle, the line changed by a tap. Every preset, and the
 starter, builds a whole engine, which takes minutes.
+
+When COGS_CLI names a cogs program (https://github.com/miniscoggs/cogs-cli), it then makes the starter
+again, as `cli_starter`, and builds and tests it with the first preset. It gets the engine from an
+archive of `engine`, as it would GitHub's of the tag, and starts from the empty cache `cogs_home`, so
+it downloads every tool, over 2 GB for web.
 """
 
 import argparse
@@ -35,7 +40,7 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 from build_paths import REPO_ROOT, cache_dir, empty_rehearsal_dir, remove_tree  # noqa: E402
 from game_checks import EXE_SUFFIX, check_bundles, check_tests, run  # noqa: E402
-from make_game_repo import CI_WORKFLOW, game_files, make_game_repo, new_game_files  # noqa: E402
+from make_game_repo import CI_WORKFLOW, game_files, make_game_repo, new_game_files, oldest_cli  # noqa: E402
 from toolchain_env import ToolError  # noqa: E402
 from verify import (BUNDLE_DEBUG_MARKERS, DEBUG_ENTRY, DEBUG_MARKERS, DISPLAY_ENTRY,  # noqa: E402
                     DISPLAY_MARKERS, NATIVE_PRESET_PREFIXES, PAGE_HOOK_MARKERS,
@@ -118,15 +123,14 @@ def check_files(game_dir, expected):
     print(f"\n== {game_dir.name} is the {len(found)} files it was made of", flush=True)
 
 
-def check_ci_tag(game_dir):
-    """The game's CI must use the setup action of the engine version that engine.toml names."""
-    engine = tomllib.loads((game_dir / "engine.toml").read_text(encoding="utf-8"))["engine"]
+def check_ci_cli(game_dir):
+    """The game's CI must install the oldest cogs tool that the engine works with."""
     workflow = (game_dir / CI_WORKFLOW).read_text(encoding="utf-8")
-    tags = re.findall(r"uses: \S+/setup-cogs@(\S+)", workflow)
-    if tags != [f"v{engine['version']}"]:
-        raise ToolError(f"engine.toml asks for {engine['version']}, but {CI_WORKFLOW.as_posix()} "
-                        f"uses the setup action at {tags}")
-    print(f"\n== the CI of {game_dir.name} uses the setup action at {tags[0]}", flush=True)
+    versions = re.findall(r'COGS_CLI_VERSION: "(.*)"', workflow)
+    if versions != [oldest_cli()]:
+        raise ToolError(f"cli.json's oldest cogs is {oldest_cli()}, but {CI_WORKFLOW.as_posix()} "
+                        f"installs {versions}")
+    print(f"\n== the CI of {game_dir.name} installs cogs {versions[0]}", flush=True)
 
 
 def asked_debug(preset):
@@ -280,21 +284,58 @@ def rehearse_starter(preset, environment, repository):
     files = new_game_files(STARTER_GAME)
     starter = empty_rehearsal_dir("starter")
     make_game_repo(files, starter)
-    check_ci_tag(starter)
+    check_ci_cli(starter)
     build_dir = build_and_test(starter, STARTER_GAME, preset, environment, repository)
     if preset == "web-debug":  # only a debug page has the test hooks
         check_starter_page(starter, build_dir)
     check_files(starter, files)
 
 
+def find_cli():
+    """The cogs program that COGS_CLI names, or None when it is not set."""
+    named = os.environ.get("COGS_CLI")
+    if not named:
+        return None
+    found = shutil.which(named)
+    if found is None:
+        raise ToolError(f"COGS_CLI is {named}, which is not a program")
+    return str(Path(found).resolve())
+
+
+def rehearse_cli(cli, preset, repository):
+    """Has the cogs program make, build and test a new game, from an empty cache."""
+    version = engine_version()
+    home = empty_rehearsal_dir("cogs_home")
+    remote = empty_rehearsal_dir("remote")
+    git(repository, "archive", "--format=tar.gz", f"--prefix=cogs-engine-{version}/",
+        f"--output={remote / f'engine-{version}.tar.gz'}", f"v{version}")
+    # the machine's own, not a preset's: cogs finds the compiler by itself
+    environment = {name: value for name, value in os.environ.items() if name not in ENGINE_VARIABLES}
+    environment["COGS_HOME"] = str(home)
+    environment["COGS_ENGINE_URL"] = f"file://{remote.as_posix()}/engine-{{version}}.tar.gz"
+
+    starter = empty_rehearsal_dir("cli_starter")
+    run([cli, "new", STARTER_GAME, "--engine", version, "--path", str(starter)], environment,
+        starter.parent)
+    options = ["--target", preset.split("-")[0], "--profile", preset.rpartition("-")[2]]
+    run([cli, "build", *options], environment, starter)
+    check_link(starter, home / "engines", "built by cogs")
+    run([cli, "test", *options], environment, starter)
+    check_files(starter, new_game_files(STARTER_GAME))
+    if (starter / ".cache").exists():
+        raise ToolError(f"cogs downloaded into {starter / '.cache'}, not only into {home}")
+    print(f"\n== {preset}: cogs made, built and tested the starter", flush=True)
+
+
 def rehearse(presets):
+    cli = find_cli()
     game = tomllib.loads((GAME_SOURCE / "engine.toml").read_text(encoding="utf-8"))["game"]["name"]
     repository = make_engine_repository()
     forget_fetched_engine(repository)
     sample = empty_rehearsal_dir("sample")
     files = game_files(GAME_SOURCE)
     make_game_repo(files, sample)
-    check_ci_tag(sample)
+    check_ci_cli(sample)
 
     environments = {}
     for preset in presets:
@@ -312,6 +353,8 @@ def rehearse(presets):
               f"-DCOGS_ENGINE_DIR={REPO_ROOT.as_posix()}")
     check_link(sample, REPO_ROOT, "with COGS_ENGINE_DIR")
     rehearse_starter(presets[0], environments[presets[0]], repository)
+    if cli:
+        rehearse_cli(cli, presets[0], repository)
     print(f"\nsample rehearsal: ok ({', '.join(presets)})", flush=True)
 
 

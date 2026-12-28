@@ -2,14 +2,14 @@
 
 A game made with [Cogs](https://github.com/miniscoggs/cogs-engine). `engine.toml` names the game, the engine version it uses and the targets it supports.
 
-On Windows, run these from an "x64 Native Tools Command Prompt for VS 2022":
+[Install `cogs`](https://github.com/miniscoggs/cogs-cli#installing) and, on Windows or macOS, the system's compiler (`cogs doctor` says whether it is there). Then, in this folder:
 
 ```
-cmake --preset windows-msvc-debug
-cmake --build --preset windows-msvc-debug
-ctest --preset windows-msvc-debug
+cogs run                        build the game and play it
+cogs test                       build it and run its tests
+cogs build --profile release    build what players get
 ```
 
-The first configure downloads the engine and makes `.cogs/engine`, the link the editor and the linter need.
+The first of them downloads the engine and the tools that build it, and makes `.cogs/engine`, the link the editor and the linter need.
 
-[Using Cogs](https://github.com/miniscoggs/cogs-engine/blob/v0.0.1/docs/USING.md) has the tools to install, the other presets, hot reload, tests and crash reports.
+[Using Cogs](https://github.com/miniscoggs/cogs-engine/blob/v0.0.1/docs/USING.md) has the compiler to install, the other targets, hot reload, tests and crash reports.

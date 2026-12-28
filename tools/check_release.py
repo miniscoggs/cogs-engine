@@ -5,8 +5,8 @@
     python tools/check_release.py --tag v0.0.1    and that the tag being released matches
 
 The places: COGS_VERSION, packages/engine/package.json, toolchains.json, the newest section of
-CHANGELOG.md and, in templates/game, the README's link to the guide and the setup action's tag in the
-CI workflow. verify.py's script checks run it without a tag.
+CHANGELOG.md and, in templates/game, the README's link to the guide. The version of the cogs tool that
+the CI workflow there installs must be cli.json's oldest. verify.py's script checks run it without a tag.
 """
 
 import argparse
@@ -14,6 +14,7 @@ import json
 import re
 import sys
 
+from make_game_repo import oldest_cli
 from verify import ENGINE_PACKAGE, REPO_ROOT, VERSION_FILE, VerifyError, engine_version
 
 TOOLCHAINS = REPO_ROOT / "toolchains.json"
@@ -35,10 +36,13 @@ def problems(tag):
         TOOLCHAINS: json.loads(TOOLCHAINS.read_text(encoding="utf-8"))["engine"],
         CHANGELOG: first_match(CHANGELOG, r"^## (\S+)"),  # the newest comes first
         TEMPLATE_README: first_match(TEMPLATE_README, r"/blob/v([^/]+)/docs/USING\.md"),
-        TEMPLATE_CI: first_match(TEMPLATE_CI, r"/setup-cogs@v(\S+)"),
     }
     found = [f"{path.relative_to(REPO_ROOT).as_posix()} has {value}, but {VERSION_FILE.name} sets "
              f"{version}" for path, value in stated.items() if value != version]
+    installed = first_match(TEMPLATE_CI, r'COGS_CLI_VERSION: "([^"]+)"')
+    if installed != oldest_cli():
+        found.append(f"{TEMPLATE_CI.relative_to(REPO_ROOT).as_posix()} installs cogs {installed}, but "
+                     f"cli.json's oldest is {oldest_cli()}")
     if tag is not None and tag != f"v{version}":
         found.append(f"the tag is {tag}, but {VERSION_FILE.name} sets {version}, so it must be "
                      f"v{version}")

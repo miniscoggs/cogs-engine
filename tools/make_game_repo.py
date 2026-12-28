@@ -8,7 +8,7 @@ Copies templates/game, which is the same for every game, and then the game's own
 those from templates/starter, the smallest game, with {{name}}, {{title}} and {{engine_version}}
 filled in: the title is by default the name in title case, the version this engine's. --game takes
 an existing game's: engine.toml, src/ and, when there are any, assets/, tests/, web/ and main.cpp.
-The CI workflow gets the setup action at the tag of the engine version that engine.toml names. <dir>
+The CI workflow gets the version of the cogs tool to install, the oldest that cli.json allows. <dir>
 must be empty or not exist. Makes no git repository.
 
 The --new command line is a promise: cli.json names it, and every released cogs tool runs it with
@@ -20,7 +20,6 @@ import json
 import re
 import string
 import sys
-import tomllib
 from pathlib import Path
 
 from build_paths import REPO_ROOT
@@ -33,8 +32,13 @@ STARTER = REPO_ROOT / "templates" / "starter"
 REQUIRED = ("engine.toml", "src")
 OPTIONAL = ("assets", "tests", "web", "main.cpp")
 CI_WORKFLOW = Path(".github/workflows/ci.yml")
-SETUP_ACTION_PATTERN = re.compile(rb"(/setup-cogs@)\S+")
+CLI_VERSION_PATTERN = re.compile(rb'(?<=COGS_CLI_VERSION: ")[^"]+')
 PLACEHOLDER_PATTERN = re.compile(rb"\{\{(name|title|engine_version)\}\}")
+
+
+def oldest_cli():
+    """The oldest version of the cogs tool that this engine works with."""
+    return json.loads((REPO_ROOT / "cli.json").read_text(encoding="utf-8"))["cli"]["minimum"]
 
 
 def game_files(game_dir):
@@ -49,9 +53,7 @@ def game_files(game_dir):
         for path in [source] if source.is_file() else source.rglob("*"):
             if path.is_file():
                 files[path.relative_to(game_dir)] = path.read_bytes()
-    engine = tomllib.loads(files[Path("engine.toml")].decode())["engine"]
-    files[CI_WORKFLOW] = SETUP_ACTION_PATTERN.sub(rb"\g<1>v" + engine["version"].encode(),
-                                                  files[CI_WORKFLOW])
+    files[CI_WORKFLOW] = CLI_VERSION_PATTERN.sub(oldest_cli().encode(), files[CI_WORKFLOW])
     return files
 
 

@@ -436,7 +436,9 @@ def check_first(output, summary, frames, picture, path):
 
 @contextlib.contextmanager
 def scratch_folder(prefix):
-    folder = Path(tempfile.mkdtemp(prefix=prefix, dir=REPO_ROOT / "build"))
+    build = REPO_ROOT / "build"
+    build.mkdir(exist_ok=True)  # not there yet when only the sample rehearsal has run
+    folder = Path(tempfile.mkdtemp(prefix=prefix, dir=build))
     try:
         yield folder
     finally:

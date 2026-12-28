@@ -11,44 +11,69 @@ concurrency:
   group: ci-${{ github.ref }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
+env:
+  COGS_CLI_VERSION: "0.1.0" # the cogs to install, which the install scripts read
+
 jobs:
   game:
-    name: ${{ matrix.target }}-${{ matrix.build }}
+    name: ${{ matrix.target }}
     runs-on: ${{ matrix.os }}
     strategy:
       fail-fast: false
       matrix:
-        # remove a target here, and below, if engine.toml has no table for it
-        target: [windows-msvc, macos, web]
-        build: [debug, release]
+        # remove a target here if engine.toml has no table for it
         include:
-          - target: windows-msvc
+          - target: windows
             os: windows-latest
+            preset: windows-msvc
           - target: macos
             os: macos-latest
+            preset: macos
           - target: web
             os: ubuntu-latest
+            preset: web
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
-      # the version in engine.toml: change both together
-      - uses: miniscoggs/cogs-engine/.github/actions/setup-cogs@v0.0.1
+      # before cogs is installed, as what is restored holds a cogs too
+      - name: Cache the engine and the tools
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
-          web: ${{ matrix.target == 'web' }}
+          path: ~/.cogs
+          key: cogs-${{ env.COGS_CLI_VERSION }}-${{ matrix.target }}-${{ hashFiles('engine.toml') }}
 
-      - name: Configure
-        run: cmake --preset ${{ matrix.target }}-${{ matrix.build }}
+      - name: Install cogs
+        if: runner.os != 'Windows'
+        shell: bash # fails when the download does
+        run: |
+          curl -fsSL "https://raw.githubusercontent.com/miniscoggs/cogs-cli/v$COGS_CLI_VERSION/install.sh" | sh
+          echo "$HOME/.cogs/bin" >> "$GITHUB_PATH"
 
-      - name: Build
-        run: cmake --build --preset ${{ matrix.target }}-${{ matrix.build }}
+      - name: Install cogs on Windows
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          irm "https://raw.githubusercontent.com/miniscoggs/cogs-cli/v$env:COGS_CLI_VERSION/install.ps1" | iex
+          "$env:USERPROFILE\.cogs\bin" >> $env:GITHUB_PATH
 
-      - name: Test
-        run: ctest --preset ${{ matrix.target }}-${{ matrix.build }} --no-tests=error
+      - name: Fetch the engine and the tools
+        run: cogs fetch --target ${{ matrix.target }}
+
+      - name: Build for debug
+        run: cogs build --target ${{ matrix.target }}
+
+      - name: Test the debug build
+        run: cogs test --target ${{ matrix.target }}
+
+      - name: Build for release
+        run: cogs build --target ${{ matrix.target }} --profile release
+
+      - name: Test the release build
+        run: cogs test --target ${{ matrix.target }} --profile release
 
       - name: Upload the game
-        if: matrix.build == 'release'
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: game-${{ matrix.target }}
-          path: build/${{ matrix.target }}-release/dist
+          path: build/${{ matrix.preset }}-release/dist
           if-no-files-found: error

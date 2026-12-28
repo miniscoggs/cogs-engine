@@ -234,6 +234,8 @@ python tools/tests/sample_rehearsal.py --all
 
 It works under `COGS_REHEARSAL_DIR` (by default `%TEMP%\cogs`). It commits a copy of this working tree to a new repository there, which stands in for GitHub, makes the sample game from the demo, and builds it with the engine fetched from that repository: native debug and `web-debug`, or with `--all` every debug, diagnostic and release preset (`--preset <name>` picks one). It proves that the game holds only the template's and its own files, passes its `ctest` tests, names no folder of this machine in its bundles, and runs from a moved copy when staged, and that each build holds the debug code `engine.toml` asks for and no more. Then it makes a new game from `templates/starter`, builds it with the first preset and runs its tests; where that is `web-debug`, as on Linux, it also plays the page in the browser `web_smoke.py` finds, without a tap and with one, and checks that the pictures (`untapped.png` and `tapped.png` in the starter's build folder) show the sprite and the line of text whole and centred. Each preset builds a whole engine, and so does the starter, so `--all` takes several minutes. It ends with `sample rehearsal: ok (...)`.
 
+With `COGS_CLI` set to a `cogs` program, eg one built with `cargo build --release` in a checkout of [cogs-cli](https://github.com/miniscoggs/cogs-cli), it also makes the starter with `cogs new`, then builds and tests it with `cogs`, for the first preset. The engine comes from an archive packed as GitHub packs a tag, and the cache starts empty, so every tool is downloaded: over 2 GB for web.
+
 ### The sample by hand
 
 From an "x64 Native Tools Command Prompt for VS 2022", with this checkout in `C:\src\cogs-engine` (use your own path):

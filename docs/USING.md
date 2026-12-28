@@ -1,36 +1,34 @@
 # Using Cogs
 
-How to make a game with Cogs. A game has a repository of its own, which names one version of the engine; configuring the game fetches that version and builds it with the game. The [README](../README.md) describes what the engine does and how to write scripts, scenes and UI.
+How to make a game with Cogs. A game has a repository of its own, which names one version of the engine. The command-line tool, [`cogs`](https://github.com/miniscoggs/cogs-cli), downloads that version and the tools that build it, then builds, tests and runs the game. The [README](../README.md) describes what the engine does and how to write scripts, scenes and UI.
 
 ## What to install
 
-| Tool | Version | For |
-| --- | --- | --- |
-| Git | any recent | fetching the engine |
-| CMake | 3.28 or later | every build |
-| Ninja | 1.13 | every build |
-| Python | 3.11 or later | every build |
-| Node | 24 | compiling and checking scripts |
-| Visual Studio 2022 with "Desktop development with C++" | toolset v143 | Windows builds |
-| Xcode | with the command line tools | macOS builds |
-| Emscripten SDK | 5.0.6 exactly | web builds |
+1. The compiler of the system you are on:
+   - **Windows:** Visual Studio 2022, or its Build Tools, with "Desktop development with C++".
+   - **macOS:** the Xcode command line tools, with `xcode-select --install`.
+   - **Linux:** nothing. Games are built there for the web only.
+2. [`cogs`](https://github.com/miniscoggs/cogs-cli#installing), with its install script.
 
-[toolchains.json](../toolchains.json) is the exact list for this version. Configure compares it with what is installed and warns or stops.
+`cogs doctor` says whether anything is missing. `cogs` downloads everything else: the engine, CMake, Ninja, Node, Python and, for web builds, Emscripten, each at the version the engine is built with.
 
 ## Start a game
 
-A game's repository is the files of [templates/game](../templates/game), which are the same in every game, and the game's own. A new game starts from the [starter](../templates/starter), the smallest one with the standard layout: a sprite, and a line of text that counts taps. From a clone of the engine:
-
 ```
-git clone --branch v0.0.1 https://github.com/miniscoggs/cogs-engine.git
-python cogs-engine/tools/make_game_repo.py --new --name my_game --title "My game" --out my_game
+cogs new my_game --title "My game"
+cd my_game
+cogs run
 ```
 
-The folder given to `--out` must be empty or not exist. No git repository is made. `--name` is the `name` of [engine.toml](#enginetoml): lower-case letters, digits and underscores, starting with a letter, but not a name the build uses itself (eg `test`, `install` or `scripts`) or one that starts with `cogs_`. Without `--title` the title is made from it. The sprite and the text are at the top of `src/view/play.ts`, the rule that counts is `src/rules/taps.ts` and the keys are in `src/control/controls.ts`.
+This makes the folder `my_game` with the newest engine version, or the one `--engine` names, then builds the game and plays it. The first build takes some minutes, as it downloads the tools and compiles the engine. No git repository is made.
 
-The demo, [Cog Catcher](../apps/demo), is a whole game to read: `--game cogs-engine/apps/demo` in place of `--new`, `--name` and `--title` writes a copy of it.
+The name is the `name` of [engine.toml](#enginetoml): lower-case letters, digits and underscores, starting with a letter, but not a name the build uses itself (eg `test`, `install` or `scripts`) or one that starts with `cogs_`. Without `--title` the title is made from it. `--path` names another folder, which must be empty or not exist.
 
-On Windows, keep the game in a folder with a short path. The fetched sources nest deeply and paths are limited to 260 characters.
+The game is the [starter](../templates/starter), the smallest one with the standard layout: a sprite, and a line of text that counts taps. Both are at the top of `src/view/play.ts`, the rule that counts is `src/rules/taps.ts` and the keys are in `src/control/controls.ts`. The other files are those of [templates/game](../templates/game), the same in every game.
+
+The demo, [Cog Catcher](../apps/demo), is a whole game to read. With a clone of the engine and Python 3.11 or later, `python cogs-engine/tools/make_game_repo.py --game cogs-engine/apps/demo --out cog_catcher` writes a copy of it.
+
+On Windows, keep the game in a folder with a short path. Build folders nest deeply and paths are limited to 260 characters.
 
 ## engine.toml
 
@@ -87,21 +85,22 @@ The lint rules hold `src/rules/` and `src/bots/` to a subset of TypeScript that 
 
 ## Build and run
 
-Run CMake from a shell that has the target's toolchain:
-
-- **Windows:** an "x64 Native Tools Command Prompt for VS 2022".
-- **macOS:** a terminal with the Xcode command line tools.
-- **Web:** a shell where `emsdk_env` has run, which sets `EMSDK`.
+In the game's folder, or any folder inside it:
 
 ```
-cmake --preset windows-msvc-debug
-cmake --build --preset windows-msvc-debug
-ctest --preset windows-msvc-debug
+cogs run                        build the game and play it
+cogs test                       build it and run its tests
+cogs build --profile release    build what players get
 ```
 
-The presets are `windows-msvc-`, `macos-` and `web-`, each ending in `debug`, `diagnostic` or `release`. The first configure downloads the engine and its dependencies and runs `npm ci` in the engine's folder. A game has no `package.json` of its own.
+- `--target` is `windows`, `macos` or `web`: by default the system you are on, and `web` on Linux. A Windows game is built on Windows and a macOS one on macOS; web builds work on all three.
+- `--profile` is `debug`, the default, `diagnostic` or `release`; see [below](#build-kinds-and-the-debug-flag).
+- What follows `--` in `cogs run` goes to the game, eg `cogs run --profile release -- --debug`.
+- For web, `cogs run` serves the page to this computer only and opens it in your browser. Ctrl+C stops it.
 
-A debug build's executable is `build/<preset>/<name>.exe` on Windows. Diagnostic and release builds are staged in `build/<preset>/dist/<name>/`, a folder that runs wherever it is copied. On web, serve the folder that holds `<name>.html` with any local web server, eg `python -m http.server`.
+`cogs help <command>` lists every option.
+
+A build is in `build/<preset>/`, where the preset is `windows-msvc-`, `macos-` or `web-` and the profile. A debug build's executable is `<name>.exe` there, or `<name>` on macOS. Diagnostic and release builds are staged in `build/<preset>/dist/<name>/`, a folder that runs wherever it is copied; on web it is what you upload to a web server. A game has no `package.json` of its own.
 
 ## Build kinds and the debug flag
 
@@ -116,29 +115,25 @@ A `flag` release looks and behaves like any release until it is started with `--
 
 ## A local engine checkout
 
-To build against an engine folder on your machine, set `COGS_ENGINE_DIR` to it, as an environment variable or with `cmake --preset <preset> -DCOGS_ENGINE_DIR=<folder>`. Nothing is fetched, and `.cogs/engine` leads there. A checkout of another version than `engine.toml` names only warns, while a fetched one stops configure.
-
-The choice is kept in the build tree. To go back to the fetched engine, unset the variable and delete `build/<preset>/`.
-
-`COGS_ENGINE_REPOSITORY` names another git repository to fetch from, eg a fork.
+To build against an engine folder on your machine, give any command `--engine-dir <folder>`, or set the environment variable `COGS_ENGINE_DIR` to it. No engine is fetched, and `.cogs/engine` leads there. A checkout of another version than `engine.toml` names only warns. The next command without either goes back to the fetched engine and builds the game afresh.
 
 ## The cache
 
-Downloads go in `.cache/` in the game's folder: the engine and its dependencies (`cpm/`), Dawn (`dawn/`) and tools (`tools/`). Set `COGS_CACHE_DIR`, as an environment variable or a CMake cache variable, to keep them elsewhere. Several games may share one folder, also while they build at the same time. The template keeps `.cache/`, `.cogs/` and `build/` out of git.
+`cogs` keeps what it downloads in `.cogs` in your home folder, or in the folder the environment variable `COGS_HOME` names, and all your games share it: the engine versions, the tools, and the libraries the engine is built with. `cogs cache list` shows it and `cogs cache clean` removes parts of it; see [its guide](https://github.com/miniscoggs/cogs-cli#the-cache). The compiled engine is not shared: each game has its own, in `build/`. `cogs fetch` downloads all a game needs without building it, eg before you go offline.
 
 ## Hot reload
 
-Configure a debug preset, then from the game's folder:
+On Windows and macOS:
 
 ```
-python .cogs/engine/tools/dev.py <name> --build-dir build/windows-msvc-debug
+cogs run --watch
 ```
 
-This builds the game, starts it and reloads it each time its TypeScript changes, keeping its state. The first pass may print type errors from the engine's own sources, which a normal build does not have. Arguments after `--` go to the game. There is no hot reload on web or in diagnostic and release builds.
+This builds the game, starts it and reloads it each time its TypeScript changes, keeping its state. The first pass may print type errors from the engine's own sources, which a normal build does not have. There is no hot reload on web or in diagnostic and release builds.
 
 ## Tests
 
-`ctest --preset <preset>` is a game's whole check:
+`cogs test` builds a game and runs its whole check:
 
 | Test | What it does |
 | --- | --- |
@@ -151,9 +146,9 @@ Tests import `describe`, `it` and `expect` from `@cogs/engine/testing`; see [Scr
 
 ## CI on GitHub
 
-The template's `.github/workflows/ci.yml` builds and tests the `debug` and `release` presets of Windows, macOS and web on every push and pull request, and uploads each release's staged folder. If the game does not support a target, take it out of the workflow's matrix.
+The template's `.github/workflows/ci.yml` installs `cogs`, then builds and tests the game for Windows, macOS and web, each for debug and for release, on every push and pull request, and uploads each release's staged folder. If the game does not support a target, take it out of the workflow's matrix.
 
-The engine's `setup-cogs` action installs the tools. The tag it is used at is the engine version again, so change it together with `version` in `engine.toml`; `make_game_repo.py` writes it for a new game.
+`COGS_CLI_VERSION` at the top is the version of `cogs` it installs, for a new game the oldest that works with its engine. The engine is the one `engine.toml` names. Everything `cogs` downloads is kept between runs until `engine.toml` or that version changes.
 
 ## Reports
 
@@ -165,13 +160,40 @@ A [report](../README.md#reports) is a file that holds a whole game, so that it c
 
 `--storage <folder>` puts them, with the saves and settings, in a folder of your choosing.
 
-A build saves one when it gives up on a script, and a diagnostic or release build on Windows or macOS after a crash, at its next start. A debug build also saves one from the console's `report` command and the error panel's button. To watch one, start a debug build with `--replay <report.json>`; the game's `src/debug/main.ts` must import `@cogs/engine/debug/dev/replay_player`, as the demo's does.
+A build saves one when it gives up on a script, and a diagnostic or release build on Windows or macOS after a crash, at its next start. A debug build also saves one from the console's `report` command and the error panel's button. To watch one, start a debug build with `cogs run -- --replay <report.json>`; the game's `src/debug/main.ts` must import `@cogs/engine/debug/dev/replay_player`, as the demo's does.
 
-Reports in `tests/` are not run by `ctest`.
+Reports in `tests/` are not run by `cogs test`.
+
+## Building without cogs
+
+The template's files also build a game with CMake alone, which someone working on the engine may want. Install these besides the compiler; [toolchains.json](../toolchains.json) is the exact list for this version, and configure compares it with what is installed and warns or stops:
+
+| Tool | Version | For |
+| --- | --- | --- |
+| Git | any recent | fetching the engine |
+| CMake | 3.28 or later | every build |
+| Ninja | 1.13 | every build |
+| Python | 3.11 or later | every build |
+| Node | 24 | compiling and checking scripts |
+| Emscripten SDK | 5.0.6 exactly | web builds |
+
+Run CMake from a shell that has the target's toolchain: on Windows an "x64 Native Tools Command Prompt for VS 2022", and for web one where `emsdk_env` has run, which sets `EMSDK`.
+
+```
+cmake --preset windows-msvc-debug
+cmake --build --preset windows-msvc-debug
+ctest --preset windows-msvc-debug
+```
+
+- The first configure fetches the tag `v<version>` of the engine with git and runs `npm ci` in the engine's folder. `COGS_ENGINE_REPOSITORY` names another git repository to fetch from, eg a fork.
+- `COGS_ENGINE_DIR`, as an environment variable or with `-DCOGS_ENGINE_DIR=<folder>`, names an engine folder to use instead. The choice is kept in the build tree: to go back, unset the variable and delete `build/<preset>/`.
+- Downloads go in `.cache/` in the game's folder. `COGS_CACHE_DIR`, given in either way, keeps them elsewhere. Several games may share one folder, also while they build at the same time.
+- `python .cogs/engine/tools/dev.py <name> --build-dir build/windows-msvc-debug` is hot reload, once that preset is configured.
+- `python tools/make_game_repo.py --new --name my_game --out <folder>`, in a clone of the engine, makes a new game.
 
 ## Not there yet
 
 - `@cogs/engine` is not published to a package registry. It comes with the engine the build uses.
-- There is no command-line tool to create a game or move it to another version. To move, change `version` in `engine.toml` and the tag in `.github/workflows/ci.yml`, read that section of the [changelog](../CHANGELOG.md) and copy over any changes to the template's files.
+- No command moves a game to another engine version. Change `version` in `engine.toml`, read that version's section of the [changelog](../CHANGELOG.md) and copy over any changes to the template's files.
 
 The [changelog](../CHANGELOG.md) lists the other known limits.
