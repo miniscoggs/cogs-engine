@@ -15,17 +15,12 @@ Code and configuration that was written on Windows but only runs on macOS or in 
 - `npm ci` at configure on macOS: `find_program` is assumed to find `npm` on the `PATH` CMake was started with.
 - The engine's web shell (`_cogs_generate_shell` in `cmake/cogs_scripts.cmake`) and the page hooks that `cogs_dev` adds to an app's link (`engine/dev/CMakeLists.txt`): built and opened on Windows only. Emscripten on macOS and Linux is assumed to take the same options.
 
-- `cogs_add_game` on macOS (`cmake/cogs_game.cmake`): `<name>_smoke` opens a window on the real GPU there, as only Windows has a software adapter, and has not run. Check `demo_smoke` passes, on a CI runner too.
 - `templates/game/cmake/cogs_bootstrap.cmake` fetching the engine: it has fetched a commit of a local repository on Windows, not the tag `v<version>` from GitHub. `tools/tests/sample_rehearsal.py` fetches a branch of that name from a local repository.
 - `templates/game/CMakePresets.json` and `tools/tests/sample_rehearsal.py` on macOS: the presets are this repository's, and neither has run there. Check `python tools/verify.py --sample` passes. Then `python tools/tests/sample_rehearsal.py --all`, whose macOS release must need `--debug` as the Windows one does.
 - The `macos-diagnostic` preset, here and in `templates/game`: the diagnostic profile has been built and run on Windows and built for web there. Check `python tools/verify.py --preset macos-diagnostic` passes.
 - `--debug` in an app with `DEBUG_FLAG` (`tests/debug_tools`, `debug_flag_app`): the two `debug flag` smoke runs of `verify.py` have run only on Windows. Check they pass on macOS, where the grave key's position differs between ANSI and ISO keyboards.
-- `_cogs_stage_app` in `cmake/cogs_scripts.cmake` on macOS: a staged game looks for `libwebgpu_dawn.dylib` beside itself (`@executable_path`), which assumes the library's install name is `@rpath/libwebgpu_dawn.dylib`. Check `python tools/verify.py --preset macos-release` passes its moved copy smoke.
-- `cmake/cogs_private_paths.cmake` on macOS: `-ffile-prefix-map` is passed for C, C++ and Objective-C. Check Apple Clang takes it and the private paths check of `macos-release` finds nothing.
 - `python tools/tests/sample_rehearsal.py --preset web-release`, and a staged web page in a browser: the files in `dist/demo/` are only checked to be there and to name no folder. Check one opens from a local web server.
-- The report saved at the last rung (`run_errors_smoke` in `tools/verify.py`, runs `frames` and `writer`): it has run only on Windows. Check both pass on macOS, where the log lines the engine keeps come through another log output.
-- The crash handler on macOS (`install_handlers` in `engine/core/src/crash_handler.cpp`): its `sigaction` code has never been compiled. Check it builds with Apple Clang 14 at deployment target 12.0.
-- The three crash runs of `verify.py` (`run_crash_smoke`) on macOS: `SA_RESETHAND` is assumed to end the process by the same signal once the handler returns, so the exit codes are -11, -6 and -6, and an uncaught C++ exception to reach `std::terminate` through Cocoa's event loop. Check `macos-release` and `macos-diagnostic` pass them.
+- The crash handler on macOS (`install_handlers` in `engine/core/src/crash_handler.cpp`): it builds with Apple Clang 21 at deployment target 12.0. Check Apple Clang 14 builds it too.
 - A stack overflow on macOS: the handler runs on a stack of its own on the main thread alone. No run overflows one, on Windows either.
 
 ## CI
@@ -41,11 +36,8 @@ Code and configuration that was written on Windows but only runs on macOS or in 
 - The template's CI on web: only `EMSDK` is set there, not the rest of `emsdk_env`. On Windows that is enough to configure, build and test.
 - The template's CI on Windows and macOS: `<name>_smoke` opens a window on a hosted runner in debug and release.
 - `ci.yml` diagnostic jobs: `web-diagnostic` and `macos-diagnostic` are new there. Check their time, as each also builds its control apps.
-- `ci.yml` `sample` job: `setup-cogs` with `web: true` has not run on Windows. Check that emsdk installs and activates under Git Bash, and that `verify.py --sample` passes with the rehearsal in the runner's temporary folder.
 - CMake older than 4 (`cmake.minimum` in `toolchains.json` is 3.28): only 3.31 has built a game, on Windows, by hand. No job uses an old one, so check which CMake each runner has.
 - Artifacts of staged folders: a zip from `actions/upload-artifact` drops the executable bit, so a downloaded macOS game needs `chmod +x`.
-- `ci.yml` `macos-release`: the job is new and has not run yet. Check it passes, its release checks included: they configure `macos-debug` in the same job and build `scripted_fixture_app` there as their control.
-- The release checks on `ubuntu-latest` (`web-release`) build the `web-debug` control apps in the same job, which has only run on Windows. Check the job's time stays reasonable.
 - `engine/input/src/input.cpp` at a pixel density above 1: pointer positions are SDL's window coordinates times `SDL_GetWindowPixelDensity` (mouse) or the normalised finger position times the window's pixel size (touch). A click lands exactly under the pointer on a Retina Mac (see Resolved), but no window asks for `SDL_WINDOW_HIGH_PIXEL_DENSITY`, so the window there is 1280x720 pixels at density 1 and the scaling has still only run at 1. Check it once a window is created at a higher density. On a touch screen in Chrome, check one tap prints `confirm pressed 1 times` in the playground (the browser's compatibility mouse events must arrive as SDL's `SDL_TOUCH_MOUSEID` mouse, which `Input` drops, or not at all).
 - `engine/audio` in Chrome: sound is heard (see Resolved). Still to check: the console shows no `cogs: audio:` line.
 - `ci.yml` artifacts: the native playground mounts `assets/` and `packages/engine/assets/` by the absolute source path it was built at, so the uploaded `.exe` (with its DLLs) or macOS binary is for inspection and size, not for running elsewhere, and the debug demo is the same (its diagnostic and release builds, in `dist/demo/`, can be moved); the web artifact (`.html`, `.js`, `.wasm`, `.data`) is self-contained.
@@ -149,3 +141,11 @@ Code and configuration that was written on Windows but only runs on macOS or in 
 - The errors smoke on macOS: all six runs pass on `macos-latest`, Resume pressed in the error panel included, in a 1280x720 window shrunk to 1024x645.
 - `cmake/cogs_toolchains.cmake` on macOS: configure passes with AppleClang, gives no Node or Ninja warning on `macos-latest` with the setup action, and an Xcode older than 26 (14.2 on macOS 12) links the Dawn package.
 - `.github/actions/setup-cogs`: the step that reads `toolchains.json` through `$GITHUB_ACTION_PATH` works on all three runners, Windows included, and `fromJSON` gives each setup step its version.
+- `cogs_add_game` on macOS (`cmake/cogs_game.cmake`): `demo_smoke` passes on `macos-latest` in the release build, on the runner's paravirtual Metal adapter.
+- `_cogs_stage_app` in `cmake/cogs_scripts.cmake` on macOS: the staged demo finds `libwebgpu_dawn.dylib` beside itself; `macos-release` passes its moved copy smoke, from a folder with a space and an accent in its name.
+- `cmake/cogs_private_paths.cmake` on macOS: Apple Clang 21 takes `-ffile-prefix-map`, and the private paths check of `macos-release` finds none in 12 files.
+- The report saved at the last rung (`run_errors_smoke` in `tools/verify.py`) on macOS: the runs `frames` and `writer` pass on `macos-latest`, and both reports replay.
+- The three crash runs of `verify.py` (`run_crash_smoke`) on macOS: `macos-release` passes them with exit codes -11, -6 and -6, an uncaught C++ exception included, and each report is saved by the next run and replays.
+- `ci.yml` `sample` job: `setup-cogs` with `web: true` works on Windows, and `verify.py --sample` passes in the runner's temporary folder in under five minutes.
+- `ci.yml` `macos-release`: the job passes in about nine minutes, its release checks and their `macos-debug` control apps included.
+- The release checks on `ubuntu-latest` (`web-release`): the job takes about four minutes with its `web-debug` control apps.
