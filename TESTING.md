@@ -342,6 +342,6 @@ These cannot be checked until the hardware is on hand; `docs/BRINGUP.md` lists e
 
 - **A real controller.** Only simulated pads have run: buttons, sticks, labels, capture, hot-plugging and, in a browser, the Gamepad API.
 - **A phone or touch screen.** Touch, the safe area of a notched screen, a high display scale, and saving when the app goes to the background.
-- **The Mac.** The `macos-*` presets, Metal, Core Audio, Retina pixel density, where files are kept, and Lua, sol2 and Clay under Apple Clang 14.
-- **CI.** The workflows have only been linted since Foundation 3, the UI pictures step among them.
+- **The Mac.** CI builds and tests the `macos-*` presets on Apple silicon, and builds the starter game there with `cogs`. Still open: a window at a Retina pixel density above 1, and Lua, sol2 and Clay under Apple Clang 14.
+- **The release workflow and the game template's own CI.** `release.yml` and `templates/game/.github/workflows/ci.yml` have only been linted. They need a released `cogs`.
 - **Web by eye and ear.** The demo has only run in headless Edge and Chromium: how it looks, sounds and goes fullscreen in a real browser, and the error panel there, are unchecked.
