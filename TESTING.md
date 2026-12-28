@@ -1,6 +1,6 @@
 # Testing Cogs by hand
 
-How to build and run the apps, the Cog Catcher demo, the widget gallery and the Foundation 1 playground, on Windows and in Chrome, what to try by mouse, keyboard, controller and touch, and what you should see and hear. Every command runs from the repo root in a plain PowerShell (no Developer Prompt and no `emsdk_env` needed; the scripts find Visual Studio and `C:\emsdk` themselves).
+How to build and run the apps, the Cog Catcher demo, the widget gallery and the playground, on Windows and in Chrome, what to try by mouse, keyboard, controller and touch, and what you should see and hear. Every command runs from the repo root in a plain PowerShell (no Developer Prompt and no `emsdk_env` needed; the scripts find Visual Studio and `C:\emsdk` themselves).
 
 ## One command proves the local build
 

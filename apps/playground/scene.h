@@ -1,7 +1,7 @@
 #pragma once
 
 // The playground's own tiny scene interface: one piece of content at a time, picked with
-// --scene. Not the engine's scene system, which comes in Foundation 2.
+// --scene. Not the engine's scene system, which games use from TypeScript.
 
 #include "cogs/assets/assets.h"
 #include "cogs/audio/audio.h"

@@ -2,13 +2,13 @@
 
 Cogs is a C++20 game engine built on SDL3 and WebGPU (Dawn natively, Emdawnwebgpu on the web). It targets Windows, macOS and the web.
 
-The engine is being built in foundations. Foundation 1 puts the engine on screen everywhere: a window and fixed-timestep loop, a render interface, sprites, MSDF text, input, audio, a debug overlay and CI. Foundation 2 adds games written in TypeScript (compiled to Lua): a view tree, scenes, tweens, a game clock, hot reload, a headless test runner and Cog Catcher, a small demo game. Foundation 3 adds what a game's menus need: layout (the optional `ui` module), UI components and widgets, pointer, keyboard, controller and touch input with rebinding, saved settings and progress, and recovery from script errors.
+It has a window and fixed-timestep loop, a render interface, sprites, MSDF text, input, audio and a debug overlay. Games are written in TypeScript, compiled to Lua, with a view tree, scenes, tweens, a game clock, hot reload and a headless test runner; Cog Catcher is a small demo game. For a game's menus there is layout (the optional `ui` module), UI components and widgets, pointer, keyboard, controller and touch input with rebinding, saved settings and progress, and recovery from script errors.
 
 To make a game with it, start at [docs/USING.md](./docs/USING.md). What changed in each version is in [CHANGELOG.md](./CHANGELOG.md).
 
 ## Layout
 
-`engine/<module>/` are the C++ static libraries (`core`, `input`, `render`, `assets`, `audio`, `debug`, `script`, `view`, `ui`, `game`, `dev`); `packages/engine` is `@cogs/engine`, the TypeScript runtime games import; `apps/playground` is the Foundation 1 app, `apps/demo` is Cog Catcher (`engine.toml`, `src/rules`, `src/view`, `src/control`, `src/bots`, `src/main.ts`) and `apps/headless` is the script test runner; `templates/game` holds the files every game's repository starts with and `templates/starter` the smallest game to put in it; `cmake/` holds the functions a game is built with; `docs/` holds the guide, the toolchain list's notes and what is still to be checked; `tests/` holds the C++ tests, fixtures and the scripted fixture app; `tools/` holds `verify.py`, `dev.py` and the smoke scripts.
+`engine/<module>/` are the C++ static libraries (`core`, `input`, `render`, `assets`, `audio`, `debug`, `script`, `view`, `ui`, `game`, `dev`); `packages/engine` is `@cogs/engine`, the TypeScript runtime games import; `apps/playground` shows the C++ side alone, with no scripts, `apps/demo` is Cog Catcher (`engine.toml`, `src/rules`, `src/view`, `src/control`, `src/bots`, `src/main.ts`) and `apps/headless` is the script test runner; `templates/game` holds the files every game's repository starts with and `templates/starter` the smallest game to put in it; `cmake/` holds the functions a game is built with; `docs/` holds the guide, the toolchain list's notes and what is still to be checked; `tests/` holds the C++ tests, fixtures and the scripted fixture app; `tools/` holds `verify.py`, `dev.py` and the smoke scripts.
 
 ## Build and test
 
