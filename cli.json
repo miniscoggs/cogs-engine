@@ -1,0 +1,164 @@
+{
+  "about": "What a cogs command-line tool must know about this engine version. docs/TOOLCHAINS.md explains the keys. Released tools read this file: keys may be added, never renamed or removed, without raising schema.",
+  "schema": 1,
+  "engine": "0.0.1",
+  "cli": { "minimum": "0.1.0" },
+  "presets": {
+    "windows": "windows-msvc",
+    "macos": "macos",
+    "web": "web"
+  },
+  "profiles": ["debug", "diagnostic", "release"],
+  "commands": {
+    "new": ["tools/make_game_repo.py", "--new"],
+    "watch": ["tools/dev.py"]
+  },
+  "tools": {
+    "cmake": {
+      "version": "4.5.2",
+      "hosts": {
+        "windows-x64": {
+          "url": "https://github.com/Kitware/CMake/releases/download/v4.5.2/cmake-4.5.2-windows-x86_64.zip",
+          "sha256": "146cb18047db605762c0ac1297fc52236d6d03ac0b866a40bbd680534d96d01d",
+          "strip": 1,
+          "bin": "bin"
+        },
+        "macos-arm64": {
+          "url": "https://github.com/Kitware/CMake/releases/download/v4.5.2/cmake-4.5.2-macos-universal.tar.gz",
+          "sha256": "55d0cc30ab949dfa074a84cce5b90b45554ed035e032cd6470bc8dae09e86778",
+          "strip": 1,
+          "bin": "CMake.app/Contents/bin"
+        },
+        "macos-x64": {
+          "url": "https://github.com/Kitware/CMake/releases/download/v4.5.2/cmake-4.5.2-macos-universal.tar.gz",
+          "sha256": "55d0cc30ab949dfa074a84cce5b90b45554ed035e032cd6470bc8dae09e86778",
+          "strip": 1,
+          "bin": "CMake.app/Contents/bin"
+        },
+        "linux-x64": {
+          "url": "https://github.com/Kitware/CMake/releases/download/v4.5.2/cmake-4.5.2-linux-x86_64.tar.gz",
+          "sha256": "0a00a79ae6bf9f829d9b88a9b1a770db7a5d6fc188cc18cdec698916ec9c257a",
+          "strip": 1,
+          "bin": "bin"
+        }
+      }
+    },
+    "ninja": {
+      "version": "1.13.0",
+      "hosts": {
+        "windows-x64": {
+          "url": "https://github.com/ninja-build/ninja/releases/download/v1.13.0/ninja-win.zip",
+          "sha256": "beb3c1bfcd01d352cb46586a4677b0a49a93b7bb668cfa5d0695283e1d8efb61",
+          "strip": 0,
+          "bin": "."
+        },
+        "macos-arm64": {
+          "url": "https://github.com/ninja-build/ninja/releases/download/v1.13.0/ninja-mac.zip",
+          "sha256": "229314c7ef65e9c11d19f84e5f4bb374105a4f21f64ed55e8f403df765ab52a7",
+          "strip": 0,
+          "bin": "."
+        },
+        "macos-x64": {
+          "url": "https://github.com/ninja-build/ninja/releases/download/v1.13.0/ninja-mac.zip",
+          "sha256": "229314c7ef65e9c11d19f84e5f4bb374105a4f21f64ed55e8f403df765ab52a7",
+          "strip": 0,
+          "bin": "."
+        },
+        "linux-x64": {
+          "url": "https://github.com/ninja-build/ninja/releases/download/v1.13.0/ninja-linux.zip",
+          "sha256": "46aa8ad0a431e9b6e39f6ca0abc47bf8b13be094e3ac7d0f6d39e94bbdc746f9",
+          "strip": 0,
+          "bin": "."
+        }
+      }
+    },
+    "node": {
+      "version": "24.24.0",
+      "hosts": {
+        "windows-x64": {
+          "url": "https://nodejs.org/dist/v24.24.0/node-v24.24.0-win-x64.zip",
+          "sha256": "97cde0e6f2bfc44422cdb37ea507ca06f257b8bd70852ee532d44684e46561fc",
+          "strip": 1,
+          "bin": "."
+        },
+        "macos-arm64": {
+          "url": "https://nodejs.org/dist/v24.24.0/node-v24.24.0-darwin-arm64.tar.gz",
+          "sha256": "a729e07b7a04780eaf657544ab0a6d6c25a64a06f835cbc4caf50d9fe4126e14",
+          "strip": 1,
+          "bin": "bin"
+        },
+        "macos-x64": {
+          "url": "https://nodejs.org/dist/v24.24.0/node-v24.24.0-darwin-x64.tar.gz",
+          "sha256": "584e8ea7a28ae61bd74d550c23883026b6febf7c0def35588a0ff62128875272",
+          "strip": 1,
+          "bin": "bin"
+        },
+        "linux-x64": {
+          "url": "https://nodejs.org/dist/v24.24.0/node-v24.24.0-linux-x64.tar.gz",
+          "sha256": "dde10a3a9dc4b3a942ecd0aef322dd9ed3ad869eebe7988cfba8101efd6ea937",
+          "strip": 1,
+          "bin": "bin"
+        }
+      }
+    },
+    "python": {
+      "version": "3.13.18",
+      "hosts": {
+        "windows-x64": {
+          "url": "https://github.com/astral-sh/python-build-standalone/releases/download/20261215/cpython-3.13.18%2B20261215-x86_64-pc-windows-msvc-install_only.tar.gz",
+          "sha256": "92289fa6f7d1a60d0f2d16518af4e18061a6a2f9408876ff8b74a7c7e87c212b",
+          "strip": 1,
+          "bin": "."
+        },
+        "macos-arm64": {
+          "url": "https://github.com/astral-sh/python-build-standalone/releases/download/20261215/cpython-3.13.18%2B20261215-aarch64-apple-darwin-install_only.tar.gz",
+          "sha256": "181427362c2020b901e316118aecf7f1c8960a5cba34981c597e2dde35b01793",
+          "strip": 1,
+          "bin": "bin"
+        },
+        "macos-x64": {
+          "url": "https://github.com/astral-sh/python-build-standalone/releases/download/20261215/cpython-3.13.18%2B20261215-x86_64-apple-darwin-install_only.tar.gz",
+          "sha256": "7acd7e68e2acfc14a3ef90b9b542083a098cd2a34372827cc3169482b7516391",
+          "strip": 1,
+          "bin": "bin"
+        },
+        "linux-x64": {
+          "url": "https://github.com/astral-sh/python-build-standalone/releases/download/20261215/cpython-3.13.18%2B20261215-x86_64-unknown-linux-gnu-install_only.tar.gz",
+          "sha256": "f047c0214cc4e037b2189b0d48be9e499bb51d8342fe981d4584b2e1414f9740",
+          "strip": 1,
+          "bin": "bin"
+        }
+      }
+    },
+    "emsdk": {
+      "version": "5.0.6",
+      "emscripten": "5.0.6",
+      "hosts": {
+        "windows-x64": {
+          "url": "https://github.com/emscripten-core/emsdk/archive/refs/tags/5.0.6.tar.gz",
+          "sha256": "7f493352832c622934bb255ef8fd4bebaef78ac90971f60a64eaee8332e149b2",
+          "strip": 1,
+          "bin": "."
+        },
+        "macos-arm64": {
+          "url": "https://github.com/emscripten-core/emsdk/archive/refs/tags/5.0.6.tar.gz",
+          "sha256": "7f493352832c622934bb255ef8fd4bebaef78ac90971f60a64eaee8332e149b2",
+          "strip": 1,
+          "bin": "."
+        },
+        "macos-x64": {
+          "url": "https://github.com/emscripten-core/emsdk/archive/refs/tags/5.0.6.tar.gz",
+          "sha256": "7f493352832c622934bb255ef8fd4bebaef78ac90971f60a64eaee8332e149b2",
+          "strip": 1,
+          "bin": "."
+        },
+        "linux-x64": {
+          "url": "https://github.com/emscripten-core/emsdk/archive/refs/tags/5.0.6.tar.gz",
+          "sha256": "7f493352832c622934bb255ef8fd4bebaef78ac90971f60a64eaee8332e149b2",
+          "strip": 1,
+          "bin": "."
+        }
+      }
+    }
+  }
+}

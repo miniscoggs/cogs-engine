@@ -17,11 +17,11 @@ Code and configuration that was written on Windows but only runs on macOS or in 
 
 - `templates/game/cmake/cogs_bootstrap.cmake` fetching the engine: it has fetched a commit of a local repository on Windows, not the tag `v<version>` from GitHub. `tools/tests/sample_rehearsal.py` fetches a branch of that name from a local repository.
 - `templates/game/CMakePresets.json` and `tools/tests/sample_rehearsal.py` on macOS: the presets are this repository's, and neither has run there. Check `python tools/verify.py --sample` passes. Then `python tools/tests/sample_rehearsal.py --all`, whose macOS release must need `--debug` as the Windows one does.
-- The `macos-diagnostic` preset, here and in `templates/game`: the diagnostic profile has been built and run on Windows and built for web there. Check `python tools/verify.py --preset macos-diagnostic` passes.
-- `--debug` in an app with `DEBUG_FLAG` (`tests/debug_tools`, `debug_flag_app`): the two `debug flag` smoke runs of `verify.py` have run only on Windows. Check they pass on macOS, where the grave key's position differs between ANSI and ISO keyboards.
+- The `macos-diagnostic` preset in `templates/game`: this repository's own passes (see Resolved), but no game has been built with the template's.
 - `python tools/tests/sample_rehearsal.py --preset web-release`, and a staged web page in a browser: the files in `dist/demo/` are only checked to be there and to name no folder. Check one opens from a local web server.
 - The crash handler on macOS (`install_handlers` in `engine/core/src/crash_handler.cpp`): it builds with Apple Clang 21 at deployment target 12.0. Check Apple Clang 14 builds it too.
 - A stack overflow on macOS: the handler runs on a stack of its own on the main thread alone. No run overflows one, on Windows either.
+- The macOS archives in `cli.json`, and the Windows ones: their SHA-256 and the place of the program in each are checked, but only the Linux programs have been started. Check each starts on its own system, and that `emsdk install` works on both from the tag's archive, which is not a git clone, as it does on Linux.
 
 ## CI
 
@@ -149,3 +149,5 @@ Code and configuration that was written on Windows but only runs on macOS or in 
 - `ci.yml` `sample` job: `setup-cogs` with `web: true` works on Windows, and `verify.py --sample` passes in the runner's temporary folder in under five minutes.
 - `ci.yml` `macos-release`: the job passes in about nine minutes, its release checks and their `macos-debug` control apps included.
 - The release checks on `ubuntu-latest` (`web-release`): the job takes about four minutes with its `web-debug` control apps.
+- The `macos-diagnostic` preset of this repository: `python tools/verify.py --preset macos-diagnostic` passes in 660 s.
+- `--debug` in an app with `DEBUG_FLAG` (`tests/debug_tools`, `debug_flag_app`) on macOS: both `debug flag` smoke runs of `verify.py` pass in `macos-debug` and `macos-diagnostic`. Which key opens the console on an ISO keyboard is still to check (see the grave key's line above).

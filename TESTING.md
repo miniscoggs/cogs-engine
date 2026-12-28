@@ -304,7 +304,7 @@ python tools/release_notes.py
 
 The first two print `ok`. The third prints what the GitHub release will say: the changelog's `0.0.1` section, then the table of tools.
 
-To see them fail, change `ninja` in [toolchains.json](./toolchains.json) to `1.12.0`. `check_toolchains.py` then names `docs/TOOLCHAINS.md` and `.github/workflows/dawn.yml`, which still say `1.13.0`, and configuring the sample above again (`cmake --preset windows-msvc-release` in `C:\cogs-sample`) warns `Cogs: Ninja 1.12.0 is wanted (toolchains.json), found` and your version. Put it back afterwards. A wrong Emscripten or compiler stops configure instead of warning. `python tools/check_release.py --tag v0.0.2` fails and says the tag must be `v0.0.1`.
+To see them fail, change `ninja` in [toolchains.json](./toolchains.json) to `1.12.0`. `check_toolchains.py` then names `docs/TOOLCHAINS.md`, `.github/workflows/dawn.yml` and `cli.json`, which still say `1.13.0`, and configuring the sample above again (`cmake --preset windows-msvc-release` in `C:\cogs-sample`) warns `Cogs: Ninja 1.12.0 is wanted (toolchains.json), found` and your version. Put it back afterwards. A wrong Emscripten or compiler stops configure instead of warning. `python tools/check_release.py --tag v0.0.2` fails and says the tag must be `v0.0.1`.
 
 ### Only after publishing
 

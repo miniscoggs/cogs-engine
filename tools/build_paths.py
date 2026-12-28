@@ -19,7 +19,7 @@ def remove_tree(folder):
     def make_writable_and_retry(remove, path, _error):
         os.chmod(path, stat.S_IWRITE)
         remove(path)
-    shutil.rmtree(folder, onexc=make_writable_and_retry)
+    shutil.rmtree(folder, onerror=make_writable_and_retry)  # onexc needs Python 3.12
 
 
 def empty_rehearsal_dir(name):

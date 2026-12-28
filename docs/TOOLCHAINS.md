@@ -23,6 +23,25 @@ Exact versions of the tools Cogs is built with. Update this file whenever a tool
 | TypeScript | `typescript` | `6.0.2` | installed from `package-lock.json` |
 | TypeScriptToLua | `typescript-to-lua` | `1.37.5` | installed from `package-lock.json` |
 
+## What a command-line tool reads
+
+[cli.json](../cli.json) says what a `cogs` command-line tool must know about this engine version, so that the tool itself knows nothing about any one version. The engine's own build does not read it.
+
+| Key | What it holds |
+| --- | --- |
+| `schema` | The version of this shape, 1. A tool refuses one it does not know |
+| `engine` | This engine's version |
+| `cli.minimum` | The oldest tool that can use this engine |
+| `presets`, `profiles` | A CMake preset of a game is `<presets[target]>-<profile>`, eg `windows-msvc-debug` |
+| `commands` | The engine's own scripts: `new` makes a game and `watch` runs one with hot reload. Each is a list of arguments for Python, the first a path from the engine's folder. The tool adds its own after them |
+| `tools.<name>.version` | The exact version of `cmake`, `ninja`, `node`, `python` or `emsdk` |
+| `tools.emsdk.emscripten` | The version to give `emsdk install` and `emsdk activate` |
+| `tools.<name>.hosts.<host>` | The archive for `windows-x64`, `macos-arm64`, `macos-x64` or `linux-x64`: its `url` (a `.tar.gz` or `.zip`), its `sha256`, how many leading path parts to `strip` when unpacking, and the folder that then holds the programs, `bin` (`.` is the top one) |
+
+The shape is a promise to every released tool: keys may be added, never renamed or removed, without raising `schema`. A tool ignores keys it does not know.
+
+`tools/check_toolchains.py` checks that every key is there and that the versions agree with `toolchains.json`: Ninja and Emscripten exactly, Node's major version, and CMake and Python at or above the minimum. After changing an archive also run `python tools/check_toolchains.py --downloads`, which downloads them all (over 500 MB) into `build/cli-downloads/`, compares each SHA-256 and looks for the program. The gate does not run it.
+
 ## Windows (primary dev machine, Windows 11 Pro)
 
 Recorded 2026-11-14.
