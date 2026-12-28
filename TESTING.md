@@ -110,6 +110,7 @@ After a verify run the playground is at `build\windows-msvc-debug\apps\playgroun
 | `+<command>` | runs a console command at the start, up to the next argument starting with `+` or `--` (debug builds), eg `+list` |
 | `--scene f1_smoke` | picks a scene; `f1_smoke` is the default, and `clear`, `triangle`, `placeholder` and `text_sizes` are small scenes for documentation screenshots |
 | `--simulate <file>` | plays an input script, eg `tests\fixtures\f1_smoke.sim` |
+| `--frame-ms <n>` | advances the game by n milliseconds every frame instead of the real time it took, so a scripted run ticks the same on any machine |
 | `--size WxH` | opens the window at that size, eg `1600x900` |
 
 Example: `build\windows-msvc-debug\apps\playground\playground.exe --overlay --capture build\mine.png`.

@@ -177,6 +177,18 @@ CommandLine parse_command_line(int argc, const char *const *argv) {
                 command_line.error.append(count).append("'");
                 break;
             }
+        } else if (argument == "--frame-ms") {
+            std::string milliseconds;
+            if (!take_value(argc, argv, index, milliseconds, command_line)) {
+                break;
+            }
+            int length = 0;
+            if (!parse_length(milliseconds, length)) {
+                command_line.error =
+                    "--frame-ms needs a positive whole number, got '" + milliseconds + "'";
+                break;
+            }
+            command_line.frame_ms = static_cast<std::uint64_t>(length);
         } else if (argument.starts_with("+")) {
             command_line.startup_commands.push_back(take_command(argc, argv, index));
         } else {

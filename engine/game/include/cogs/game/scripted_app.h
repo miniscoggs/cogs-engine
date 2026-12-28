@@ -36,8 +36,8 @@ struct ScriptedAppConfig {
 // An App that runs a TypeScript game: it owns the renderer, assets, audio and a GameRuntime (the
 // view tree, tweens, game clock and script), so a game's executable is COGS_SCRIPTED_APP_MAIN with
 // a bundle and an assets folder, to which the engine's own is added. It takes the launch flags every
-// Cogs app does (--frames, --exit, --software, --capture, --overlay, --simulate, --size,
-// --display-scale, --safe-area, --storage, --replay, --resume, --no-error-pause, --debug,
+// Cogs app does (--frames, --exit, --software, --capture, --overlay, --simulate, --frame-ms,
+// --size, --display-scale, --safe-area, --storage, --replay, --resume, --no-error-pause, --debug,
 // +command) and ends with an exit report whose last line is one JSON summary. A script error holds
 // the game under the debug host's error panel where that is built and on, and is recovered from as
 // GameRuntime does; once it cannot be, a report is saved and a message drawn without the script stays until the player

@@ -5,6 +5,7 @@
 namespace cogs {
 
 inline constexpr std::uint64_t nanoseconds_per_second = 1'000'000'000;
+inline constexpr std::uint64_t nanoseconds_per_millisecond = 1'000'000;
 
 // Monotonic real time in nanoseconds, from SDL's tick counter.
 class Clock {

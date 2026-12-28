@@ -71,15 +71,22 @@ std::string write_script(const char *name, const char *text) {
     return path.string();
 }
 
-// Runs the app for `frames` frames with `script` as --simulate; the host's init result.
-SDL_AppResult run(bool every_frame, const std::string &script, int frames) {
+// Runs the app for `frames` frames with `script` as --simulate and `frame_ms`, if any, as
+// --frame-ms; the host's init result.
+SDL_AppResult run(bool every_frame, const std::string &script, int frames,
+                  std::string frame_ms = "") {
     record = {};
     every_frame_setting = every_frame;
     std::string program = "cogs_tests";
     std::string flag = "--simulate";
     std::string path = script;
     std::string startup = "+first command";
+    std::string frame_flag = "--frame-ms";
     std::vector<char *> argv = {program.data(), flag.data(), path.data(), startup.data()};
+    if (!frame_ms.empty()) {
+        argv.push_back(frame_flag.data());
+        argv.push_back(frame_ms.data());
+    }
     void *state = nullptr;
     SDL_AppResult result =
         cogs::AppHost::init(&state, make_jump_app, static_cast<int>(argv.size()), argv.data());
@@ -115,6 +122,14 @@ TEST_CASE("startup commands run before the first frame, scripted ones before the
         write_script("cogs_app_frame_test.txt", "2 command then this\n0 command second\n");
     REQUIRE(run(true, script, 4) == SDL_APP_CONTINUE);
     CHECK(record.commands == std::vector<std::string>{"0 first command", "0 second", "2 then this"});
+}
+
+TEST_CASE("--frame-ms ticks by the frames run, not by the real time they took") {
+    DummyVideo video;
+    const std::string script = write_script("cogs_app_frame_test.txt", "1 jump\n");
+    REQUIRE(run(true, script, 9, "250") == SDL_APP_CONTINUE);
+    CHECK(record.ticks == 2); // at one a second
+    CHECK(record.renders == 9);
 }
 
 TEST_CASE("a scripted controller drives an app with no real one connected") {

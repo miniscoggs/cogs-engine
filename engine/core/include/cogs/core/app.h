@@ -28,6 +28,9 @@ struct CommandLine {
     bool no_error_pause = false; // --no-error-pause: a debug build recovers from script errors itself
     std::string scene;                // --scene NAME: which scene an app with several starts in
     std::string simulate_path;        // --simulate FILE: an input script, see input_script.h
+    // --frame-ms N: every frame advances by this much instead of the real time it took, so a run
+    // ticks the same on any machine; 0 when absent
+    std::uint64_t frame_ms = 0;
     int width = 0;                    // --size WxH: the window's size in points; 0 when absent
     int height = 0;
     float display_scale = 0.0f;       // --display-scale S: in place of the system's; 0 when absent

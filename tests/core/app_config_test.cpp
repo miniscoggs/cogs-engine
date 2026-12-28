@@ -144,6 +144,15 @@ TEST_CASE("--scene and --simulate need a value") {
     CHECK_FALSE(parse({"--simulate", ""}).error.empty());
 }
 
+TEST_CASE("--frame-ms takes a positive whole number") {
+    CHECK(parse({"--frame-ms", "20"}).frame_ms == 20);
+    CHECK(parse({}).frame_ms == 0);
+    for (const char *bad : {"", "0", "-5", "2.5", "20ms", "--exit"}) {
+        CHECK_FALSE(parse({"--frame-ms", bad}).error.empty());
+    }
+    CHECK_FALSE(parse({"--frame-ms"}).error.empty());
+}
+
 TEST_CASE("--no-error-pause is off unless given") {
     CHECK(parse({"--no-error-pause"}).no_error_pause);
     CHECK_FALSE(parse({}).no_error_pause);

@@ -77,7 +77,9 @@ void App::command(std::string_view line) {
 void App::iterate() {
     frame_arena_.reset();
     update_pointer_space();
-    last_step_ = stepper_.advance(clock_.lap_ns());
+    const std::uint64_t real_ns = clock_.lap_ns();
+    const std::uint64_t fixed_ns = config_.command_line.frame_ms * nanoseconds_per_millisecond;
+    last_step_ = stepper_.advance(fixed_ns > 0 ? fixed_ns : real_ns);
     if (config_.input_every_frame) {
         input_.end_frame(input_frame_);
         frame(last_step_.frame_ns);

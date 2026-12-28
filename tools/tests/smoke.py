@@ -95,6 +95,9 @@ DEMO_CONFIRM_FRAME = 20  # smoke.sim's confirm that skips the splash
 DEMO_PAUSE_FRAMES = (180, 240)  # its pause press and the key that plays again from the menu
 # frames between the pause press and the overlay holding the clock, at most
 DEMO_PAUSE_LATENCY = 30
+# keeps the gameplay run under 156 ticks, the soonest a round can be lost; by the real clock a slow
+# machine runs more
+DEMO_GAMEPLAY_CLOCK = ["--frame-ms", "20"]
 # each run: its script, its frame count and the stack it must end on
 DEMO_RUNS = {
     "splash": (DEMO_KEYS, 15, ["splash"]),
@@ -252,7 +255,7 @@ def smoke_demo(preset):
             shutil.rmtree(storage, ignore_errors=True)
         command = [str(demo_binary(preset)), "--frames", str(frames), "--exit", *SOFTWARE_FLAGS,
                    *DEMO_WINDOW, "--capture", str(capture), "--simulate", str(script), "--storage",
-                   str(storage)]
+                   str(storage), *(DEMO_GAMEPLAY_CLOCK if shot == "gameplay" else [])]
         outputs[shot] = output = run_app(label, command, capture, log)
         summary = run_summary(label, output)
         check_demo_run(shot, output, summary, frames, scenes, outputs.get(DEMO_STORAGE.get(shot)))
