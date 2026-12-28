@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Play the Cog Catcher demo in headless Microsoft Edge and check what it did.
+"""Play the Cog Catcher demo in a headless browser and check what it did.
 
     python tools/tests/web_smoke.py [--preset web-debug]
 
@@ -14,23 +14,32 @@ which must end in the state it holds. The fifth, the debug visit, pauses a game 
 commands, one of which sets the score and one saves a report; the sixth carries it on with --resume,
 which must be at the same tick and, once the game is lost, end on at least that score. The seventh opens
 the page of tests/debug_tools' app that needs --debug with ?debug, which must turn its debug on.
-Each run's output is what the page posts back. The server and the browser are
-always stopped, on failure too. Exit 0 means it passed; exit 2 means no Edge, which
-tools/verify.py --full reports and skips.
+Each run's output is what the page posts back. A frame near the end of the first visit, which
+web_picture.js reads from the page's canvas, is saved as build/<preset>/web_smoke.png and must not be
+blank. The server and the browser are always stopped, on failure too.
+
+The browser is the one COGS_BROWSER names (a path or a command), else the first found of Edge, Chrome,
+Chromium and the Chromium that Playwright installed. Exit 0 means it passed; exit 2 means no browser,
+which tools/verify.py --full reports and skips.
 """
 
 import argparse
 import functools
 import http.server
 import json
+import os
+import platform
 import re
 import shutil
+import signal
+import struct
 import subprocess
 import sys
 import tempfile
 import threading
 import time
 import urllib.parse
+import zlib
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
@@ -69,15 +78,28 @@ DEBUG_LINES = [r"cogs-debug: > perf shown", r"cogs-debug: > spawned a cog in lan
                rf"cogs-debug: > score is now {DEBUG_SCORE}", r"cogs-debug: report saved reports/"]
 STORE_SECONDS = 1  # for the browser to store what the program wrote as it quit
 TIMEOUT_SECONDS = 300
+STOP_SECONDS = 5  # for the browser to close by itself before it is killed
 SKIPPED = 2
-EDGE_PATHS = [
-    r"C:\Program Files (x86)\Microsoft\Edge\Application\msedge.exe",
-    r"C:\Program Files\Microsoft\Edge\Application\msedge.exe",
-]
+PICTURE_FRAME = FRAMES - 60  # in play, and early enough to be posted before the browser is stopped
+PNG_SIGNATURE = b"\x89PNG\r\n\x1a\n"
+PICTURE_SCRIPT = Path(__file__).resolve().parent / "web_picture.js"
+BLANK_BYTE_VALUES = 16  # one flat colour has a few in its rows, the demo has over 100
+IS_WINDOWS = platform.system() == "Windows"
+BROWSER_COMMANDS = ["msedge", "microsoft-edge", "microsoft-edge-stable", "chrome", "google-chrome",
+                    "google-chrome-stable", "chromium", "chromium-browser"]
+WINDOWS_BROWSERS = [r"Microsoft\Edge\Application\msedge.exe", r"Google\Chrome\Application\chrome.exe",
+                    r"Chromium\Application\chrome.exe"]
+WINDOWS_ROOTS = ["ProgramFiles(x86)", "ProgramFiles", "LOCALAPPDATA"]  # environment variables
+MACOS_BROWSERS = ["Microsoft Edge", "Google Chrome", "Chromium"]
+# in a folder of Playwright's, on Linux, macOS and Windows
+PLAYWRIGHT_PATTERNS = ["chromium-*/chrome-linux*/chrome", "chromium-*/chrome-mac*/*.app/Contents/MacOS/*",
+                       "chromium-*/chrome-win*/chrome.exe"]
 ARGUMENTS = ["--headless=new", "--disable-gpu-sandbox", "--enable-unsafe-webgpu",
-             "--enable-features=Vulkan", "--use-angle=swiftshader", "--no-first-run",
-             "--no-default-browser-check", "--hide-scrollbars", "--mute-audio",
-             "--window-size=1280,720"]
+             "--enable-features=Vulkan", "--no-first-run", "--no-default-browser-check",
+             "--hide-scrollbars", "--mute-audio", "--window-size=1280,720"]
+SOFTWARE_ARGUMENTS = ["--use-angle=swiftshader"]
+# on Linux the browser must draw through SwiftShader's Vulkan too, or no buffer can be mapped
+LINUX_SOFTWARE_ARGUMENTS = ["--use-angle=vulkan", "--use-vulkan=swiftshader"]
 
 
 class Handler(http.server.SimpleHTTPRequestHandler):
@@ -85,11 +107,15 @@ class Handler(http.server.SimpleHTTPRequestHandler):
                       ".wasm": "application/wasm", ".sim": "text/plain"}
     result = None  # the page's output, posted to /result when the program quits
     posted = None  # set once it has been
+    picture = None  # a frame as a PNG, posted to /picture
 
     def do_POST(self):
         length = int(self.headers.get("Content-Length", 0))
-        text = self.rfile.read(length).decode("utf-8", errors="replace")
-        type(self).result = text
+        body = self.rfile.read(length)
+        if self.path == "/picture":
+            type(self).picture = body
+        else:
+            type(self).result = body.decode("utf-8", errors="replace")
         self.send_response(204)
         self.end_headers()
         if self.path == "/result":
@@ -99,11 +125,58 @@ class Handler(http.server.SimpleHTTPRequestHandler):
         pass
 
 
-def find_edge():
-    for path in [shutil.which("msedge")] + EDGE_PATHS:
-        if path and Path(path).is_file():
-            return path
-    return None
+def playwright_folders():
+    named = os.environ.get("PLAYWRIGHT_BROWSERS_PATH")
+    return [Path(folder) for folder in (
+        named, "/opt/pw-browsers", Path.home() / ".cache" / "ms-playwright",
+        Path.home() / "Library" / "Caches" / "ms-playwright",
+        Path(os.environ.get("LOCALAPPDATA", Path.home())) / "ms-playwright") if folder]
+
+
+def browser_candidates():
+    """Every place a browser may be, the preferred first."""
+    yield from filter(None, map(shutil.which, BROWSER_COMMANDS))
+    for browser in WINDOWS_BROWSERS if IS_WINDOWS else []:
+        yield from (Path(os.environ[root]) / browser for root in WINDOWS_ROOTS if root in os.environ)
+    for name in MACOS_BROWSERS:
+        yield Path(f"/Applications/{name}.app/Contents/MacOS/{name}")
+    for folder in playwright_folders():
+        for pattern in PLAYWRIGHT_PATTERNS:
+            yield from sorted(folder.glob(pattern), reverse=True)
+
+
+def find_browser():
+    """The browser to play in, or None when there is none."""
+    named = os.environ.get("COGS_BROWSER")
+    if named:
+        found = shutil.which(named)
+        if found is None:
+            raise ToolError(f"COGS_BROWSER is {named}, which is not a program")
+        return found
+    return next((str(path) for path in browser_candidates() if Path(path).is_file()), None)
+
+
+def browser_arguments():
+    if platform.system() != "Linux":
+        return ARGUMENTS + SOFTWARE_ARGUMENTS
+    # Chromium does not start as root with its sandbox on
+    return ARGUMENTS + LINUX_SOFTWARE_ARGUMENTS + (["--no-sandbox"] if os.geteuid() == 0 else [])
+
+
+def stop_browser(process):
+    """Stops the browser and every process it started."""
+    if IS_WINDOWS:
+        # taskkill /T takes the child processes with it
+        subprocess.run(["taskkill", "/F", "/T", "/PID", str(process.pid)],
+                       stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        process.wait()
+        return
+    for stop_signal in (signal.SIGTERM, signal.SIGKILL):
+        try:
+            os.killpg(process.pid, stop_signal)  # its own group, see run_browser
+            process.wait(STOP_SECONDS)
+        except (ProcessLookupError, subprocess.TimeoutExpired):
+            pass
 
 
 def serve(directory):
@@ -116,31 +189,29 @@ def serve(directory):
     return server, server.server_address[1]
 
 
-def run_edge(edge, url, profile, server):
-    """Opens url in headless Edge and waits for the page to post its output; returns it, and
-    always stops Edge."""
-    command = [edge, *ARGUMENTS, f"--user-data-dir={profile}", url]
-    process = subprocess.Popen(command, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+def run_browser(browser, url, profile, server):
+    """Opens url in the headless browser and waits for the page to post its output; returns it, and
+    always stops the browser."""
+    command = [browser, *browser_arguments(), f"--user-data-dir={profile}", url]
+    process = subprocess.Popen(command, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+                               start_new_session=not IS_WINDOWS)
     try:
         if not server.handler.posted.wait(TIMEOUT_SECONDS):
-            raise ToolError(f"the demo had not quit after {TIMEOUT_SECONDS} s and Edge was "
+            raise ToolError(f"the demo had not quit after {TIMEOUT_SECONDS} s and the browser was "
                             f"stopped; its output so far:\n{server.handler.result}")
         time.sleep(STORE_SECONDS)
         return server.handler.result
     finally:
-        # taskkill /T takes Edge's child processes with it
-        subprocess.run(["taskkill", "/F", "/T", "/PID", str(process.pid)],
-                       stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
-        process.wait()
+        stop_browser(process)
 
 
-def visit(edge, base, profile, server, query):
+def visit(browser, base, profile, server, query):
     """Opens the demo's page once; returns its output and JSON summary."""
     server.handler.result = None
     server.handler.posted.clear()
     url = f"{base}?{urllib.parse.urlencode({**query, 'report': '1'})}"
     print(f"== web demo: {url}", flush=True)
-    output = run_edge(edge, url, profile, server)
+    output = run_browser(browser, url, profile, server)
     lines = [line for line in output.splitlines() if line.startswith('{"app"')]
     if not lines:
         raise ToolError("the web demo printed no JSON summary:\n" + output[-1500:])
@@ -230,11 +301,43 @@ def check_flag(output, summary):
         raise ToolError("web ?debug: " + "; ".join(failures))
 
 
+def add_picture_script(page):
+    """Puts web_picture.js, for ?picture=N, ahead of the scripts of a copied page."""
+    shutil.copy(PICTURE_SCRIPT, page.parent)
+    html = page.read_text(encoding="utf-8")
+    if "<head>" not in html:
+        raise ToolError(f"{page} has no <head> to add {PICTURE_SCRIPT.name} to")
+    page.write_text(html.replace("<head>", f'<head><script src="{PICTURE_SCRIPT.name}"></script>', 1),
+                    encoding="utf-8")
+
+
+def is_blank(png):
+    """Whether a PNG is one flat colour, judged by how few byte values its unpacked rows hold."""
+    packed = b""
+    start = len(PNG_SIGNATURE)
+    while start < len(png):
+        length, kind = struct.unpack_from(">I4s", png, start)
+        if kind == b"IDAT":
+            packed += png[start + 8:start + 8 + length]
+        start += length + 12  # the length, the kind and the checksum
+    return len(set(zlib.decompress(packed))) < BLANK_BYTE_VALUES
+
+
+def save_picture(picture, path):
+    if not picture or not picture.startswith(PNG_SIGNATURE):
+        raise ToolError("web demo: the page posted no picture")
+    path.write_bytes(picture)
+    print(f"== web demo: picture saved to {path}", flush=True)
+    if is_blank(picture):
+        raise ToolError(f"web demo: the page's canvas was blank, see {path}")
+
+
 def smoke(preset):
-    edge = find_edge()
-    if edge is None:
-        print("web smoke: skipped, Microsoft Edge not found")
+    browser = find_browser()
+    if browser is None:
+        print("web smoke: skipped, no browser found")
         return SKIPPED
+    print(f"== web smoke: playing in {browser}", flush=True)
     pages = [app_dir(preset, app) / f"{app}.html"
              for app in (DEMO_APP, DEBUG_FLAG_APP)]
     for page in pages:
@@ -251,6 +354,7 @@ def smoke(preset):
         for page in pages:
             for source in page.parent.glob(f"{page.stem}.*"):
                 shutil.copy(source, root / source.name)
+        add_picture_script(root / f"{DEMO_APP}.html")
         lines = CHANGE_AND_PLAY + [f"{frame} confirm" for frame in CONFIRM_FRAMES]
         (root / "web.sim").write_text(FLOW.read_text(encoding="utf-8") + "\n".join(lines) + "\n",
                                       encoding="utf-8")
@@ -260,21 +364,23 @@ def smoke(preset):
             (root / name).write_text("\n".join(script) + "\n", encoding="utf-8")
         server, port = serve(root)
         base = f"http://localhost:{port}/demo.html"  # one port, as storage is kept per origin
-        first = visit(edge, base, profile, server,
-                      {"args": f"--frames {FRAMES} --exit --simulate /input.sim", "sim": "web.sim"})
-        resumed = visit(edge, base, profile, server,
+        first = visit(browser, base, profile, server,
+                      {"args": f"--frames {FRAMES} --exit --simulate /input.sim", "sim": "web.sim",
+                       "picture": PICTURE_FRAME})
+        save_picture(server.handler.picture, build / preset / "web_smoke.png")
+        resumed = visit(browser, base, profile, server,
                         {"args": f"--frames {RELOAD_FRAMES} --exit --resume"})
-        reload = visit(edge, base, profile, server, {"args": f"--frames {RELOAD_FRAMES} --exit"})
-        replay = visit(edge, base, profile, server,
+        reload = visit(browser, base, profile, server, {"args": f"--frames {RELOAD_FRAMES} --exit"})
+        replay = visit(browser, base, profile, server,
                        {"args": f"--frames {REPLAY_FRAMES} --exit --replay /replay.json",
                         "replay": "report.json"})
-        played = visit(edge, base, debug_profile, server,
+        played = visit(browser, base, debug_profile, server,
                        {"args": f"--frames {DEBUG_FRAMES} --exit --simulate /input.sim",
                         "sim": "debug.sim"})
-        lost = visit(edge, base, debug_profile, server,
+        lost = visit(browser, base, debug_profile, server,
                      {"args": f"--frames {LOSE_FRAMES} --exit --resume --simulate /input.sim",
                       "sim": "lose.sim"})
-        flagged = visit(edge, f"http://localhost:{port}/{DEBUG_FLAG_APP}.html", debug_profile, server,
+        flagged = visit(browser, f"http://localhost:{port}/{DEBUG_FLAG_APP}.html", debug_profile, server,
                         {"debug": "", "sim": "flag.sim",
                          "args": f"--frames {DEBUG_FLAG_FRAMES} --exit --simulate /input.sim "
                                  "+show perf"})
@@ -293,7 +399,7 @@ def smoke(preset):
 
 
 def main():
-    parser = argparse.ArgumentParser(description="Play the demo in headless Edge.")
+    parser = argparse.ArgumentParser(description="Play the demo in a headless browser.")
     parser.add_argument("--preset", default="web-debug", help="a built web debug preset")
     try:
         return smoke(parser.parse_args().preset)

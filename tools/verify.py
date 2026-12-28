@@ -6,8 +6,8 @@
     python tools/verify.py --full          also the diagnostic and release presets, the shader
                                            rebuild check, the generated assets check, the engine
                                            built from another project's folder, the scripted f1_smoke
-                                           scene and demo runs, the demo played in headless Edge
-                                           (skipped without Edge) and an actionlint pass
+                                           scene and demo runs, the demo played in a headless browser
+                                           (skipped without one) and an actionlint pass
                                            over the workflows, the build without git
                                            (tools/tests/no_git_check.py) and the sample rehearsal
     python tools/verify.py --sample        the sample rehearsal alone: a game's own repository,
@@ -208,8 +208,8 @@ TOOL_MODULE_PATTERN = re.compile(r"(^|\.)debug\.(tools|dev|actions)(\.|$)")
 DEMO_BUNDLE_TARGET = "demo_scripts_demo"  # the CMake target of the demo's bundle alone
 SCRIPTED_SMOKE = REPO_ROOT / "tools" / "tests" / "smoke.py"
 WEB_SMOKE = REPO_ROOT / "tools" / "tests" / "web_smoke.py"
-WEB_SMOKE_SKIPPED = 2  # web_smoke.py's exit code when Edge is not installed
-WEB_SMOKE_TIMEOUT_SECONDS = 2160  # more than its seven visits may take
+WEB_SMOKE_SKIPPED = 2  # web_smoke.py's exit code when it finds no browser
+WEB_SMOKE_TIMEOUT_SECONDS = 2400  # more than its seven visits may take
 WORKFLOW_LINT = REPO_ROOT / "tools" / "lint_workflows.py"
 VERSION_FILE = REPO_ROOT / "cmake" / "cogs_version.cmake"
 VERSION_TEST = REPO_ROOT / "tests" / "core" / "version_test.cpp"
@@ -1309,15 +1309,15 @@ def run_sample_rehearsal():
 
 
 def run_web_smoke(presets):
-    """Plays the web demo in headless Edge when the web debug preset is among those verified and
-    Edge is installed; says so and goes on when it is not."""
+    """Plays the web demo in a headless browser when the web debug preset is among those verified and
+    there is a browser; says so and goes on when there is none."""
     if "web-debug" not in presets:
         return
     command = [sys.executable, str(WEB_SMOKE), "--preset", "web-debug"]
     print(f"\n== web smoke: {' '.join(command)}", flush=True)
     code = subprocess.run(command, cwd=REPO_ROOT, timeout=WEB_SMOKE_TIMEOUT_SECONDS).returncode
     if code == WEB_SMOKE_SKIPPED:
-        print("== web smoke: skipped, Microsoft Edge not found", flush=True)
+        print("== web smoke: skipped, no browser found", flush=True)
     elif code != 0:
         raise VerifyError(f"web smoke failed with exit code {code}")
 
