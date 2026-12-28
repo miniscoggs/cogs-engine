@@ -50,6 +50,7 @@ function(_cogs_install_node_modules)
     file(REMOVE "${unfinished}")
 endfunction()
 
+set(npm "${COGS_NPM}") # read in every configure, or CMake warns that a -DCOGS_NPM was not used
 if(NOT PROJECT_IS_TOP_LEVEL)
     _cogs_install_node_modules()
 endif()

@@ -24,7 +24,7 @@ import tomllib
 from pathlib import Path
 
 from build_paths import REPO_ROOT
-from read_engine_toml import NAME_PATTERN
+from read_engine_toml import name_problem
 from toolchain_env import ToolError
 from verify import engine_version
 
@@ -57,9 +57,9 @@ def game_files(game_dir):
 
 def new_game_files(name, title=None):
     """The same for a new game made from the starter."""
-    if not NAME_PATTERN.fullmatch(name):
-        raise ToolError(f"--name: '{name}' must be lower-case letters, digits and underscores, "
-                        "starting with a letter")
+    problem = name_problem(name)
+    if problem:
+        raise ToolError(f"--name: {problem}")
     if title is None:
         title = string.capwords(name.replace("_", " "))
     if not title.strip() or not title.isprintable():

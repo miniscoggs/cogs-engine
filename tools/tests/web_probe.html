@@ -1,0 +1,22 @@
+<!doctype html>
+<title>WebGPU probe</title>
+<!-- posts what web_smoke.py prints of the browser: its version, its WebGPU adapter and device -->
+<script>
+    async function probe() {
+        const result = { browser: navigator.userAgent, adapter: null, device: false };
+        try {
+            const details = await navigator.userAgentData.getHighEntropyValues(["fullVersionList"]);
+            result.browser = details.fullVersionList.map(({ brand, version }) => `${brand} ${version}`).join(", ");
+            const adapter = await navigator.gpu.requestAdapter();
+            if (adapter) {
+                const { vendor, architecture, description } = adapter.info;
+                result.adapter = { vendor, architecture, description, fallback: adapter.info.isFallbackAdapter };
+                result.device = Boolean(await adapter.requestDevice());
+            }
+        } catch (error) {
+            result.error = String(error); // eg there is no navigator.gpu
+        }
+        await fetch("/result", { method: "POST", body: JSON.stringify(result) });
+    }
+    probe();
+</script>

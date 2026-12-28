@@ -26,7 +26,7 @@ git clone --branch v0.0.1 https://github.com/miniscoggs/cogs-engine.git
 python cogs-engine/tools/make_game_repo.py --new --name my_game --title "My game" --out my_game
 ```
 
-The folder given to `--out` must be empty or not exist. No git repository is made. `--name` is the `name` of [engine.toml](#enginetoml); without `--title` the title is made from it. The sprite and the text are at the top of `src/view/play.ts`, the rule that counts is `src/rules/taps.ts` and the keys are in `src/control/controls.ts`.
+The folder given to `--out` must be empty or not exist. No git repository is made. `--name` is the `name` of [engine.toml](#enginetoml): lower-case letters, digits and underscores, starting with a letter, but not a name the build uses itself (eg `test`, `install` or `scripts`) or one that starts with `cogs_`. Without `--title` the title is made from it. The sprite and the text are at the top of `src/view/play.ts`, the rule that counts is `src/rules/taps.ts` and the keys are in `src/control/controls.ts`.
 
 The demo, [Cog Catcher](../apps/demo), is a whole game to read: `--game cogs-engine/apps/demo` in place of `--new`, `--name` and `--title` writes a copy of it.
 
@@ -52,7 +52,7 @@ displays = ["perf"]
 
 | Key | Needed | Meaning |
 | --- | --- | --- |
-| `[game] name` | yes | The CMake target, executable and bundle name: lower-case letters, digits and underscores, starting with a letter. On web it also names where players' files are kept, so do not rename a released game. |
+| `[game] name` | yes | The CMake target, executable and bundle name: lower-case letters, digits and underscores, starting with a letter, but not a name the build uses itself or one that starts with `cogs_`. On web it also names where players' files are kept, so do not rename a released game. |
 | `[game] title` | yes | The title of the web page. A native window shows `name` until `startGame` sets its `title`. |
 | `[engine] version` | yes | Exactly one version such as `0.0.1`, no ranges. The tag `v<version>` is fetched. |
 | `[engine] modules` | no | Optional engine modules to link. Only `"ui"` exists. None by default. |

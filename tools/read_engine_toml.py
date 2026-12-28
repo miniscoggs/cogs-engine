@@ -4,7 +4,8 @@
     python tools/read_engine_toml.py <engine.toml> --target windows|macos|web
 
     [game]
-    name = "cog_catcher"   # target, bundle and file names: [a-z][a-z0-9_]*
+    name = "cog_catcher"   # target, bundle and file names: [a-z][a-z0-9_]*, but not one that
+                           # the build uses itself, eg test, or that starts with cogs_
     title = "Cog Catcher"  # window and page title
 
     [engine]
@@ -33,6 +34,15 @@ TARGETS = ("windows", "macos", "web")
 DEBUG_CHOICES = ("none", "flag")
 DISPLAYS = ("perf", "view", "assets", "script")
 NAME_PATTERN = re.compile(r"[a-z][a-z0-9_]*")
+ENGINE_PREFIX = "cogs_"  # of the engine's own targets
+RESERVED_NAMES = frozenset({
+    # targets that CMake and its generators, CTest and CPack make
+    "all", "clean", "codegen", "depend", "edit_cache", "help", "install", "list_install_components",
+    "package", "package_source", "preinstall", "rebuild_cache", "test", "uninstall",
+    # folders beside a native game's executable, which has no suffix on macOS
+    "assets", "dev", "dist", "engine_assets", "script_projects", "script_tests", "scripts",
+    "shaders", "smoke",
+})
 VERSION_PATTERN = re.compile(r"\d+\.\d+\.\d+")
 
 
@@ -46,6 +56,17 @@ def check_keys(table, where, known):
     for key in table:
         if key not in known:
             raise EngineTomlError(f"{where}: unknown key '{key}', expected {', '.join(known)}")
+
+
+def name_problem(name):
+    """Why a game cannot have this name, or None."""
+    if not NAME_PATTERN.fullmatch(name):
+        return f"'{name}' must be lower-case letters, digits and underscores, starting with a letter"
+    if name in RESERVED_NAMES:
+        return f"'{name}' is a name the build uses itself, choose another"
+    if name.startswith(ENGINE_PREFIX):
+        return f"'{name}' must not start with {ENGINE_PREFIX}, which the engine's own names do"
+    return None
 
 
 def read_text(table, where, key, default=None):
@@ -87,9 +108,9 @@ def read_engine_toml(text, target):
 
     check_keys(game, "[game]", ("name", "title"))
     name = read_text(game, "[game]", "name")
-    if not NAME_PATTERN.fullmatch(name):
-        raise EngineTomlError(f"[game] name: '{name}' must be lower-case letters, digits and "
-                              "underscores, starting with a letter")
+    problem = name_problem(name)
+    if problem:
+        raise EngineTomlError(f"[game] name: {problem}")
     title = read_text(game, "[game]", "title")
 
     check_keys(engine, "[engine]", ("version", "modules"))

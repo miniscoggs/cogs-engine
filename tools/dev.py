@@ -9,11 +9,17 @@ starts `tstl --watch` on the project the app's bundle is built from and launches
 rewritten as tools/build_script_bundle.mjs does and both files are copied over the bundle the app
 reads, which reloads it at the next frame boundary. Stops the watcher when the app exits or on
 Ctrl+C. <app> is a cogs_add_scripted_app target, eg scripted_fixture_app.
+
+`<app> --build-dir DIR [-- app arguments...]` is a promise: cli.json names this script, and every
+released cogs tool runs it so. Options may be added, never renamed, removed or made necessary. It
+needs no program on PATH: CMake and Node are those the build tree was configured with, and CMake runs
+the tree's own Ninja.
 """
 
 import argparse
 import json
 import platform
+import re
 import shutil
 import subprocess
 import sys
@@ -37,6 +43,18 @@ def build(commands):
             raise ToolError(f"{' '.join(command)} failed")
 
 
+def configured_program(build_dir, variable):
+    """The program that a build tree's CMake cache names."""
+    try:
+        cache = (build_dir / "CMakeCache.txt").read_text(encoding="utf-8")
+    except OSError:
+        raise ToolError(f"{build_dir} is not a configured build tree")
+    found = re.search(rf"^{variable}:\w+=(.+)$", cache, re.MULTILINE)
+    if found is None:
+        raise ToolError(f"{build_dir / 'CMakeCache.txt'} has no {variable}")
+    return found.group(1)
+
+
 def read_app_description(build_dir, app):
     description = build_dir / "dev" / f"{app}.json"
     try:
@@ -57,7 +75,8 @@ class BundleCopier:
     """Copies the watcher's finished bundle and map over the app's, once both have stopped
     changing and only when they differ from what the app has."""
 
-    def __init__(self, project, staged_bundle, bundle):
+    def __init__(self, node, project, staged_bundle, bundle):
+        self.node = node
         self.project = project
         self.staged_bundle = staged_bundle
         self.staged_map = Path(f"{staged_bundle}.map")
@@ -73,7 +92,7 @@ class BundleCopier:
             return
         if current == self.handled:
             return
-        command = ["node", str(BUNDLE_BUILDER), "--map-only", self.project,
+        command = [self.node, str(BUNDLE_BUILDER), "--map-only", self.project,
                    str(self.staged_bundle.parent), self.staged_bundle.stem]
         if subprocess.run(command, cwd=REPO_ROOT).returncode != 0:
             print("dev: could not rewrite the map's sources; skipping this build", flush=True)
@@ -98,23 +117,25 @@ def stop(process):
 
 def run(app, preset, build_dir, app_arguments):
     if build_dir:
-        build([["cmake", "--build", str(build_dir), "--target", app]])
+        cmake = configured_program(build_dir, "CMAKE_COMMAND")
+        build([[cmake, "--build", str(build_dir), "--target", app]])
     else:
         build([["cmake", "--preset", preset],
                ["cmake", "--build", "--preset", preset, "--target", app]])
         build_dir = REPO_ROOT / "build" / preset
+    node = configured_program(build_dir, "COGS_NODE")
     description = read_app_description(build_dir, app)
     bundle = Path(description["bundle"])
     # beside the app's bundle at the same depth, so the map's relative sources stay valid
     staging = bundle.parent.with_name(bundle.parent.name + ".watch")
     staging.mkdir(parents=True, exist_ok=True)
-    watcher = subprocess.Popen(["node", str(TSTL), "-p", description["project"], "--outDir",
+    watcher = subprocess.Popen([node, str(TSTL), "-p", description["project"], "--outDir",
                                 str(staging), "--luaBundle", bundle.name, "--watch"],
                                cwd=REPO_ROOT)
     game = None
     try:
         game = subprocess.Popen([description["executable"], *app_arguments], cwd=REPO_ROOT)
-        copier = BundleCopier(description["project"], staging / bundle.name, bundle)
+        copier = BundleCopier(node, description["project"], staging / bundle.name, bundle)
         while game.poll() is None:
             if watcher.poll() is not None:
                 raise ToolError("tstl --watch stopped")

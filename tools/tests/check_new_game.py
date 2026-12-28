@@ -93,6 +93,12 @@ class NewGameTest(unittest.TestCase):
         for name in ("Space", "2048", "my-game", "my game", "", "my_game\n"):
             with self.subTest(name):
                 self.refuse(1, "must be lower-case letters", "--new", "--name", name)
+        for name in ("test", "all", "clean", "help", "install", "scripts"):
+            with self.subTest(name):
+                self.refuse(1, "is a name the build uses itself", "--new", "--name", name)
+        for name in ("cogs_core", "cogs_headless"):
+            with self.subTest(name):
+                self.refuse(1, "must not start with cogs_", "--new", "--name", name)
         for title in ("", " ", "two\nlines"):
             with self.subTest(title):
                 self.refuse(1, "must be one line of text", "--new", "--name", "game", "--title",

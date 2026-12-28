@@ -33,12 +33,35 @@ Exact versions of the tools Cogs is built with. Update this file whenever a tool
 | `engine` | This engine's version |
 | `cli.minimum` | The oldest tool that can use this engine |
 | `presets`, `profiles` | A CMake preset of a game is `<presets[target]>-<profile>`, eg `windows-msvc-debug` |
-| `commands` | The engine's own scripts: `new` makes a game and `watch` runs one with hot reload. Each is a list of arguments for Python, the first a path from the engine's folder. The tool adds its own after them: `--name N [--title T] --out DIR` to `new` |
+| `commands` | The engine's own scripts: `new` makes a game and `watch` runs one with hot reload. Each is a list of arguments for Python, the first a path from the engine's folder. The tool adds its own after them: `--name N [--title T] --out DIR` to `new`, and `<name> --build-dir DIR [-- game arguments]` to `watch`, where `<name>` is `[game] name` in `engine.toml` and `DIR` a configured native `debug` build |
 | `tools.<name>.version` | The exact version of `cmake`, `ninja`, `node`, `python` or `emsdk` |
 | `tools.emsdk.emscripten` | The version to give `emsdk install` and `emsdk activate` |
 | `tools.<name>.hosts.<host>` | The archive for `windows-x64`, `macos-arm64`, `macos-x64` or `linux-x64`: its `url` (a `.tar.gz` or `.zip`), its `sha256`, how many leading path parts to `strip` when unpacking, and the folder that then holds the programs, `bin` (`.` is the top one) |
 
 The shape is a promise to every released tool: keys may be added, never renamed or removed, without raising `schema`. The same holds for the options the tool adds to `commands`: a released tool goes on giving them to every later engine. A tool ignores keys it does not know.
+
+`watch` needs nothing on `PATH`: it runs the CMake, Ninja and Node that `DIR` was configured with. `new` runs no other program.
+
+How a tool configures and builds a game is part of the same promise. It runs `cmake --preset <preset>` in the game's folder, then `cmake --build --preset <preset>` and `ctest --preset <preset>`. It gives:
+
+| Name | Given as | What it is |
+| --- | --- | --- |
+| `COGS_ENGINE_DIR` | `-D` | This engine's folder, used in place of fetching it. `npm ci` runs there when `node_modules` is missing or out of date |
+| `COGS_CACHE_DIR` | `-D` | Where dependencies are downloaded to. Builds may share it, also at the same time |
+| `COGS_NODE` | `-D` | The `node` program that every command runs |
+| `COGS_NPM` | `-D`, optional | The `npm` program (`npm.cmd` on Windows). Without it the one beside `COGS_NODE` is used |
+| `Python3_EXECUTABLE` | `-D` | The Python that reads `engine.toml` |
+| `CMAKE_MAKE_PROGRAM` | `-D`, or Ninja's folder on `PATH` | The `ninja` program |
+| `EMSDK` | the environment, for web | The folder of the Emscripten SDK, with `tools.emsdk.emscripten` installed and activated |
+| `EMSDK_PYTHON` | the environment, for web | The Python that `emcc` runs with. Without it `emcc` on Linux and macOS takes `python3`, then `python`, from `PATH` |
+
+On Windows a native build also needs the MSVC environment, which the tool sets up itself. A configured build has, in the game's folder:
+
+| Path | What it is |
+| --- | --- |
+| `build/<preset>/` | The build. A `debug` one holds the program there, as `<name>.exe`, `<name>` on macOS, or `<name>.html` and its files on web |
+| `build/<preset>/dev/<name>.json` | Native builds only: the paths of the game's `project` (its `tsconfig.json`), script `bundle` and `executable` |
+| `build/<preset>/dist/<name>/` | A `diagnostic` or `release` build's program with all it needs to run elsewhere |
 
 `tools/check_toolchains.py` checks that every key is there and that the versions agree with `toolchains.json`: Ninja and Emscripten exactly, Node's major version, and CMake and Python at or above the minimum. After changing an archive also run `python tools/check_toolchains.py --downloads`, which downloads them all (over 500 MB) into `build/cli-downloads/`, compares each SHA-256 and looks for the program. The gate does not run it.
 

@@ -14,7 +14,8 @@ which must end in the state it holds. The fifth, the debug visit, pauses a game 
 commands, one of which sets the score and one saves a report; the sixth carries it on with --resume,
 which must be at the same tick and, once the game is lost, end on at least that score. The seventh opens
 the page of tests/debug_tools' app that needs --debug with ?debug, which must turn its debug on.
-Each run's output is what the page posts back. A frame near the end of the first visit, which
+Each run's output is what the page posts back. Before them web_probe.html says which browser it is and
+whether it gives a WebGPU device, without which nothing is played. A frame near the end of the first visit, which
 web_picture.js reads from the page's canvas, is saved as build/<preset>/web_smoke.png and must not be
 blank. The server and the browser are always stopped, on failure too.
 
@@ -24,6 +25,7 @@ which tools/verify.py --full reports and skips.
 """
 
 import argparse
+import contextlib
 import functools
 import http.server
 import json
@@ -78,11 +80,15 @@ DEBUG_LINES = [r"cogs-debug: > perf shown", r"cogs-debug: > spawned a cog in lan
                rf"cogs-debug: > score is now {DEBUG_SCORE}", r"cogs-debug: report saved reports/"]
 STORE_SECONDS = 1  # for the browser to store what the program wrote as it quit
 TIMEOUT_SECONDS = 300
+PICTURE_SECONDS = 30  # for a picture to arrive once the program has quit
 STOP_SECONDS = 5  # for the browser to close by itself before it is killed
 SKIPPED = 2
-PICTURE_FRAME = FRAMES - 60  # in play, and early enough to be posted before the browser is stopped
+PICTURE_FRAME = FRAMES - 60  # in play, and early enough to be read before the program quits
 PNG_SIGNATURE = b"\x89PNG\r\n\x1a\n"
 PICTURE_SCRIPT = Path(__file__).resolve().parent / "web_picture.js"
+PROBE_PAGE = Path(__file__).resolve().parent / "web_probe.html"
+BROWSER_LOG = "browser.log"  # in the profile's folder
+LOG_TAIL_LINES = 60
 BLANK_BYTE_VALUES = 16  # one flat colour has a few in its rows, the demo has over 100
 IS_WINDOWS = platform.system() == "Windows"
 BROWSER_COMMANDS = ["msedge", "microsoft-edge", "microsoft-edge-stable", "chrome", "google-chrome",
@@ -98,8 +104,9 @@ ARGUMENTS = ["--headless=new", "--disable-gpu-sandbox", "--enable-unsafe-webgpu"
              "--enable-features=Vulkan", "--no-first-run", "--no-default-browser-check",
              "--hide-scrollbars", "--mute-audio", "--window-size=1280,720"]
 SOFTWARE_ARGUMENTS = ["--use-angle=swiftshader"]
-# on Linux the browser must draw through SwiftShader's Vulkan too, or no buffer can be mapped
-LINUX_SOFTWARE_ARGUMENTS = ["--use-angle=vulkan", "--use-vulkan=swiftshader"]
+# on Linux the browser must draw through SwiftShader's Vulkan too, or no buffer can be mapped. ANGLE
+# stays on SwiftShader: its own Vulkan needs a window system, without which there is no adapter
+LINUX_SOFTWARE_ARGUMENTS = [*SOFTWARE_ARGUMENTS, "--use-vulkan=swiftshader"]
 
 
 class Handler(http.server.SimpleHTTPRequestHandler):
@@ -108,12 +115,14 @@ class Handler(http.server.SimpleHTTPRequestHandler):
     result = None  # the page's output, posted to /result when the program quits
     posted = None  # set once it has been
     picture = None  # a frame as a PNG, posted to /picture
+    pictured = None  # set once it has been
 
     def do_POST(self):
         length = int(self.headers.get("Content-Length", 0))
         body = self.rfile.read(length)
         if self.path == "/picture":
             type(self).picture = body
+            type(self).pictured.set()
         else:
             type(self).result = body.decode("utf-8", errors="replace")
         self.send_response(204)
@@ -181,7 +190,8 @@ def stop_browser(process):
 
 def serve(directory):
     """Serves directory on a free local port from a thread; returns (server, port)."""
-    handler = type("PageHandler", (Handler,), {"posted": threading.Event()})
+    handler = type("PageHandler", (Handler,), {"posted": threading.Event(),
+                                              "pictured": threading.Event()})
     server = http.server.ThreadingHTTPServer(
         ("127.0.0.1", 0), functools.partial(handler, directory=str(directory)))
     server.handler = handler
@@ -189,35 +199,65 @@ def serve(directory):
     return server, server.server_address[1]
 
 
-def run_browser(browser, url, profile, server):
-    """Opens url in the headless browser and waits for the page to post its output; returns it, and
-    always stops the browser."""
+def tail(text):
+    return "\n".join((text or "nothing").splitlines()[-LOG_TAIL_LINES:])
+
+
+def browser_log(profile):
+    """The end of what the browser printed on its last run with this profile."""
+    return "the browser printed:\n" + tail(
+        (profile / BROWSER_LOG).read_text(encoding="utf-8", errors="replace"))
+
+
+def run_browser(browser, url, profile, server, wants_picture):
+    """Opens url in the headless browser and waits for the page to post its output, and its picture
+    when it was asked for one; returns the output, and always stops the browser."""
     command = [browser, *browser_arguments(), f"--user-data-dir={profile}", url]
-    process = subprocess.Popen(command, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
-                               start_new_session=not IS_WINDOWS)
+    with (profile / BROWSER_LOG).open("wb") as log:
+        process = subprocess.Popen(command, stdout=log, stderr=log, start_new_session=not IS_WINDOWS)
     try:
         if not server.handler.posted.wait(TIMEOUT_SECONDS):
-            raise ToolError(f"the demo had not quit after {TIMEOUT_SECONDS} s and the browser was "
-                            f"stopped; its output so far:\n{server.handler.result}")
+            raise ToolError(f"the page had not finished after {TIMEOUT_SECONDS} s and the browser was "
+                            f"stopped; its output so far:\n{tail(server.handler.result)}\n"
+                            f"{browser_log(profile)}")
+        if wants_picture:
+            server.handler.pictured.wait(PICTURE_SECONDS)
         time.sleep(STORE_SECONDS)
         return server.handler.result
     finally:
         stop_browser(process)
 
 
-def visit(browser, base, profile, server, query):
-    """Opens the demo's page once; returns its output and JSON summary."""
+def open_page(browser, url, profile, server, wants_picture=False):
+    """Opens a page that posts its output once, and returns that."""
     server.handler.result = None
+    server.handler.picture = None
     server.handler.posted.clear()
-    url = f"{base}?{urllib.parse.urlencode({**query, 'report': '1'})}"
-    print(f"== web demo: {url}", flush=True)
-    output = run_browser(browser, url, profile, server)
+    server.handler.pictured.clear()
+    print(f"== web smoke: {url}", flush=True)
+    return run_browser(browser, url, profile, server, wants_picture)
+
+
+def visit(browser, page, profile, server, query):
+    """Opens a game's page once; returns its output and JSON summary."""
+    output = open_page(browser, f"{page}?{urllib.parse.urlencode({**query, 'report': '1'})}", profile,
+                       server, "picture" in query)
     lines = [line for line in output.splitlines() if line.startswith('{"app"')]
     if not lines:
-        raise ToolError("the web demo printed no JSON summary:\n" + output[-1500:])
+        raise ToolError(f"the page printed no JSON summary:\n{tail(output)}")
     summary = json.loads(lines[-1])
-    print(f"== web demo: {json.dumps(summary)}", flush=True)
+    print(f"== web smoke: {json.dumps(summary)}", flush=True)
     return output, summary
+
+
+def check_device(browser, site, root, profile, server):
+    """Prints which browser it is and its WebGPU adapter, and fails when it gives no device."""
+    shutil.copy(PROBE_PAGE, root)
+    found = open_page(browser, f"{site}/{PROBE_PAGE.name}", profile, server)
+    print(f"== web smoke: {found}", flush=True)
+    if not json.loads(found)["device"]:
+        raise ToolError(f"{browser} gives no WebGPU device: {found}\n"
+                        f"it was started with {' '.join(browser_arguments())}\n{browser_log(profile)}")
 
 
 def saved_values(output):
@@ -241,9 +281,9 @@ def check_run(summary, frames):
 
 
 def check(first, resumed, reload, replay):
-    """Each is (output, summary)."""
-    failures = (check_run(first[1], FRAMES) + check_run(resumed[1], RELOAD_FRAMES) +
-                check_run(reload[1], RELOAD_FRAMES) + check_run(replay[1], REPLAY_FRAMES))
+    """Each is (output, summary); check_first has judged the first by itself."""
+    failures = (check_run(resumed[1], RELOAD_FRAMES) + check_run(reload[1], RELOAD_FRAMES) +
+                check_run(replay[1], REPLAY_FRAMES))
     if RESUMED_PATTERN.findall(resumed[0]) != [str(first[1].get("ticks"))] or \
             "gameplay" not in resumed[1].get("scenes", []):
         failures.append(f"resumed at tick {RESUMED_PATTERN.findall(resumed[0])} on scenes "
@@ -311,25 +351,138 @@ def add_picture_script(page):
                     encoding="utf-8")
 
 
-def is_blank(png):
-    """Whether a PNG is one flat colour, judged by how few byte values its unpacked rows hold."""
+def png_data(png):
+    """A PNG's width, height, bytes per pixel and unpacked rows, each after its filter's number."""
     packed = b""
     start = len(PNG_SIGNATURE)
     while start < len(png):
         length, kind = struct.unpack_from(">I4s", png, start)
-        if kind == b"IDAT":
-            packed += png[start + 8:start + 8 + length]
+        content = png[start + 8:start + 8 + length]
+        if kind == b"IHDR":
+            width, height, depth, colour = struct.unpack_from(">IIBB", content)
+        elif kind == b"IDAT":
+            packed += content
         start += length + 12  # the length, the kind and the checksum
-    return len(set(zlib.decompress(packed))) < BLANK_BYTE_VALUES
+    if depth != 8 or colour not in (2, 6):
+        raise ToolError(f"a PNG has colour type {colour} at {depth} bits, not 8 bit RGB or RGBA")
+    return width, height, 3 if colour == 2 else 4, zlib.decompress(packed)
 
 
-def save_picture(picture, path):
+def is_blank(png):
+    """Whether a PNG is one flat colour, judged by how few byte values its rows hold."""
+    return len(set(png_data(png)[3])) < BLANK_BYTE_VALUES
+
+
+def unfilter(kind, row, above, pixel_bytes):
+    """A PNG row's own bytes, from what its filter left of them and the row above."""
+    row = bytearray(row)
+    for index, value in enumerate(row if kind else b""):
+        left = row[index - pixel_bytes] if index >= pixel_bytes else 0
+        up = above[index]
+        if kind == 1:
+            predicted = left
+        elif kind == 2:
+            predicted = up
+        elif kind == 3:
+            predicted = (left + up) // 2
+        else:  # Paeth
+            corner = above[index - pixel_bytes] if index >= pixel_bytes else 0
+            predicted = min((left, up, corner), key=lambda near: abs(left + up - corner - near))
+        row[index] = (value + predicted) & 255
+    return bytes(row)
+
+
+def drawn_bands(png):
+    """Where a PNG differs from the colour of its top left pixel: a (left, top, right, bottom) for
+    each run of rows that do, in fractions of its size."""
+    width, height, pixel_bytes, data = png_data(png)
+    stride = width * pixel_bytes
+    above = bytes(stride)
+    background = None
+    bands = []
+    in_band = False
+    for index in range(height):
+        start = index * (stride + 1)
+        above = unfilter(data[start], data[start + 1:start + 1 + stride], above, pixel_bytes)
+        background = background or above[:pixel_bytes]
+        drawn = [column for column in range(width)
+                 if above[column * pixel_bytes:(column + 1) * pixel_bytes] != background]
+        if drawn:
+            if not in_band:
+                bands.append([width, index, 0, 0])
+            band = bands[-1]
+            band[0], band[2], band[3] = (min(band[0], drawn[0]), max(band[2], drawn[-1] + 1), index + 1)
+        in_band = bool(drawn)
+    return [(left / width, top / height, right / width, bottom / height)
+            for left, top, right, bottom in bands]
+
+
+def picture_failures(picture, path):
+    """Saves the page's picture; returns what is wrong with it."""
+    path.unlink(missing_ok=True)  # an earlier run's
     if not picture or not picture.startswith(PNG_SIGNATURE):
-        raise ToolError("web demo: the page posted no picture")
+        return ["the page posted no picture"]
     path.write_bytes(picture)
-    print(f"== web demo: picture saved to {path}", flush=True)
-    if is_blank(picture):
-        raise ToolError(f"web demo: the page's canvas was blank, see {path}")
+    print(f"== web smoke: picture saved to {path}", flush=True)
+    return [f"the page's canvas was blank, see {path}"] if is_blank(picture) else []
+
+
+def check_first(output, summary, frames, picture, path):
+    """Judges a visit that was asked for a picture, showing the page's output when it fails."""
+    failures = check_run(summary, frames) + picture_failures(picture, path)
+    if failures:
+        raise ToolError(f"{'; '.join(failures)}\nthe page's output:\n{tail(output)}")
+
+
+@contextlib.contextmanager
+def scratch_folder(prefix):
+    folder = Path(tempfile.mkdtemp(prefix=prefix, dir=REPO_ROOT / "build"))
+    try:
+        yield folder
+    finally:
+        shutil.rmtree(folder, ignore_errors=True)
+
+
+@contextlib.contextmanager
+def web_site():
+    """Serves a new folder; gives the folder, the server and the site's address."""
+    with scratch_folder("web_smoke_") as root:
+        server, port = serve(root)
+        try:
+            yield root, server, f"http://localhost:{port}"
+        finally:
+            server.shutdown()
+            server.server_close()
+
+
+def copy_page(page, root):
+    if not page.is_file():
+        raise ToolError(f"{page} is not built")
+    for source in page.parent.glob(f"{page.stem}.*"):
+        shutil.copy(source, root / source.name)
+
+
+def picture_game(page, scripts, frames):
+    """Plays a debug build's page for some frames once with each input script, and saves the frame
+    ten before the last beside the page as <script's name>.png. Returns those paths, or None when
+    there is no browser."""
+    browser = find_browser()
+    if browser is None:
+        return None
+    paths = []
+    with web_site() as (root, server, site), scratch_folder("web_profile_") as profile:
+        copy_page(page, root)
+        add_picture_script(root / page.name)
+        check_device(browser, site, root, profile, server)
+        for name, script in scripts.items():
+            (root / "input.sim").write_text(script, encoding="utf-8")
+            output, summary = visit(
+                browser, f"{site}/{page.name}", profile, server,
+                {"args": f"--frames {frames} --exit --simulate /input.sim", "sim": "input.sim",
+                 "picture": frames - 10})
+            paths.append(page.with_name(f"{name}.png"))
+            check_first(output, summary, frames, server.handler.picture, paths[-1])
+    return paths
 
 
 def smoke(preset):
@@ -338,22 +491,11 @@ def smoke(preset):
         print("web smoke: skipped, no browser found")
         return SKIPPED
     print(f"== web smoke: playing in {browser}", flush=True)
-    pages = [app_dir(preset, app) / f"{app}.html"
-             for app in (DEMO_APP, DEBUG_FLAG_APP)]
-    for page in pages:
-        if not page.is_file():
-            raise ToolError(f"{page} is not built")
-    # one server root holding the pages and the input scripts
-    build = REPO_ROOT / "build"
-    root = Path(tempfile.mkdtemp(prefix="web_smoke_", dir=build))
-    profile = Path(tempfile.mkdtemp(prefix="web_profile_", dir=build))
-    # its own, as the score it sets would become the other's best
-    debug_profile = Path(tempfile.mkdtemp(prefix="web_profile_", dir=build))
-    server = None
-    try:
-        for page in pages:
-            for source in page.parent.glob(f"{page.stem}.*"):
-                shutil.copy(source, root / source.name)
+    # the debug profile is its own, as the score it sets would become the other's best
+    with web_site() as (root, server, site), scratch_folder("web_profile_") as profile, \
+            scratch_folder("web_profile_") as debug_profile:
+        for app in (DEMO_APP, DEBUG_FLAG_APP):
+            copy_page(app_dir(preset, app) / f"{app}.html", root)
         add_picture_script(root / f"{DEMO_APP}.html")
         lines = CHANGE_AND_PLAY + [f"{frame} confirm" for frame in CONFIRM_FRAMES]
         (root / "web.sim").write_text(FLOW.read_text(encoding="utf-8") + "\n".join(lines) + "\n",
@@ -362,39 +504,33 @@ def smoke(preset):
         shutil.copy(DEBUG_FLAG_SCRIPT, root / "flag.sim")
         for name, script in (("debug.sim", DEBUG_PLAY), ("lose.sim", DEBUG_LOSE)):
             (root / name).write_text("\n".join(script) + "\n", encoding="utf-8")
-        server, port = serve(root)
-        base = f"http://localhost:{port}/demo.html"  # one port, as storage is kept per origin
-        first = visit(browser, base, profile, server,
+        check_device(browser, site, root, profile, server)
+        demo = f"{site}/{DEMO_APP}.html"  # one site, as storage is kept per origin
+        first = visit(browser, demo, profile, server,
                       {"args": f"--frames {FRAMES} --exit --simulate /input.sim", "sim": "web.sim",
                        "picture": PICTURE_FRAME})
-        save_picture(server.handler.picture, build / preset / "web_smoke.png")
-        resumed = visit(browser, base, profile, server,
+        check_first(*first, FRAMES, server.handler.picture,
+                    REPO_ROOT / "build" / preset / "web_smoke.png")
+        resumed = visit(browser, demo, profile, server,
                         {"args": f"--frames {RELOAD_FRAMES} --exit --resume"})
-        reload = visit(browser, base, profile, server, {"args": f"--frames {RELOAD_FRAMES} --exit"})
-        replay = visit(browser, base, profile, server,
+        reload = visit(browser, demo, profile, server, {"args": f"--frames {RELOAD_FRAMES} --exit"})
+        replay = visit(browser, demo, profile, server,
                        {"args": f"--frames {REPLAY_FRAMES} --exit --replay /replay.json",
                         "replay": "report.json"})
-        played = visit(browser, base, debug_profile, server,
+        played = visit(browser, demo, debug_profile, server,
                        {"args": f"--frames {DEBUG_FRAMES} --exit --simulate /input.sim",
                         "sim": "debug.sim"})
-        lost = visit(browser, base, debug_profile, server,
+        lost = visit(browser, demo, debug_profile, server,
                      {"args": f"--frames {LOSE_FRAMES} --exit --resume --simulate /input.sim",
                       "sim": "lose.sim"})
-        flagged = visit(browser, f"http://localhost:{port}/{DEBUG_FLAG_APP}.html", debug_profile, server,
+        flagged = visit(browser, f"{site}/{DEBUG_FLAG_APP}.html", debug_profile, server,
                         {"debug": "", "sim": "flag.sim",
                          "args": f"--frames {DEBUG_FLAG_FRAMES} --exit --simulate /input.sim "
                                  "+show perf"})
-    finally:
-        if server is not None:
-            server.shutdown()
-            server.server_close()
-        shutil.rmtree(root, ignore_errors=True)
-        shutil.rmtree(profile, ignore_errors=True)
-        shutil.rmtree(debug_profile, ignore_errors=True)
     check(first, resumed, reload, replay)
     check_debug(played, lost)
     check_flag(*flagged)
-    print("== web demo: ok", flush=True)
+    print("== web smoke: ok", flush=True)
     return 0
 
 

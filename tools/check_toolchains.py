@@ -115,9 +115,14 @@ def cli_shape_problems(stated):
 def cli_problems(root, wanted):
     """One line for each thing wrong with cli.json, given the flattened toolchains.json."""
     try:
-        stated = flatten(json.loads((root / CLI).read_text(encoding="utf-8")))
+        contract = json.loads((root / CLI).read_text(encoding="utf-8"))
+    except OSError as error:
+        return [f"{CLI} cannot be read: {error}"]
     except json.JSONDecodeError as error:
         return [f"{CLI} is not JSON: {error}"]
+    if not isinstance(contract, dict):
+        return [f"{CLI} is not a JSON object"]
+    stated = flatten(contract)
     found = cli_shape_problems(stated)
     if found:
         return found
@@ -157,6 +162,8 @@ def cli_problems(root, wanted):
         script = stated[f"commands.{command}"][0]
         if not (root / script).is_file():
             found.append(f"{CLI} has commands.{command} {script}, which does not exist")
+    if "--new" not in stated["commands.new"]:  # without it the script wants --game
+        found.append(f"{CLI} has commands.new {stated['commands.new']}, which has no --new")
     return found
 
 
@@ -240,6 +247,7 @@ def self_test():
         ("tools.ninja.hosts.windows-x64.url", "https://example.com/ninja-9.zip", "ninja-9.zip"),
         ("presets.web", "wasm", "wasm-debug"),
         ("commands.new", [], "commands.new"),
+        ("commands.new", ["tools/make_game_repo.py"], "--new"),
         ("commands.watch", ["tools/missing.py"], "tools/missing.py"),
     ]
     contract = json.loads((REPO_ROOT / CLI).read_text(encoding="utf-8"))
@@ -270,6 +278,11 @@ def self_test():
         failures += [failure(CLI, json.dumps(with_value(contract, key, value)), named,
                              f"{key} {value}") for key, value, named in cli_plants]
         failures.append(failure(CLI, "{", "not JSON", "broken JSON"))
+        failures.append(failure(CLI, "[]", "not a JSON object", "a list"))
+        (root / CLI).unlink()
+        found = problems(root)
+        if len(found) != 1 or f"{CLI} cannot be read" not in found[0]:
+            failures.append(f"no {CLI} gave: {found}")
     return next(filter(None, failures), None)
 
 

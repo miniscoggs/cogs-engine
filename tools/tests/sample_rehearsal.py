@@ -16,7 +16,9 @@ must be the template's or the demo's, its CI must use the setup action at the en
 configuring again with COGS_ENGINE_DIR must lead .cogs/engine to this repository. With an optimised
 preset the sample's staged folder must name no folder of this machine either and, natively, a copy
 of it must run from elsewhere. `starter` is the game make_game_repo.py --new makes: it must build
-with the first preset, pass its tests and still be the files it was made of. Every preset, and the
+with the first preset, pass its tests and still be the files it was made of. When that is web-debug and
+there is a browser its page is also played, and its pictures must show the sprite and the line of text
+whole and in the middle, the line changed by a tap. Every preset, and the
 starter, builds a whole engine, which takes minutes.
 """
 
@@ -43,9 +45,12 @@ from verify import (BUNDLE_DEBUG_MARKERS, DEBUG_ENTRY, DEBUG_MARKERS, DISPLAY_EN
                     is_debug_entry, is_debug_tool, is_display_entry, is_in_debug, is_web,
                     preset_environment, run_scripted_app_smoke)
 from verify import run as run_captured  # noqa: E402
+from web_smoke import drawn_bands, picture_game  # noqa: E402
 
 GAME_SOURCE = REPO_ROOT / "apps" / "demo"
 STARTER_GAME = "starter_game"
+STARTER_FRAMES = 120  # long past the tap in its tests/smoke.sim
+MIDDLE_TOLERANCE = 0.02  # of the picture's width; a line of text is centred by its advance
 FETCHED_ENGINES = cache_dir() / "cpm" / "cogs-engine"  # CPM keeps each fetched version here
 MADE_BY_BUILDING = ("build", ".cogs", ".cache")
 # set by hand these would replace the engine or the cache that is rehearsed
@@ -244,13 +249,41 @@ def build_and_test(game_dir, game, preset, environment, repository):
     return build_dir
 
 
+def check_starter_picture(path):
+    """The picture must hold the sprite and, below it, the line of text, both whole and centred."""
+    bands = drawn_bands(path.read_bytes())
+    if len(bands) != 2 or any(left <= 0 or top <= 0 or right >= 1 or bottom >= 1 or
+                              abs((left + right) / 2 - 0.5) > MIDDLE_TOLERANCE
+                              for left, top, right, bottom in bands):
+        raise ToolError(f"{path} does not show a whole sprite above a whole line of text in the "
+                        f"middle, but has something drawn at {bands}")
+
+
+def check_starter_page(starter, build_dir):
+    """Plays the starter's page without a tap and with one."""
+    page = build_dir / f"{STARTER_GAME}.html"
+    tap = (starter / "tests" / "smoke.sim").read_text(encoding="utf-8")
+    pictures = picture_game(page, {"untapped": "", "tapped": tap}, STARTER_FRAMES)
+    if pictures is None:
+        print("\n== starter page: not played, no browser found", flush=True)
+        return
+    for path in pictures:
+        check_starter_picture(path)
+    untapped, tapped = (path.read_bytes() for path in pictures)
+    if untapped == tapped:
+        raise ToolError(f"a tap changed nothing in {pictures[1]}")
+    print("\n== starter page: shows the sprite and the line of text, which a tap changes", flush=True)
+
+
 def rehearse_starter(preset, environment, repository):
     """Makes a new game from the starter, builds it and tests it."""
     files = new_game_files(STARTER_GAME)
     starter = empty_rehearsal_dir("starter")
     make_game_repo(files, starter)
     check_ci_tag(starter)
-    build_and_test(starter, STARTER_GAME, preset, environment, repository)
+    build_dir = build_and_test(starter, STARTER_GAME, preset, environment, repository)
+    if preset == "web-debug":  # only a debug page has the test hooks
+        check_starter_page(starter, build_dir)
     check_files(starter, files)
 
 
