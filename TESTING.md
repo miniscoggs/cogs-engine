@@ -318,6 +318,24 @@ These need the engine on GitHub and hardware that is not here:
 - macOS: the build kinds, the staged folders and the crash handler.
 - A machine with only the tools in [toolchains.json](./toolchains.json), following [docs/USING.md](./docs/USING.md).
 
+## The cogs CLI
+
+`cogs`, the command-line tool that makes, builds, tests and runs a game, has its own repository and its own [testing guide](https://github.com/miniscoggs/cogs-cli/blob/main/TESTING.md), which lists every command, what proves it and what still needs a person. Its end-to-end run, `python tools/verify.py --e2e` in a checkout beside this one, builds the starter game with the engine that is **committed** here, so commit a change to `cli.json`, `templates/` or `cmake/` first, then run it.
+
+What to check by hand on this side:
+
+1. **The starter game, on each target.** Make one from this checkout and build it with `cogs`:
+
+   ```
+   cogs --engine-dir <this checkout> new my_game
+   cd my_game
+   cogs --engine-dir <this checkout> run
+   ```
+
+   On Windows and on a Mac a window opens; with `--target web`, and always on Linux, the game opens in the browser. A whole yellow cog is centred above the words `Taps: 0`, on black. A click, a tap, Space and a controller's south button each add one. Resizing the window keeps both whole and centred. Repeat with `--profile release`.
+2. **The starter's pictures.** After `python tools/tests/sample_rehearsal.py` on Linux, look at `untapped.png` and `tapped.png` in the starter's build folder: the same cog and words, with `Taps: 0` in the first and `Taps: 1` in the second.
+3. **The browser playthrough's picture.** After `python tools/tests/web_smoke.py --preset web-debug`, look at `build/web-debug/web_smoke.png`: the demo in play, with its cogs, the catcher and the score. CI's `web-debug` job uploads its own from Chrome as `smoke-web-debug`.
+
 ## Not yet tested
 
 These cannot be checked until the hardware is on hand; `docs/BRINGUP.md` lists exactly what to check first for each.
