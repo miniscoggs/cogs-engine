@@ -1,18 +1,18 @@
 # Lua, compiled as C++ into one static library, cogs_lua, and sol2 as a header-only interface,
 # cogs_sol. Only engine/script and engine/game may link cogs_sol: sol2 stays out of public headers.
 set(COGS_LUA_TAG "v5.4.9")
+set(COGS_LUA_SHA256 "76def9b3b100e029bfbe37c985d869d0ed993a0cf1a157df282d6dcd9d6a4e15")
 set(COGS_SOL2_TAG "v3.5.0")
+set(COGS_SOL2_SHA256 "86c0f6d2836b184a250fc2907091c076bf53c9603dd291eaebade36cc342e13c")
 
-CPMAddPackage(
-    NAME lua
-    GITHUB_REPOSITORY lua/lua
-    GIT_TAG ${COGS_LUA_TAG}
+cogs_add_archive(lua
+    URL "https://github.com/lua/lua/archive/refs/tags/${COGS_LUA_TAG}.tar.gz"
+    SHA256 ${COGS_LUA_SHA256}
     DOWNLOAD_ONLY YES
 )
-CPMAddPackage(
-    NAME sol2
-    GITHUB_REPOSITORY ThePhD/sol2
-    GIT_TAG ${COGS_SOL2_TAG}
+cogs_add_archive(sol2
+    URL "https://github.com/ThePhD/sol2/archive/refs/tags/${COGS_SOL2_TAG}.tar.gz"
+    SHA256 ${COGS_SOL2_SHA256}
     DOWNLOAD_ONLY YES
 )
 

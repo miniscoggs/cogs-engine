@@ -2,6 +2,7 @@
 
 import json
 import os
+import re
 import subprocess
 import sys
 from pathlib import Path
@@ -38,6 +39,14 @@ def check_tests(build_dir, environment, expected):
     run([*command, "--output-on-failure"], environment, build_dir)
 
 
+def names_folder(content, folder):
+    """Whether content has the path folder, with any slashes, or with dots for them as a module is
+    named. A home folder /root is neither the file `ui/root.ts` nor the field `instance.root`."""
+    slashes = re.escape(folder).replace("/", r"(?:/|\\{1,2})")
+    dots = re.escape(folder.replace("/", "."))
+    return re.search(rf"{slashes}(?![\w.-])|(?<![\w)\]]){dots}(?![\w-])", content) is not None
+
+
 def check_bundle(game_dir, bundle, private_dirs):
     """The bundle and its map must be the same wherever the game's folder is, and name neither it,
     the repository, the home folder nor any of private_dirs."""
@@ -56,11 +65,8 @@ def check_bundle(game_dir, bundle, private_dirs):
     for path in (bundle, map_file):
         content = path.read_text(encoding="utf-8").lower()
         for folder in (game_dir, REPO_ROOT, Path.home(), *private_dirs):
-            name = folder.as_posix().lower()
-            for form in (name, name.replace("/", "\\"), name.replace("/", "\\\\"),
-                         name.replace("/", ".")):
-                if form in content:
-                    raise ToolError(f"{path.name} contains {form}")
+            if names_folder(content, folder.as_posix().lower()):
+                raise ToolError(f"{path.name} names the folder {folder}")
     print(f"\n== {bundle.name} names nothing outside the game", flush=True)
 
 

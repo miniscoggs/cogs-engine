@@ -24,9 +24,11 @@ A diagnostic or release preset also crashes the game in [tests/crash](./tests/cr
 
 Shaders are WGSL in [shaders/](./shaders); a line `#include "common.wgsl"` is resolved at build time by [cmake/cogs_shaders.cmake](./cmake/cogs_shaders.cmake), and C++ includes the results from `shaders.h` as `cogs::shaders::<name>`.
 
-Native builds download the pinned Dawn from this repository's GitHub Releases at configure time and check its SHA-256. To use another build, run `python tools/dawn/build.py` (into `.cache/dawn/local`, about 5 minutes on Windows) or point the CMake cache variable `COGS_DAWN_LOCAL_DIR` at a Dawn install; [cmake/cogs_dawn.cmake](./cmake/cogs_dawn.cmake) explains the lookup order. Web builds download Dawn's Emdawnwebgpu package at configure time.
+Native builds download the pinned Dawn from this repository's GitHub Releases at configure time and check its SHA-256. To use another build, run `python tools/dawn/build.py` (into `.cache/dawn/local`, about 5 minutes on Windows; used only when this repository is built on its own with that cache) or point the CMake cache variable `COGS_DAWN_LOCAL_DIR` at a Dawn install; [cmake/cogs_dawn.cmake](./cmake/cogs_dawn.cmake) explains the lookup order. Web builds download Dawn's Emdawnwebgpu package at configure time.
 
-Everything downloaded is kept in `.cache/` (`cpm/`, `dawn/` and `tools/`); set `COGS_CACHE_DIR`, as an environment variable or for CMake alone as a cache variable, to keep it elsewhere.
+Everything downloaded is kept in `.cache/` (`cpm/`, `dawn/` and `tools/`); set `COGS_CACHE_DIR`, as an environment variable or for CMake alone as a cache variable, to keep it elsewhere. Several projects, and builds that run at the same time, may share one folder. The dependencies are archives with a stated SHA-256 ([cmake/cogs_archive.cmake](./cmake/cogs_archive.cmake)), so only a game that fetches the engine itself needs git.
+
+To choose the tools a configure uses, set the CMake cache variables `COGS_NODE`, `COGS_NPM` and `Python3_EXECUTABLE`. Otherwise they are found on `PATH`.
 
 ### Adding the engine to another project
 

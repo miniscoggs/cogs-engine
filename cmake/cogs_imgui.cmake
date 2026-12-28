@@ -2,18 +2,18 @@
 # SDL3 and WebGPU backends. Only included when COGS_DEBUG_HOST is ON, so a release build without it never
 # downloads or compiles them.
 set(COGS_IMGUI_TAG "v1.93.0")
+set(COGS_IMGUI_SHA256 "f7bf6bc76e5d79d40d751096663e6c5d18daf08129dd52e7f7b09e4251c8eeee")
 set(COGS_IMPLOT_TAG "v1.1")
+set(COGS_IMPLOT_SHA256 "f13e1e111db2df1687e1568644429c2184eb5115867dc76bb0a8bd17a2e72ae8")
 
-CPMAddPackage(
-    NAME imgui
-    GITHUB_REPOSITORY ocornut/imgui
-    GIT_TAG ${COGS_IMGUI_TAG}
+cogs_add_archive(imgui
+    URL "https://github.com/ocornut/imgui/archive/refs/tags/${COGS_IMGUI_TAG}.tar.gz"
+    SHA256 ${COGS_IMGUI_SHA256}
     DOWNLOAD_ONLY YES
 )
-CPMAddPackage(
-    NAME implot
-    GITHUB_REPOSITORY epezent/implot
-    GIT_TAG ${COGS_IMPLOT_TAG}
+cogs_add_archive(implot
+    URL "https://github.com/epezent/implot/archive/refs/tags/${COGS_IMPLOT_TAG}.tar.gz"
+    SHA256 ${COGS_IMPLOT_SHA256}
     DOWNLOAD_ONLY YES
 )
 

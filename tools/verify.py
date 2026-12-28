@@ -8,7 +8,8 @@
                                            built from another project's folder, the scripted f1_smoke
                                            scene and demo runs, the demo played in headless Edge
                                            (skipped without Edge) and an actionlint pass
-                                           over the workflows and the sample rehearsal
+                                           over the workflows, the build without git
+                                           (tools/tests/no_git_check.py) and the sample rehearsal
     python tools/verify.py --sample        the sample rehearsal alone: a game's own repository,
                                            made from the demo, that fetches the engine
                                            (tools/tests/sample_rehearsal.py)
@@ -92,6 +93,7 @@ TOOLCHAINS_CHECK = REPO_ROOT / "tools" / "check_toolchains.py"
 RELEASE_CHECK = REPO_ROOT / "tools" / "check_release.py"
 SAMPLE_REHEARSAL = REPO_ROOT / "tools" / "tests" / "sample_rehearsal.py"
 CONSUMER_CHECK = REPO_ROOT / "tools" / "tests" / "consumer_check.py"
+NO_GIT_CHECK = REPO_ROOT / "tools" / "tests" / "no_git_check.py"
 SHADER_REBUILD_CHECK = REPO_ROOT / "tools" / "tests" / "check_shader_rebuild.py"
 GENERATED_ASSETS_CHECK = REPO_ROOT / "tools" / "assets" / "gen_test_assets.py"
 SCRIPTED_APP = "scripted_fixture_app"  # tests/scripted_app, a game executable from a bundle
@@ -1290,6 +1292,7 @@ def run_full_checks(presets):
     run("generated assets check", [sys.executable, str(GENERATED_ASSETS_CHECK), "--check"],
         dict(os.environ))
     run("workflow lint", [sys.executable, str(WORKFLOW_LINT)], dict(os.environ))
+    run("no git check", [sys.executable, str(NO_GIT_CHECK)], dict(os.environ))
     if not is_web(presets[0]):
         run("consumer check", [sys.executable, str(CONSUMER_CHECK)], dict(os.environ))
         run("scripted smoke", [sys.executable, str(SCRIPTED_SMOKE), "--preset", presets[0]],

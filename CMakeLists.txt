@@ -34,6 +34,7 @@ set(CPM_SOURCE_CACHE "${COGS_CACHE_DIR}/cpm" CACHE PATH "Follows COGS_CACHE_DIR"
 include(cogs_toolchains)
 include(cogs_private_paths)
 include(CPM)
+include(cogs_archive)
 include(cogs_warnings)
 include(cogs_dawn)
 include(cogs_sdl)

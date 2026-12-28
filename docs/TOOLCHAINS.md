@@ -80,7 +80,7 @@ Machine settings: Windows long paths are enabled (`LongPathsEnabled` = 1).
 
 ## Pinned dependencies
 
-Each dependency is added here with its tag when a step pins it.
+Each dependency is added here with its tag when a step pins it. Those fetched by CPM are archives, downloaded by `cogs_add_archive` (`cmake/cogs_archive.cmake`) and checked against the SHA-256 beside the tag: SDL's own release archive, and GitHub's archive of the tag or commit for the others. To move one to another version, change its tag and its hash together.
 
 | Dependency | Version | Pinned in | Notes |
 | --- | --- | --- | --- |

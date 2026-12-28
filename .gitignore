@@ -20,6 +20,8 @@ CMakeUserPresets.json
 
 # npm workspace install
 node_modules/
+.npm-ci.lock
+.npm-ci-unfinished
 
 # Python
 __pycache__/

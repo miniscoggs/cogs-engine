@@ -128,7 +128,7 @@ The choice is kept in the build tree. To go back to the fetched engine, unset th
 
 ## The cache
 
-Downloads go in `.cache/` in the game's folder: the engine and its dependencies (`cpm/`), Dawn (`dawn/`) and tools (`tools/`). Set `COGS_CACHE_DIR`, as an environment variable or a CMake cache variable, to keep them elsewhere. The template keeps `.cache/`, `.cogs/` and `build/` out of git.
+Downloads go in `.cache/` in the game's folder: the engine and its dependencies (`cpm/`), Dawn (`dawn/`) and tools (`tools/`). Set `COGS_CACHE_DIR`, as an environment variable or a CMake cache variable, to keep them elsewhere. Several games may share one folder, also while they build at the same time. The template keeps `.cache/`, `.cogs/` and `build/` out of git.
 
 ## Hot reload
 

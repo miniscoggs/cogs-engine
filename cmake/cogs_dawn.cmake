@@ -1,6 +1,7 @@
 # Resolves the pinned Dawn and defines cogs::webgpu, the only target that provides webgpu.h.
-# Native order: COGS_DAWN_LOCAL_DIR, then dawn/local in COGS_CACHE_DIR (built by
-# tools/dawn/build.py), then the hash-checked package from the GitHub Release. Web uses google/dawn's emdawnwebgpu port.
+# Native order: COGS_DAWN_LOCAL_DIR, then .cache/dawn/local (built by tools/dawn/build.py) when the
+# engine is built on its own with its own cache, then the hash-checked package from the GitHub
+# Release. Web uses google/dawn's emdawnwebgpu port.
 include(dawn_version)
 
 set(COGS_DAWN_CACHE_DIR "${COGS_CACHE_DIR}/dawn")
@@ -9,8 +10,10 @@ set(COGS_DAWN_LOCAL_DIR "" CACHE PATH "A Dawn install to use instead of the pinn
 # in the cache because cogs_copy_runtime_dlls is called from other projects' folders
 set(COGS_DAWN_FXC_DLL "d3dcompiler_47.dll" CACHE INTERNAL "The shader compiler Dawn loads")
 
-# Downloads url into the Dawn cache, checks its SHA-256 and extracts it to destination once.
+# Downloads url into the Dawn cache, checks its SHA-256 and extracts it to destination once. Builds
+# that share the cache take turns, and destination appears only when it is complete.
 function(_cogs_dawn_fetch url sha256 destination)
+    file(LOCK "${COGS_DAWN_CACHE_DIR}/cmake.lock" GUARD FUNCTION)
     set(stamp "${destination}/.cogs-sha256")
     if(EXISTS "${stamp}")
         file(READ "${stamp}" extracted_sha256)
@@ -27,9 +30,11 @@ function(_cogs_dawn_fetch url sha256 destination)
         list(GET download_status 1 download_message)
         message(FATAL_ERROR "Cogs: downloading ${url} failed: ${download_message}")
     endif()
-    file(REMOVE_RECURSE "${destination}")
-    file(ARCHIVE_EXTRACT INPUT "${archive}" DESTINATION "${destination}")
-    file(WRITE "${stamp}" "${sha256}")
+    set(unpacked "${destination}.unpacking")
+    file(REMOVE_RECURSE "${unpacked}" "${destination}")
+    file(ARCHIVE_EXTRACT INPUT "${archive}" DESTINATION "${unpacked}")
+    file(WRITE "${unpacked}/.cogs-sha256" "${sha256}")
+    file(RENAME "${unpacked}" "${destination}")
 endfunction()
 
 function(_cogs_dawn_web)
@@ -81,7 +86,8 @@ endfunction()
 function(_cogs_dawn_native)
     if(NOT COGS_DAWN_LOCAL_DIR STREQUAL "")
         set(dawn_dir "${COGS_DAWN_LOCAL_DIR}")
-    elseif(EXISTS "${COGS_DAWN_CACHE_DIR}/local/include/webgpu/webgpu.h")
+    elseif(PROJECT_IS_TOP_LEVEL AND COGS_CACHE_DIR PATH_EQUAL "${COGS_ENGINE_ROOT}/.cache"
+            AND EXISTS "${COGS_DAWN_CACHE_DIR}/local/include/webgpu/webgpu.h")
         set(dawn_dir "${COGS_DAWN_CACHE_DIR}/local")
     else()
         _cogs_dawn_download(dawn_dir)

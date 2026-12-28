@@ -34,6 +34,7 @@ SOURCE_DIR = DAWN_CACHE / "src"
 BUILD_DIR = DAWN_CACHE / "build"
 PACKAGE_DIR = DAWN_CACHE / "packages"
 DEFAULT_PREFIX = DAWN_CACHE / "local"
+FOUND_PREFIX = REPO_ROOT / ".cache" / "dawn" / "local"  # the one cmake/cogs_dawn.cmake looks in
 DAWN_GIT_URL = "https://github.com/google/dawn.git"
 PACKAGED_DIRS = ("include", "lib", "bin", "licenses")
 # package file -> notice in Dawn's source, for each project whose code ends up in the package
@@ -223,6 +224,8 @@ def main():
         check_install(prefix)
         if arguments.package:
             package_install(prefix)
+        if prefix != FOUND_PREFIX:
+            print(f"\n== to build with it: -DCOGS_DAWN_LOCAL_DIR={prefix.as_posix()}")
     except ToolError as error:
         print(f"\ndawn: FAILED: {error}", file=sys.stderr)
         return 1

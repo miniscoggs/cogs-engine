@@ -22,6 +22,8 @@ Code and configuration that was written on Windows but only runs on macOS or in 
 - The crash handler on macOS (`install_handlers` in `engine/core/src/crash_handler.cpp`): it builds with Apple Clang 21 at deployment target 12.0. Check Apple Clang 14 builds it too.
 - A stack overflow on macOS: the handler runs on a stack of its own on the main thread alone. No run overflows one, on Windows either.
 - The macOS archives in `cli.json`, and the Windows ones: their SHA-256 and the place of the program in each are checked, but only the Linux programs have been started. Check each starts on its own system, and that `emsdk install` works on both from the tag's archive, which is not a git clone, as it does on Linux.
+- The dependencies' archives on Windows and macOS (`cmake/cogs_archive.cmake`): they have been fetched, unpacked and built on Linux only. Check `python tools/tests/no_git_check.py` passes on both, which also has two configures share a cache through `file(LOCK)`, and on Windows that the unpacked paths stay under 260 characters.
+- `npm ci` at configure on Windows: `COGS_NPM` is `npm.cmd`, now started through `cmake -E env`. Check a configure with no `node_modules` installs them.
 
 ## CI
 

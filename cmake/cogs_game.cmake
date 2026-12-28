@@ -14,7 +14,6 @@
 
 # Registers a CTest test that runs a tool of the engine's node_modules in the game's folder.
 function(_cogs_add_game_script_check name tool)
-    find_program(COGS_NODE node REQUIRED)
     add_test(NAME ${name} COMMAND "${COGS_NODE}" "${COGS_ENGINE_ROOT}/node_modules/${tool}" ${ARGN}
         WORKING_DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}")
 endfunction()

@@ -34,13 +34,14 @@ elseif(APPLE)
 endif()
 
 string(JSON wanted GET "${toolchains}" node)
-find_program(COGS_NODE_PROGRAM node)
-if(COGS_NODE_PROGRAM)
-    execute_process(COMMAND "${COGS_NODE_PROGRAM}" --version OUTPUT_VARIABLE found
-        OUTPUT_STRIP_TRAILING_WHITESPACE)
-    if(NOT found MATCHES "^v${wanted}\\.")
-        message(WARNING "Cogs: Node ${wanted} is wanted (toolchains.json), found ${found}")
-    endif()
+find_program(COGS_NODE node REQUIRED) # the one Node that every command runs
+execute_process(COMMAND "${COGS_NODE}" --version OUTPUT_VARIABLE found
+    OUTPUT_STRIP_TRAILING_WHITESPACE)
+if(NOT found MATCHES "^v${wanted}\\.")
+    message(WARNING "Cogs: Node ${wanted} is wanted (toolchains.json), found ${found}")
+endif()
+if(EMSCRIPTEN) # its toolchain file takes the first Node on PATH
+    set(CMAKE_CROSSCOMPILING_EMULATOR "${COGS_NODE}" CACHE FILEPATH "Runs a web build's tests" FORCE)
 endif()
 
 # patch releases of Ninja are not told apart

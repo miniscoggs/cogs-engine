@@ -10,21 +10,44 @@
 # Needs the engine's npm workspace, which is installed below when the engine is a subproject and
 # otherwise by `npm ci` in the engine's folder.
 
-# Runs npm ci in the engine's folder when its node_modules is missing or older than the lock file.
+# Sets out_var to whether node_modules is missing, older than the lock file or half installed.
+function(_cogs_needs_node_modules out_var lock_file unfinished)
+    set(is_needed FALSE)
+    # npm writes its own lock file last; IS_NEWER_THAN is also true when that is missing
+    if(EXISTS "${unfinished}"
+            OR "${lock_file}" IS_NEWER_THAN "${COGS_ENGINE_ROOT}/node_modules/.package-lock.json")
+        set(is_needed TRUE)
+    endif()
+    set(${out_var} ${is_needed} PARENT_SCOPE)
+endfunction()
+
+# Runs npm ci in the engine's folder when it is needed. Builds that share the engine take turns.
 function(_cogs_install_node_modules)
     set(lock_file "${COGS_ENGINE_ROOT}/package-lock.json")
     set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${lock_file}")
-    # npm writes its own lock file last; IS_NEWER_THAN is also true when that is missing
-    if(NOT "${lock_file}" IS_NEWER_THAN "${COGS_ENGINE_ROOT}/node_modules/.package-lock.json")
+    set(unfinished "${COGS_ENGINE_ROOT}/.npm-ci-unfinished") # there until npm ci succeeds
+    _cogs_needs_node_modules(is_needed "${lock_file}" "${unfinished}")
+    if(NOT is_needed)
         return()
     endif()
-    find_program(COGS_NPM NAMES npm.cmd npm REQUIRED) # on Windows plain npm is a shell script
+    file(LOCK "${COGS_ENGINE_ROOT}/.npm-ci.lock" GUARD FUNCTION)
+    _cogs_needs_node_modules(is_needed "${lock_file}" "${unfinished}") # another build may have run it
+    if(NOT is_needed)
+        return()
+    endif()
+    cmake_path(GET COGS_NODE PARENT_PATH node_dir)
+    # on Windows plain npm is a shell script
+    find_program(COGS_NPM NAMES npm.cmd npm HINTS "${node_dir}" REQUIRED)
     message(STATUS "Installing the engine's script tools (npm ci in ${COGS_ENGINE_ROOT})")
-    execute_process(COMMAND "${COGS_NPM}" ci --include=dev --no-audit --no-fund
+    file(TOUCH "${unfinished}")
+    # npm itself starts the first node on PATH
+    execute_process(COMMAND "${CMAKE_COMMAND}" -E env --modify "PATH=path_list_prepend:${node_dir}"
+            "${COGS_NPM}" ci --include=dev --no-audit --no-fund
         WORKING_DIRECTORY "${COGS_ENGINE_ROOT}" RESULT_VARIABLE result)
     if(NOT result EQUAL 0)
         message(FATAL_ERROR "npm ci failed in ${COGS_ENGINE_ROOT}: ${result}")
     endif()
+    file(REMOVE "${unfinished}")
 endfunction()
 
 if(NOT PROJECT_IS_TOP_LEVEL)
@@ -99,7 +122,6 @@ endfunction()
 # Adds the command that builds project_file into ${CMAKE_BINARY_DIR}/scripts/<name>/<name>.lua and
 # its map, naming files in errors from root; the remaining arguments are extra files it depends on.
 function(_cogs_add_bundle_command project_file name root comment)
-    find_program(COGS_NODE node REQUIRED)
     set(builder "${COGS_ENGINE_ROOT}/tools/build_script_bundle.mjs")
     set(output_dir "${CMAKE_BINARY_DIR}/scripts/${name}")
     set(bundle "${output_dir}/${name}.lua")

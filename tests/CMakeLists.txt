@@ -1,7 +1,6 @@
-CPMAddPackage(
-    NAME doctest
-    GITHUB_REPOSITORY doctest/doctest
-    GIT_TAG v2.5.3
+cogs_add_archive(doctest
+    URL "https://github.com/doctest/doctest/archive/refs/tags/v2.5.3.tar.gz"
+    SHA256 174ebc4e769928959614789c5b4e9c3d0a0f81a62bb608756b127bfebfb21331
     SYSTEM YES
     EXCLUDE_FROM_ALL YES
     OPTIONS "DOCTEST_WITH_TESTS OFF" "DOCTEST_WITH_MAIN_IN_STATIC_LIB OFF" "DOCTEST_NO_INSTALL ON"
