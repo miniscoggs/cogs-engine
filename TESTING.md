@@ -234,7 +234,13 @@ python tools/tests/sample_rehearsal.py --all
 
 It works under `COGS_REHEARSAL_DIR` (by default `%TEMP%\cogs`). It commits a copy of this working tree to a new repository there, which stands in for GitHub, makes the sample game from the demo, and builds it with the engine fetched from that repository: native debug and `web-debug`, or with `--all` every debug, diagnostic and release preset (`--preset <name>` picks one). It proves that the game holds only the template's and its own files, passes its `ctest` tests, names no folder of this machine in its bundles, and runs from a moved copy when staged, and that each build holds the debug code `engine.toml` asks for and no more. Then it makes a new game from `templates/starter`, builds it with the first preset and runs its tests; where that is `web-debug`, as on Linux, it also plays the page in the browser `web_smoke.py` finds, without a tap and with one, and checks that the pictures (`untapped.png` and `tapped.png` in the starter's build folder) show the sprite and the line of text whole and centred. Each preset builds a whole engine, and so does the starter, so `--all` takes several minutes. It ends with `sample rehearsal: ok (...)`.
 
-With `COGS_CLI` set to a `cogs` program, eg one built with `cargo build --release` in a checkout of [cogs-cli](https://github.com/miniscoggs/cogs-cli), it also makes the starter with `cogs new`, then builds and tests it with `cogs`, for the first preset. The engine comes from an archive packed as GitHub packs a tag, and the cache starts empty, so every tool is downloaded: over 2 GB for web.
+With `COGS_CLI` set to a `cogs` program, eg one built with `cargo build --release` in a checkout of [cogs-cli](https://github.com/miniscoggs/cogs-cli), it also makes the starter with `cogs new`, then builds and tests it with `cogs`, for the first preset. The engine comes from an archive packed as GitHub packs a tag, and the cache starts empty, so every tool is downloaded: over 2 GB for web. No script or workflow sets `COGS_CLI`, so this is a check to run by hand, here with a checkout of cogs-cli beside this one:
+
+```
+COGS_CLI=../cogs-cli/target/release/cogs python tools/tests/sample_rehearsal.py
+```
+
+In PowerShell, set `$env:COGS_CLI` to the path of `cogs.exe` first. If you set `COGS_REHEARSAL_DIR`, name a folder outside this checkout, whose files the rehearsal copies.
 
 ### The sample by hand
 
@@ -315,8 +321,8 @@ These need the engine on GitHub and hardware that is not here:
 - A game fetching the real tag `v0.0.1` from GitHub.
 - The release workflow creating the GitHub release, with the changelog section and the toolchain list.
 - The sample repository's own CI passing.
-- macOS: the build kinds, the staged folders and the crash handler.
-- A machine with only the tools in [toolchains.json](./toolchains.json), following [docs/USING.md](./docs/USING.md).
+- macOS: the diagnostic and release builds of a game in its own repository, and the crash handler on an Intel Mac. CI covers this repository's own build kinds, their staged folders and the crash handler on Apple silicon.
+- A machine with only the platform's compiler and `cogs`, following [docs/USING.md](./docs/USING.md).
 
 ## The cogs CLI
 
