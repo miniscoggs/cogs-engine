@@ -5,7 +5,7 @@
     python tools/check_release.py --tag v0.0.1    and that the tag being released matches
 
 The places: COGS_VERSION, packages/engine/package.json, toolchains.json, the newest section of
-CHANGELOG.md and, in templates/game, the README's link to the guide. The version of the cogs tool that
+CHANGELOG.md and, in templates/game, the README's links to the guides. The version of the cogs tool that
 the CI workflow there installs must be cli.json's oldest. verify.py's script checks run it without a tag.
 """
 
@@ -35,7 +35,9 @@ def problems(tag):
         ENGINE_PACKAGE: json.loads(ENGINE_PACKAGE.read_text(encoding="utf-8"))["version"],
         TOOLCHAINS: json.loads(TOOLCHAINS.read_text(encoding="utf-8"))["engine"],
         CHANGELOG: first_match(CHANGELOG, r"^## (\S+)"),  # the newest comes first
-        TEMPLATE_README: first_match(TEMPLATE_README, r"/blob/v([^/]+)/docs/USING\.md"),
+        # every version the links name, so that one left behind shows
+        TEMPLATE_README: ", ".join(sorted(set(re.findall(
+            r"/blob/v([^/]+)/docs/", TEMPLATE_README.read_text(encoding="utf-8"))))),
     }
     found = [f"{path.relative_to(REPO_ROOT).as_posix()} has {value}, but {VERSION_FILE.name} sets "
              f"{version}" for path, value in stated.items() if value != version]

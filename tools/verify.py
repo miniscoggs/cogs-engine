@@ -19,8 +19,9 @@
 Every mode first checks that the stated engine versions agree and runs `npm ci` when node_modules does not match package-lock.json, then the
 script checks: typecheck, ESLint and the lint rules' own tests, then the release checks' own
 test, the new game's (tools/tests/check_new_game.py), the one of what the checks that build a game
-share (tools/tests/check_game_checks.py), the engine.toml reader's and the check of what
-states a tool's version against toolchains.json. Every preset checks that no app's script bundle holds a test or
+share (tools/tests/check_game_checks.py), the engine.toml reader's, the check of what
+states a tool's version against toolchains.json and the one of the documents' links and quoted code
+(tools/tests/check_docs.py). Every preset checks that no app's script bundle holds a test or
 the testing library. A diagnostic or release preset searches the demo's staged folder for this
 machine's folders and, natively, runs a copy of it from elsewhere. A release preset ends with the
 release checks: no debug code in any app's binary or script bundle, no test hooks in the web demo's
@@ -91,6 +92,7 @@ PAGE_HOOK_MARKERS = (b'get("sim")', b'get("replay")', b'get("report")')
 CLAY_MARKER = b"Clay attempted to allocate memory in its arena"
 RELEASE_CHECKS_TEST = REPO_ROOT / "tools" / "tests" / "check_release_checks.py"
 NEW_GAME_TEST = REPO_ROOT / "tools" / "tests" / "check_new_game.py"
+DOCS_CHECK = REPO_ROOT / "tools" / "tests" / "check_docs.py"
 GAME_CHECKS_TEST = REPO_ROOT / "tools" / "tests" / "check_game_checks.py"
 ENGINE_TOML_TEST = REPO_ROOT / "tools" / "tests" / "check_engine_toml.py"
 TOOLCHAINS_CHECK = REPO_ROOT / "tools" / "check_toolchains.py"
@@ -1053,7 +1055,7 @@ def run_script_checks():
     """Compares the stated versions, installs the npm workspace if it is out of date, then
     type-checks and lints the scripts, tests the lint rules, the release checks, the new game that
     make_game_repo.py writes, what the checks of games share and the engine.toml reader, checks what states a tool's version against
-    toolchains.json and what a release states its own in."""
+    toolchains.json, what a release states its own in and the documents."""
     environment = dict(os.environ)
     check_versions()
     run("release versions", [sys.executable, str(RELEASE_CHECK)], environment)
@@ -1070,6 +1072,8 @@ def run_script_checks():
     run("engine.toml test", [sys.executable, str(ENGINE_TOML_TEST)], environment)
     run("toolchain list", [sys.executable, str(TOOLCHAINS_CHECK)], environment)
     run("toolchain list test", [sys.executable, str(TOOLCHAINS_CHECK), "--self-test"], environment)
+    run("documents", [sys.executable, str(DOCS_CHECK)], environment)
+    run("documents test", [sys.executable, str(DOCS_CHECK), "--self-test"], environment)
 
 
 def verify_preset(preset):

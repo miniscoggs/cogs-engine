@@ -341,14 +341,18 @@ def check_flag(output, summary):
         raise ToolError("web ?debug: " + "; ".join(failures))
 
 
-def add_picture_script(page):
-    """Puts web_picture.js, for ?picture=N, ahead of the scripts of a copied page."""
+def add_picture_script(page, canvas_size=None):
+    """Puts web_picture.js, for ?picture=N, ahead of the scripts of a copied page, and gives its
+    canvas a (width, height) of its own when asked, as the browser's own bars take from the window's."""
     shutil.copy(PICTURE_SCRIPT, page.parent)
     html = page.read_text(encoding="utf-8")
     if "<head>" not in html:
         raise ToolError(f"{page} has no <head> to add {PICTURE_SCRIPT.name} to")
-    page.write_text(html.replace("<head>", f'<head><script src="{PICTURE_SCRIPT.name}"></script>', 1),
-                    encoding="utf-8")
+    added = f'<script src="{PICTURE_SCRIPT.name}"></script>'
+    if canvas_size:
+        added += ("<style>#canvas {{ width: {}px !important; height: {}px !important; }}</style>"
+                  .format(*canvas_size))
+    page.write_text(html.replace("<head>", f"<head>{added}", 1), encoding="utf-8")
 
 
 def png_data(png):
@@ -392,21 +396,31 @@ def unfilter(kind, row, above, pixel_bytes):
     return bytes(row)
 
 
+def png_rows(png):
+    """A PNG's width, height, bytes per pixel and a generator of its rows' own bytes."""
+    width, height, pixel_bytes, data = png_data(png)
+    stride = width * pixel_bytes
+
+    def rows():
+        above = bytes(stride)
+        for start in range(0, height * (stride + 1), stride + 1):
+            above = unfilter(data[start], data[start + 1:start + 1 + stride], above, pixel_bytes)
+            yield above
+
+    return width, height, pixel_bytes, rows()
+
+
 def drawn_bands(png):
     """Where a PNG differs from the colour of its top left pixel: a (left, top, right, bottom) for
     each run of rows that do, in fractions of its size."""
-    width, height, pixel_bytes, data = png_data(png)
-    stride = width * pixel_bytes
-    above = bytes(stride)
+    width, height, pixel_bytes, rows = png_rows(png)
     background = None
     bands = []
     in_band = False
-    for index in range(height):
-        start = index * (stride + 1)
-        above = unfilter(data[start], data[start + 1:start + 1 + stride], above, pixel_bytes)
-        background = background or above[:pixel_bytes]
+    for index, row in enumerate(rows):
+        background = background or row[:pixel_bytes]
         drawn = [column for column in range(width)
-                 if above[column * pixel_bytes:(column + 1) * pixel_bytes] != background]
+                 if row[column * pixel_bytes:(column + 1) * pixel_bytes] != background]
         if drawn:
             if not in_band:
                 bands.append([width, index, 0, 0])
@@ -464,17 +478,17 @@ def copy_page(page, root):
         shutil.copy(source, root / source.name)
 
 
-def picture_game(page, scripts, frames):
+def picture_game(page, scripts, frames, canvas_size=None):
     """Plays a debug build's page for some frames once with each input script, and saves the frame
-    ten before the last beside the page as <script's name>.png. Returns those paths, or None when
-    there is no browser."""
+    ten before the last beside the page as <script's name>.png. The canvas fills the browser's page
+    unless it is given a (width, height). Returns those paths, or None when there is no browser."""
     browser = find_browser()
     if browser is None:
         return None
     paths = []
     with web_site() as (root, server, site), scratch_folder("web_profile_") as profile:
         copy_page(page, root)
-        add_picture_script(root / page.name)
+        add_picture_script(root / page.name, canvas_size)
         check_device(browser, site, root, profile, server)
         for name, script in scripts.items():
             (root / "input.sim").write_text(script, encoding="utf-8")

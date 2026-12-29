@@ -1,0 +1,50 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 720 380" width="720" height="380" role="img" aria-labelledby="title desc" font-family="system-ui, -apple-system, 'Segoe UI', sans-serif" text-anchor="middle">
+  <title id="title">The loop of a game</title>
+  <desc id="desc">The player presses a key or button. Control turns it into an action. The rules apply the action, which changes the state and returns events. The view reads the state and reacts to the events, and the player sees the result.</desc>
+  <defs>
+    <marker id="arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto">
+      <path d="M0 0 L10 5 L0 10 z" fill="#475569"/>
+    </marker>
+  </defs>
+  <rect x="1" y="1" width="718" height="378" rx="12" fill="#f8fafc" stroke="#94a3b8"/>
+
+  <g stroke="#475569" stroke-width="2">
+    <rect x="30" y="50" width="160" height="80" rx="8" fill="#ffffff"/>
+    <rect x="280" y="50" width="160" height="80" rx="8" fill="#fef3c7"/>
+    <rect x="530" y="50" width="160" height="80" rx="8" fill="#dbeafe"/>
+    <rect x="530" y="250" width="160" height="80" rx="8" fill="#ffffff" stroke-dasharray="6 4"/>
+    <rect x="280" y="250" width="160" height="80" rx="8" fill="#dcfce7"/>
+  </g>
+
+  <g fill="none" stroke="#475569" stroke-width="2" marker-end="url(#arrow)">
+    <path d="M190 90 H278"/>
+    <path d="M440 90 H528"/>
+    <path d="M610 130 V248"/>
+    <path d="M530 290 H442"/>
+    <path d="M530 124 L424 248"/>
+    <path d="M280 290 H110 V132"/>
+  </g>
+
+  <g fill="#0f172a" font-size="18" font-weight="600">
+    <text x="110" y="87">Player</text>
+    <text x="360" y="87">Control</text>
+    <text x="610" y="87">Rules</text>
+    <text x="610" y="287">State</text>
+    <text x="360" y="287">View</text>
+  </g>
+  <g fill="#334155" font-size="13">
+    <text x="110" y="109">hands and eyes</text>
+    <text x="360" y="109">src/control/</text>
+    <text x="610" y="109">src/rules/</text>
+    <text x="610" y="309">plain data</text>
+    <text x="360" y="309">src/view/</text>
+  </g>
+  <g fill="#334155" font-size="14">
+    <text x="234" y="80">press</text>
+    <text x="484" y="80">action</text>
+    <text x="620" y="194" text-anchor="start">change</text>
+    <text x="486" y="312">read</text>
+    <text x="462" y="180" text-anchor="end">events</text>
+    <text x="195" y="280">picture and sound</text>
+  </g>
+</svg>

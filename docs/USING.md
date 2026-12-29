@@ -1,5 +1,7 @@
 # Using Cogs
 
+New to Cogs? Start with [Getting started](./GETTING-STARTED.md), which makes a game and changes it step by step, and [Concepts](./CONCEPTS.md), which explains the ideas behind it. This file is for looking things up.
+
 How to make a game with Cogs. A game has a repository of its own, which names one version of the engine. The command-line tool, [`cogs`](https://github.com/miniscoggs/cogs-cli), downloads that version and the tools that build it, then builds, tests and runs the game. The [README](../README.md) describes what the engine does and how to write scripts, scenes and UI.
 
 ## What to install
@@ -20,11 +22,11 @@ cd my_game
 cogs run
 ```
 
-This makes the folder `my_game` with the newest engine version, or the one `--engine` names, then builds the game and plays it. The first build takes some minutes, as it downloads the tools and compiles the engine. No git repository is made.
+This makes the folder `my_game` with the newest engine version, or the one `--engine` names, then builds the game and plays it. No git repository is made.
 
 The name is the `name` of [engine.toml](#enginetoml): lower-case letters, digits and underscores, starting with a letter, but not a name the build uses itself (eg `test`, `install` or `scripts`) or one that starts with `cogs_`. Without `--title` the title is made from it. `--path` names another folder, which must be empty or not exist.
 
-The game is the [starter](../templates/starter), the smallest one with the standard layout: a sprite, and a line of text that counts taps. Both are at the top of `src/view/play.ts`, the rule that counts is `src/rules/taps.ts` and the keys are in `src/control/controls.ts`. The other files are those of [templates/game](../templates/game), the same in every game.
+The game is the [starter](../templates/starter), the smallest one with the standard layout: a sprite, and a line of text that counts taps. [Getting started](./GETTING-STARTED.md) goes through its files and changes it. The other files are those of [templates/game](../templates/game), the same in every game.
 
 The demo, [Cog Catcher](../apps/demo), is a whole game to read. With a clone of the engine and Python 3.11 or later, `python cogs-engine/tools/make_game_repo.py --game cogs-engine/apps/demo --out cog_catcher` writes a copy of it.
 
