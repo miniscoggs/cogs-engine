@@ -35,7 +35,7 @@ Versions are semantic. They stay at 0.x while the API settles, and a new minor v
 - There are no macOS `.app` bundles, installers, code signing or store builds.
 - There is no crash handler on the web.
 - There are no content folders with schema validation, and no previewer.
-- On macOS, the engine's demo is built and tested as every build kind, but only the development build of a game in its own repository has been. The crash handler has been run on Apple silicon only.
+- On macOS, the diagnostic build of a game in its own repository has not been tried. The crash handler has been run on Apple silicon only.
 
 ### Toolchains
 

@@ -197,3 +197,7 @@ ctest --preset windows-msvc-debug
 - No command moves a game to another engine version. Change `version` in `engine.toml`, read that version's section of the [changelog](../CHANGELOG.md) and copy over any changes to the template's files.
 
 The [changelog](../CHANGELOG.md) lists the other known limits.
+
+## Contact
+
+Questions and problems: cogs-engine@lewis-scoging.dev

@@ -27,11 +27,11 @@ Code and configuration that was written on Windows but only runs on macOS or in 
 
 ## CI
 
-- `release.yml`: it has never run, and cannot before `cogs` has a release of the version `cli.json` names as its oldest, which its `sample` jobs install. Dispatch it on `main` first and check that `check` and all six `sample` jobs pass and `publish` is skipped.
-- `release.yml` dry run: `cogs` is assumed to read the archive `git archive` makes in the runner's temporary folder through `file://`, on Windows too, where that address holds a path with `\`.
-- `release.yml` at a real tag: GitHub is assumed to serve the tag's source archive, which `cogs` fetches, as soon as the push starts the run, and `gh release create --verify-tag` to need only `contents: write`.
+- `release.yml`: it has never run. Dispatch it without **Publish the release** ticked on `main` first and check that `check` and all six `sample` jobs pass and `publish` is skipped.
+- `release.yml` by hand: `cogs` is assumed to read the archive `git archive` makes in the runner's temporary folder through `file://`, on Windows too, where that address holds a path with `\`.
+- `release.yml` at a real tag: GitHub is assumed to serve the tag's source archive, which `cogs` fetches, as soon as the push starts the run, and `gh release create` to need only `contents: write`, also when it makes the tag in a run by hand. No job fetches a tag that such a run makes: check that `cogs new` does.
 - The sample in the runner's temporary folder on Windows: its build folder there, and the engine with its `node_modules` in `.cogs` in the runner's home folder, are assumed to stay under 260 characters, and so are they in a game's own CI under its workspace.
-- The template's CI (`templates/game/.github/workflows/ci.yml`): it has only been linted, and cannot run before `cogs` has a release. Check all three jobs in a game's own repository: `install.sh` and `install.ps1` are assumed to be at the tag `v<version>` of `cogs-cli`, to install the version `COGS_CLI_VERSION` names, and the folder added to `GITHUB_PATH` to make `cogs` a command in the next step.
+- The template's CI (`templates/game/.github/workflows/ci.yml`): it has only been linted. Check all three jobs in a game's own repository: `install.sh` and `install.ps1` are assumed to be at the tag `v<version>` of `cogs-cli`, to install the version `COGS_CLI_VERSION` names, and the folder added to `GITHUB_PATH` to make `cogs` a command in the next step.
 - The cache in the template's CI: `~/.cogs` is assumed to be the folder `cogs` uses on every runner, and to work once restored, the links in the engine's `node_modules` and the installed Emscripten included. Check that a second run fetches nothing, and that the caches of the three targets fit in the 10 GB GitHub allows a repository.
 - CMake older than 4 (`cmake.minimum` in `toolchains.json` is 3.28): only 3.31 has built a game, on Windows, by hand. No job uses an old one, so check which CMake each runner has.
 - Artifacts of staged folders: a zip from `actions/upload-artifact` drops the executable bit, so a downloaded macOS game needs `chmod +x`.

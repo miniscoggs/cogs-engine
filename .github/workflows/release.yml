@@ -1,11 +1,17 @@
 name: Release
 
-# On a pushed v* tag: checks what states the version, builds a game with the cogs command-line tool,
-# which fetches the engine at the tag, then creates the GitHub release. Run by hand it is a dry run, which publishes nothing.
+# On a pushed v* tag, or by hand on main with `publish` ticked: checks what states the version, builds a
+# game with the cogs command-line tool, then creates the GitHub release, with its tag if there is none
+# yet. By hand without `publish` it is a dry run, which publishes nothing.
 on:
   push:
     tags: ["v*"]
   workflow_dispatch:
+    inputs:
+      publish:
+        description: Publish the release (leave off for a dry run)
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -23,6 +29,16 @@ jobs:
       - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:
           python-version: "3.13"
+
+      - name: Check that a release by hand is a new one, from main
+        if: inputs.publish
+        run: |
+          [ "$GITHUB_REF" = refs/heads/main ] || { echo "::error::run it on main"; exit 1; }
+          tag=$(python tools/release_notes.py --print-tag)
+          if [ -n "$(git ls-remote origin "refs/tags/$tag")" ]; then
+            echo "::error::there is a tag $tag already"
+            exit 1
+          fi
 
       - name: Check the versions and the tag
         run: |
@@ -62,7 +78,7 @@ jobs:
         run: python tools/make_game_repo.py --game apps/demo --out "$RUNNER_TEMP/sample"
 
       # packed as GitHub packs a tag
-      - name: Stand in for the tag in a dry run
+      - name: Stand in for a tag that is not there yet
         if: github.ref_type != 'tag'
         shell: bash
         run: |
@@ -104,7 +120,7 @@ jobs:
         run: cogs test --target ${{ matrix.target }} --profile ${{ matrix.profile }}
 
   publish:
-    if: github.event_name == 'push'
+    if: github.event_name == 'push' || inputs.publish
     needs: [check, sample]
     runs-on: ubuntu-latest
     permissions:
@@ -120,5 +136,6 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          python tools/release_notes.py "$GITHUB_REF_NAME" > "$RUNNER_TEMP/notes.md"
-          gh release create "$GITHUB_REF_NAME" --verify-tag --title "$GITHUB_REF_NAME" --notes-file "$RUNNER_TEMP/notes.md"
+          tag=$(python tools/release_notes.py --print-tag)
+          python tools/release_notes.py > "$RUNNER_TEMP/notes.md"
+          gh release create "$tag" --target "$GITHUB_SHA" --title "$tag" --notes-file "$RUNNER_TEMP/notes.md"

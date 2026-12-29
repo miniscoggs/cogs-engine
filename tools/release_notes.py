@@ -1,7 +1,8 @@
 #!/usr/bin/env python3
 """Print a release's notes as markdown: its section of CHANGELOG.md, then the toolchain list.
 
-    python tools/release_notes.py [v0.0.1]    by default the version in toolchains.json
+    python tools/release_notes.py [v0.0.1]       by default the version in toolchains.json
+    python tools/release_notes.py --print-tag    print the release's tag instead
 
 The section is expected to end with its Toolchains heading, which the table goes under. Links to
 files of the repository are made to lead to them at the tag.
@@ -38,8 +39,12 @@ def toolchain_table(versions):
     return "\n".join(["| Tool | Version |", "| --- | --- |", *rows])
 
 
+def read_versions():
+    return flatten(json.loads((REPO_ROOT / TOOLCHAINS).read_text(encoding="utf-8")))
+
+
 def release_notes(tag):
-    versions = flatten(json.loads((REPO_ROOT / TOOLCHAINS).read_text(encoding="utf-8")))
+    versions = read_versions()
     tag = tag or f"v{versions['engine']}"
     if tag != f"v{versions['engine']}":
         raise ToolError(f"{TOOLCHAINS} is for v{versions['engine']}, not {tag}")
@@ -51,9 +56,11 @@ def release_notes(tag):
 def main():
     parser = argparse.ArgumentParser(description="Print a release's notes as markdown.")
     parser.add_argument("tag", nargs="?", help="the release's tag, eg v0.0.1")
+    parser.add_argument("--print-tag", action="store_true", help="print the tag, not the notes")
     arguments = parser.parse_args()
     try:
-        print(release_notes(arguments.tag))
+        notes = release_notes(arguments.tag)
+        print(f"v{read_versions()['engine']}" if arguments.print_tag else notes)
     except ToolError as error:
         print(f"release_notes: {error}", file=sys.stderr)
         return 1
