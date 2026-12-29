@@ -322,7 +322,7 @@ These need the engine on GitHub and hardware that is not here:
 - A game fetching the real tag `v0.0.1` from GitHub.
 - The release workflow creating the GitHub release, with the changelog section and the toolchain list.
 - The sample repository's own CI passing.
-- macOS: the diagnostic and release builds of a game in its own repository, and the crash handler on an Intel Mac. CI covers this repository's own build kinds, their staged folders and the crash handler on Apple silicon.
+- macOS: the diagnostic build of a game in its own repository, and the crash handler on an Intel Mac. CI covers this repository's own build kinds, their staged folders and the crash handler on Apple silicon.
 - A machine with only the platform's compiler and `cogs`, following [docs/USING.md](./docs/USING.md).
 
 ## The cogs CLI
@@ -350,5 +350,5 @@ These cannot be checked until the hardware is on hand; `docs/BRINGUP.md` lists e
 - **A real controller.** Only simulated pads have run: buttons, sticks, labels, capture, hot-plugging and, in a browser, the Gamepad API.
 - **A phone or touch screen.** Touch, the safe area of a notched screen, a high display scale, and saving when the app goes to the background.
 - **The Mac.** CI builds and tests the `macos-*` presets on Apple silicon, and builds the starter game there with `cogs`. Still open: a window at a Retina pixel density above 1, and Lua, sol2 and Clay under Apple Clang 14.
-- **The release workflow and the game template's own CI.** `release.yml` and `templates/game/.github/workflows/ci.yml` have only been linted.
+- **The game template's own CI.** `templates/game/.github/workflows/ci.yml` has only been linted. The release workflow makes the same game and builds and tests it on every target.
 - **Web by eye and ear.** The demo has only run in headless Edge and Chromium: how it looks, sounds and goes fullscreen in a real browser, and the error panel there, are unchecked.
